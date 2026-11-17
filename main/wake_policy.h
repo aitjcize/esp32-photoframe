@@ -39,6 +39,10 @@ wakeup_source_t wake_policy_source(bool timer, bool ext0, bool ext1, uint64_t ex
 uint64_t wake_policy_ext1_mask(int wake_key, int rotate_key, int clear_key, bool wake_key_on_ext0,
                                bool clear_key_can_wake);
 
+// The pins of a wake mask that can wake this chip: arming any other makes
+// ESP-IDF refuse the whole mask, and with it every button
+uint64_t wake_policy_wakeable_pins(uint64_t mask, bool (*can_wake)(int gpio));
+
 // Whether WiFi runs at full speed (no modem power save): only while someone
 // may be looking -- external power, or an interactive wake (BOOT button,
 // cold boot) of a frame that deep-sleeps

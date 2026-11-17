@@ -181,7 +181,9 @@ static esp_err_t fetch_release_info(bool dev, char *latest_version, size_t versi
     }
 
     if (content_length > 0) {
-        response_buffer = heap_caps_malloc((size_t) content_length + 1, MALLOC_CAP_SPIRAM);
+        // PSRAM when the board has it; internal RAM otherwise
+        response_buffer = heap_caps_malloc_prefer((size_t) content_length + 1, 2, MALLOC_CAP_SPIRAM,
+                                                  MALLOC_CAP_DEFAULT);
         if (response_buffer == NULL) {
             ESP_LOGE(TAG, "Failed to allocate memory for response");
             err = ESP_ERR_NO_MEM;
@@ -199,7 +201,8 @@ static esp_err_t fetch_release_info(bool dev, char *latest_version, size_t versi
         // buffer until esp_http_client_read() returns 0. The client de-chunks.
         size_t capacity = 4096;
         size_t total = 0;
-        response_buffer = heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM);
+        response_buffer =
+            heap_caps_malloc_prefer(capacity, 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT);
         if (response_buffer == NULL) {
             ESP_LOGE(TAG, "Failed to allocate memory for response");
             err = ESP_ERR_NO_MEM;
@@ -211,7 +214,8 @@ static esp_err_t fetch_release_info(bool dev, char *latest_version, size_t versi
                 if (new_capacity > GITHUB_RESPONSE_MAX_LEN) {
                     new_capacity = GITHUB_RESPONSE_MAX_LEN;
                 }
-                char *grown = heap_caps_realloc(response_buffer, new_capacity, MALLOC_CAP_SPIRAM);
+                char *grown = heap_caps_realloc_prefer(response_buffer, new_capacity, 2,
+                                                       MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT);
                 if (grown == NULL) {
                     ESP_LOGE(TAG, "Failed to grow response buffer to %zu bytes", new_capacity);
                     err = ESP_ERR_NO_MEM;

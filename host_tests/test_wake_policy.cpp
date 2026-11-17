@@ -27,6 +27,18 @@ wakeup_source_t Source(bool timer, bool ext0, bool ext1, uint64_t pins, int wake
     return wake_policy_source(timer, ext0, ext1, pins, wake, rotate, clear);
 }
 
+TEST(WakePins, DropsPinsThatCannotWakeTheChip)
+{
+    // The ESP32-C6 wakes on GPIO 0-7 only
+    auto c6 = [](int gpio) { return gpio <= 7; };
+    EXPECT_EQ(wake_policy_wakeable_pins(wake_policy_ext1_mask(9, kNone, kNone, false, true), c6),
+              0u);
+    EXPECT_EQ(wake_policy_wakeable_pins(wake_policy_ext1_mask(9, 4, 5, false, true), c6),
+              (1ULL << 4) | (1ULL << 5));
+    auto any = [](int) { return true; };
+    EXPECT_EQ(wake_policy_wakeable_pins((1ULL << 63) | 1, any), (1ULL << 63) | 1);
+}
+
 TEST(WakeSource, SharedBluetoothWakeWaitsForReleaseOnlyIfAlreadyHeld)
 {
     for (int wake : {0, 5, 8}) {

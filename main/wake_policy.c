@@ -75,6 +75,16 @@ uint64_t wake_policy_ext1_mask(int wake_key, int rotate_key, int clear_key, bool
     return mask;
 }
 
+uint64_t wake_policy_wakeable_pins(uint64_t mask, bool (*can_wake)(int gpio))
+{
+    for (int gpio = 0; gpio < 64; gpio++) {
+        if ((mask & (1ULL << gpio)) && !can_wake(gpio)) {
+            mask &= ~(1ULL << gpio);
+        }
+    }
+    return mask;
+}
+
 bool wake_policy_wifi_performance(bool deep_sleep_enabled, wakeup_source_t source, bool usb_powered)
 {
     bool interactive_wake = (source == WAKEUP_SOURCE_BOOT_BUTTON || source == WAKEUP_SOURCE_NONE);

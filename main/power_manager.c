@@ -74,10 +74,17 @@ _Static_assert(CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ == CPU_MAX_MHZ, "one CPU clock so
 #define CLEAR_KEY_CAN_WAKE 1
 #endif
 
+static bool pin_can_wake(int gpio)
+{
+    return esp_sleep_is_valid_wakeup_gpio((gpio_num_t) gpio);
+}
+
 static uint64_t ext1_button_mask(void)
 {
-    return wake_policy_ext1_mask(BOARD_HAL_WAKEUP_KEY, BOARD_HAL_ROTATE_KEY, BOARD_HAL_CLEAR_KEY,
-                                 WAKEUP_KEY_ON_EXT0, CLEAR_KEY_CAN_WAKE);
+    uint64_t mask =
+        wake_policy_ext1_mask(BOARD_HAL_WAKEUP_KEY, BOARD_HAL_ROTATE_KEY, BOARD_HAL_CLEAR_KEY,
+                              WAKEUP_KEY_ON_EXT0, CLEAR_KEY_CAN_WAKE);
+    return wake_policy_wakeable_pins(mask, pin_can_wake);
 }
 
 static TaskHandle_t sleep_timer_task_handle = NULL;
