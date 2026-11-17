@@ -23,6 +23,7 @@
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_system.h"
+#include "frame_stream.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -43,6 +44,14 @@ static const char *TAG = "display_manager";
 // more; waiters queue for it instead of failing spuriously.
 #define DISPLAY_LOCK_TIMEOUT_MS (120 * 1000)
 
+// Without PSRAM there is no room for a frame buffer next to WiFi and TLS: every
+// frame goes row by row into the panel controller's own memory (frame_stream.c)
+#if CONFIG_SPIRAM
+#define DISPLAY_STREAM_TO_PANEL 0
+#else
+#define DISPLAY_STREAM_TO_PANEL 1
+#endif
+
 // Grayscale panels take intensity nibbles (0=black..15=white), not Spectra
 // ink indices.
 static bool display_is_grayscale(void)
@@ -61,8 +70,10 @@ static char current_image[64] = {0};
 static volatile bool s_overdrawn = false;
 static char last_displayed_image[256] = {0};
 
+#if !DISPLAY_STREAM_TO_PANEL
 static uint8_t *epd_image_buffer = NULL;
 static uint32_t image_buffer_size;
+#endif
 
 static void load_last_displayed_image(void)
 {
@@ -97,6 +108,7 @@ static void save_last_displayed_image(const char *filename)
     ESP_LOGI(TAG, "Saved last displayed image: %s", last_displayed_image);
 }
 
+#if !DISPLAY_STREAM_TO_PANEL
 // Every picture or clear this module puts on the panel goes through here
 static bool display_panel(void)
 {
@@ -107,6 +119,7 @@ static bool display_panel(void)
     s_overdrawn = false;
     return true;
 }
+#endif
 
 static void create_image_link(const char *target_path)
 {
@@ -128,6 +141,7 @@ esp_err_t display_manager_init(void)
         return ESP_FAIL;
     }
 
+#if !DISPLAY_STREAM_TO_PANEL
     image_buffer_size = ((BOARD_HAL_DISPLAY_WIDTH % 2 == 0) ? (BOARD_HAL_DISPLAY_WIDTH / 2)
                                                             : (BOARD_HAL_DISPLAY_WIDTH / 2 + 1)) *
                         BOARD_HAL_DISPLAY_HEIGHT;
@@ -138,6 +152,7 @@ esp_err_t display_manager_init(void)
     }
 
     display_manager_initialize_paint();
+#endif
 
     ESP_LOGI(TAG, "Display manager initialized");
     return ESP_OK;
@@ -145,53 +160,64 @@ esp_err_t display_manager_init(void)
 
 void display_manager_initialize_paint(void)
 {
+#if !DISPLAY_STREAM_TO_PANEL
     Paint_NewImage(epd_image_buffer, BOARD_HAL_DISPLAY_WIDTH, BOARD_HAL_DISPLAY_HEIGHT,
                    config_manager_get_display_rotation_deg() % 360, display_white_color());
     Paint_SetScale(display_is_grayscale() ? 16 : 6);
     Paint_SelectImage(epd_image_buffer);
+#endif
 }
 
-// Fill a rectangle given in viewer space, both corners inclusive. Rotated,
-// viewer (x, y) maps to native (Paint.Width - 1 - y, x), as in image_processor.
-static void badge_fill(bool rotated, int x0, int y0, int x1, int y1, UWORD color)
+typedef struct {
+    frame_rect_t rects[FRAME_STREAM_MAX_RECTS];
+    int count;
+} badge_t;
+
+// Add a rectangle given in viewer space, both corners inclusive. Rotated,
+// viewer (x, y) maps to native (width - 1 - y, x), as in image_processor.
+static void badge_add(badge_t *badge, bool rotated, int x0, int y0, int x1, int y1, UWORD color)
 {
+    frame_rect_t rect = {x0, y0, x1, y1, (uint8_t) color};
     if (rotated) {
-        Paint_DrawRectangle(Paint.Width - 1 - y1, x0, Paint.Width - 1 - y0, x1, color,
-                            DOT_PIXEL_1X1, DRAW_FILL_FULL);
-    } else {
-        Paint_DrawRectangle(x0, y0, x1, y1, color, DOT_PIXEL_1X1, DRAW_FILL_FULL);
+        const int w = BOARD_HAL_DISPLAY_WIDTH;
+        rect = (frame_rect_t){w - 1 - y1, x0, w - 1 - y0, x1, (uint8_t) color};
+    }
+    if (badge->count < FRAME_STREAM_MAX_RECTS) {
+        badge->rects[badge->count++] = rect;
     }
 }
 
-// Draws a depleted battery icon in the top-right corner. Called after any album
-// snapshot is saved, so a saved frame never carries it.
-static void draw_low_battery_badge(void)
+// A depleted battery icon in the top-right corner, or nothing. Drawn after any
+// album snapshot is saved, so a saved frame never carries it.
+static badge_t low_battery_badge(void)
 {
+    badge_t badge = {0};
 #ifdef LOW_BATTERY_BADGE_DEMO_PERCENT
     // Build with EXTRA_CPPFLAGS=-DLOW_BATTERY_BADGE_DEMO_PERCENT=12 to see it on USB.
     int percent = LOW_BATTERY_BADGE_DEMO_PERCENT;
 #else
     if (!config_manager_get_low_battery_indicator()) {
-        return;
+        return badge;
     }
     if (!board_hal_is_battery_connected() || board_hal_is_usb_connected() ||
         board_hal_is_charging()) {
-        return;
+        return badge;
     }
     int percent = board_hal_get_battery_percent();
     if (percent < 0 || percent > 100 || percent > config_manager_get_low_battery_threshold()) {
-        return;
+        return badge;
     }
 #endif
     ESP_LOGI(TAG, "Battery at %d%%, drawing low battery badge", percent);
 
     // Lay out in the viewer's space; the picture is rotated into the buffer when
     // the orientation differs from the panel's native layout.
-    const bool rotated =
-        (Paint.Width > Paint.Height) !=
-        (config_manager_get_display_orientation() == DISPLAY_ORIENTATION_LANDSCAPE);
-    const int view_w = rotated ? Paint.Height : Paint.Width;
-    const int view_h = rotated ? Paint.Width : Paint.Height;
+    const int width = BOARD_HAL_DISPLAY_WIDTH;
+    const int height = BOARD_HAL_DISPLAY_HEIGHT;
+    const bool rotated = (width > height) != (config_manager_get_display_orientation() ==
+                                              DISPLAY_ORIENTATION_LANDSCAPE);
+    const int view_w = rotated ? height : width;
+    const int view_h = rotated ? width : height;
 
     // Double the size on panels whose shorter side is 960 or more.
     const int u = (view_w < view_h ? view_w : view_h) >= 960 ? 2 : 1;
@@ -209,27 +235,28 @@ static void draw_low_battery_badge(void)
     const int box_w = pad + icon_w + nub_w + pad;
     const int box_h = icon_h + 2 * pad;
     if (box_w + 2 * margin > view_w || box_h + 2 * margin > view_h) {
-        return;
+        return badge;
     }
     const int x0 = view_w - margin - box_w;
     const int y0 = margin;
 
     // White card behind the icon so it reads on any picture
-    badge_fill(rotated, x0, y0, x0 + box_w - 1, y0 + box_h - 1, white);
+    badge_add(&badge, rotated, x0, y0, x0 + box_w - 1, y0 + box_h - 1, white);
 
     // Depleted battery: outline, terminal nub and a thin sliver of charge
     const int ix = x0 + pad;
     const int iy = y0 + pad;
     const int ix1 = ix + icon_w - 1;
     const int iy1 = iy + icon_h - 1;
-    badge_fill(rotated, ix, iy, ix1, iy + stroke - 1, black);
-    badge_fill(rotated, ix, iy1 - stroke + 1, ix1, iy1, black);
-    badge_fill(rotated, ix, iy, ix + stroke - 1, iy1, black);
-    badge_fill(rotated, ix1 - stroke + 1, iy, ix1, iy1, black);
-    badge_fill(rotated, ix1 + 1, iy + (icon_h - nub_h) / 2, ix1 + nub_w,
-               iy + (icon_h + nub_h) / 2 - 1, black);
+    badge_add(&badge, rotated, ix, iy, ix1, iy + stroke - 1, black);
+    badge_add(&badge, rotated, ix, iy1 - stroke + 1, ix1, iy1, black);
+    badge_add(&badge, rotated, ix, iy, ix + stroke - 1, iy1, black);
+    badge_add(&badge, rotated, ix1 - stroke + 1, iy, ix1, iy1, black);
+    badge_add(&badge, rotated, ix1 + 1, iy + (icon_h - nub_h) / 2, ix1 + nub_w,
+              iy + (icon_h + nub_h) / 2 - 1, black);
     const int inset = 5 * u;
-    badge_fill(rotated, ix + inset, iy + inset, ix + inset + 6 * u - 1, iy1 - inset, alert);
+    badge_add(&badge, rotated, ix + inset, iy + inset, ix + inset + 6 * u - 1, iy1 - inset, alert);
+    return badge;
 }
 
 esp_err_t display_manager_lock(void)
@@ -254,6 +281,17 @@ esp_err_t display_manager_try_lock(void)
 void display_manager_unlock(void)
 {
     xSemaphoreGive(display_mutex);
+}
+
+#if !DISPLAY_STREAM_TO_PANEL
+
+static void draw_low_battery_badge(void)
+{
+    badge_t badge = low_battery_badge();
+    for (int i = 0; i < badge.count; i++) {
+        const frame_rect_t *r = &badge.rects[i];
+        Paint_DrawRectangle(r->x0, r->y0, r->x1, r->y1, r->color, DOT_PIXEL_1X1, DRAW_FILL_FULL);
+    }
 }
 
 esp_err_t display_manager_show_image(const char *filename)
@@ -389,8 +427,9 @@ esp_err_t display_manager_show_rgb_buffer(const uint8_t *rgb_buffer, int width, 
     return ESP_OK;
 }
 
-esp_err_t display_manager_begin_rgb_stream(void)
+esp_err_t display_manager_begin_rgb_stream(const display_publish_t *pub)
 {
+    (void) pub;  // the finished buffer is saved at the end
     if (xSemaphoreTake(display_mutex, pdMS_TO_TICKS(DISPLAY_LOCK_TIMEOUT_MS)) != pdTRUE) {
         ESP_LOGE(TAG, "Failed to acquire display mutex");
         return ESP_FAIL;
@@ -620,6 +659,240 @@ esp_err_t display_manager_show_calibration(void)
     ESP_LOGI(TAG, "Calibration pattern displayed successfully");
     return ESP_OK;
 }
+
+esp_err_t display_manager_show_rows(display_row_fill_fn fill, void *ctx)
+{
+    const size_t row_bytes = frame_stream_row_bytes();
+    for (int y = 0; y < BOARD_HAL_DISPLAY_HEIGHT; y++) {
+        esp_err_t err = fill(ctx, y, epd_image_buffer + (size_t) y * row_bytes);
+        if (err != ESP_OK) {
+            return err;
+        }
+    }
+    return epaper_display(epd_image_buffer) ? ESP_OK : DISPLAY_ERR_PANEL;
+}
+
+#else   // DISPLAY_STREAM_TO_PANEL
+
+// Start a picture: in the configured rotation, with the low battery badge
+static esp_err_t begin_picture(const char *snapshot_path)
+{
+    badge_t badge = low_battery_badge();
+    return frame_stream_begin(snapshot_path, config_manager_get_display_rotation_deg() == 180,
+                              badge.rects, badge.count);
+}
+
+// End a picture or clear; whatever screen was drawn over the last one is gone
+static esp_err_t end_picture(bool refresh, esp_err_t *snapshot_err)
+{
+    esp_err_t err = frame_stream_end(refresh, snapshot_err);
+    if (refresh && err == ESP_OK) {
+        s_overdrawn = false;
+    }
+    return err;
+}
+
+static esp_err_t show_file(const char *filename)
+{
+    esp_err_t err = begin_picture(NULL);
+    if (err != ESP_OK) {
+        return err;
+    }
+    esp_err_t sent = frame_stream_send_file(filename);
+    err = end_picture(sent == ESP_OK, NULL);
+    return sent == ESP_OK ? err : ESP_FAIL;
+}
+
+esp_err_t display_manager_show_image(const char *filename)
+{
+    if (!filename || strlen(filename) == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    if (xSemaphoreTake(display_mutex, pdMS_TO_TICKS(DISPLAY_LOCK_TIMEOUT_MS)) != pdTRUE) {
+        ESP_LOGE(TAG, "Failed to acquire display mutex");
+        return ESP_ERR_TIMEOUT;
+    }
+
+    ESP_LOGI(TAG, "Displaying image: %s", filename);
+    heap_log(TAG, "before display");
+    esp_err_t err = show_file(filename);
+    heap_log(TAG, "after display");
+    if (err == ESP_OK) {
+        strncpy(current_image, filename, sizeof(current_image) - 1);
+        create_image_link(filename);
+    } else {
+        ESP_LOGE(TAG, "Failed to display %s: %s", filename, esp_err_to_name(err));
+    }
+
+    xSemaphoreGive(display_mutex);
+    return err;
+}
+
+esp_err_t display_manager_show_rgb_buffer(const uint8_t *rgb_buffer, int width, int height)
+{
+    if (!rgb_buffer || width <= 0 || height <= 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    if (xSemaphoreTake(display_mutex, pdMS_TO_TICKS(DISPLAY_LOCK_TIMEOUT_MS)) != pdTRUE) {
+        ESP_LOGE(TAG, "Failed to acquire display mutex");
+        return ESP_ERR_TIMEOUT;
+    }
+
+    esp_err_t err = begin_picture(NULL);
+    if (err == ESP_OK) {
+        for (int y = 0; y < height; y++) {
+            frame_stream_send_rgb_row(rgb_buffer + (size_t) y * width * 3, width);
+        }
+        err = end_picture(true, NULL);
+    }
+    if (err == ESP_OK) {
+        current_image[0] = '\0';
+    }
+
+    xSemaphoreGive(display_mutex);
+    return err;
+}
+
+esp_err_t display_manager_begin_rgb_stream(const display_publish_t *pub)
+{
+    if (xSemaphoreTake(display_mutex, pdMS_TO_TICKS(DISPLAY_LOCK_TIMEOUT_MS)) != pdTRUE) {
+        ESP_LOGE(TAG, "Failed to acquire display mutex");
+        return ESP_FAIL;
+    }
+
+    ESP_LOGI(TAG, "Beginning streamed RGB display");
+    esp_err_t err = begin_picture(pub ? pub->save_path : NULL);
+    if (err != ESP_OK) {
+        xSemaphoreGive(display_mutex);
+    }
+    return err;
+}
+
+esp_err_t display_manager_push_rgb_row(int y, const uint8_t *rgb_row, int width)
+{
+    if (!rgb_row) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (y >= BOARD_HAL_DISPLAY_HEIGHT) {
+        return ESP_OK;
+    }
+    if (y < frame_stream_rows_sent()) {
+        ESP_LOGE(TAG, "Row %d arrived after row %d", y, frame_stream_rows_sent() - 1);
+        return ESP_ERR_INVALID_STATE;
+    }
+    while (frame_stream_rows_sent() < y) {
+        frame_stream_send_row();
+    }
+    frame_stream_send_rgb_row(rgb_row, width);
+    return ESP_OK;
+}
+
+esp_err_t display_manager_push_rgb_column(int x, const uint8_t *rgb_col, int height)
+{
+    // The panel takes whole rows. Only a picture turned by 90 degrees into the
+    // panel's layout comes in columns.
+    ESP_LOGE(TAG, "A picture can't be turned by 90 degrees without PSRAM");
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t display_manager_end_rgb_stream(bool show, const display_publish_t *pub)
+{
+    esp_err_t snap_err;
+    esp_err_t result = end_picture(show, &snap_err);
+
+    if (show && result == ESP_OK) {
+        const char *record = pub ? pub->display_name : NULL;
+        if (pub && pub->save_path && snap_err != ESP_OK) {
+            // Publish the fallback name instead so the link never points at a
+            // missing album entry
+            ESP_LOGE(TAG, "Failed to save frame snapshot to %s", pub->save_path);
+            record = pub->fallback_name;
+            result = ESP_ERR_NOT_FINISHED;
+        }
+        if (record) {
+            strncpy(current_image, record, sizeof(current_image) - 1);
+            create_image_link(record);
+        } else {
+            current_image[0] = '\0';
+            unlink(CURRENT_IMAGE_LINK);
+        }
+    }
+
+    xSemaphoreGive(display_mutex);
+    return result;
+}
+
+esp_err_t display_manager_clear(void)
+{
+    if (xSemaphoreTake(display_mutex, pdMS_TO_TICKS(DISPLAY_LOCK_TIMEOUT_MS)) != pdTRUE) {
+        return ESP_FAIL;
+    }
+
+    // The rows not sent come out white
+    esp_err_t err = frame_stream_begin(NULL, false, NULL, 0);
+    if (err == ESP_OK) {
+        err = end_picture(true, NULL);
+    }
+    if (err == ESP_OK) {
+        // So the API returns 404
+        unlink(CURRENT_IMAGE_LINK);
+        current_image[0] = '\0';
+        save_last_displayed_image("");
+    }
+
+    xSemaphoreGive(display_mutex);
+    return err;
+}
+
+esp_err_t display_manager_show_calibration(void)
+{
+    if (xSemaphoreTake(display_mutex, pdMS_TO_TICKS(DISPLAY_LOCK_TIMEOUT_MS)) != pdTRUE) {
+        ESP_LOGE(TAG, "Failed to acquire display mutex for calibration");
+        return ESP_FAIL;
+    }
+
+    ESP_LOGI(TAG, "Displaying calibration pattern");
+    const int w = BOARD_HAL_DISPLAY_WIDTH;
+    const int h = BOARD_HAL_DISPLAY_HEIGHT;
+    const int levels = display_type_gray_levels(BOARD_HAL_DISPLAY_TYPE);
+    esp_err_t err =
+        frame_stream_begin(NULL, config_manager_get_display_rotation_deg() == 180, NULL, 0);
+    if (err == ESP_OK) {
+        for (int y = 0; y < h; y++) {
+            uint8_t *row = frame_stream_row();
+            for (int x = 0; x < w; x++) {
+                frame_stream_set_pixel(
+                    row, x,
+                    levels ? Paint_GrayscaleCalibrationPatternColor(x, y, w, h, levels)
+                           : Paint_CalibrationPatternColor(x, y, w, h));
+            }
+            frame_stream_send_row();
+        }
+        err = end_picture(true, NULL);
+    }
+
+    xSemaphoreGive(display_mutex);
+    return err;
+}
+
+esp_err_t display_manager_show_rows(display_row_fill_fn fill, void *ctx)
+{
+    esp_err_t err = frame_stream_begin(NULL, false, NULL, 0);
+    if (err != ESP_OK) {
+        return err;
+    }
+    for (int y = 0; y < BOARD_HAL_DISPLAY_HEIGHT && err == ESP_OK; y++) {
+        err = fill(ctx, y, frame_stream_row());
+        if (err == ESP_OK) {
+            frame_stream_send_row();
+        }
+    }
+    esp_err_t shown = frame_stream_end(err == ESP_OK, NULL);
+    return err != ESP_OK ? err : shown;
+}
+#endif  // DISPLAY_STREAM_TO_PANEL
 
 bool display_manager_is_busy(void)
 {

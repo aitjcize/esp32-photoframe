@@ -78,7 +78,7 @@
  * Image attributes
  **/
 typedef struct {
-    UBYTE* Image;
+    UBYTE *Image;
     UWORD Width;
     UWORD Height;
     UWORD WidthMemory;
@@ -186,8 +186,8 @@ extern "C" {
 #endif
 
 // init and Clear
-void Paint_NewImage(UBYTE* image, UWORD Width, UWORD Height, UWORD Rotate, UWORD Color);
-void Paint_SelectImage(UBYTE* image);
+void Paint_NewImage(UBYTE *image, UWORD Width, UWORD Height, UWORD Rotate, UWORD Color);
+void Paint_SelectImage(UBYTE *image);
 void Paint_SetRotate(UWORD Rotate);
 void Paint_SetMirroring(UBYTE mirror);
 void Paint_SetPixel(UWORD Xpoint, UWORD Ypoint, UWORD Color);
@@ -208,34 +208,38 @@ void Paint_DrawCircle(UWORD X_Center, UWORD Y_Center, UWORD Radius, UWORD Color,
                       DOT_PIXEL Line_width, DRAW_FILL Draw_Fill);
 
 // Display string
-void Paint_DrawChar(UWORD Xstart, UWORD Ystart, const char Acsii_Char, sFONT* Font,
+void Paint_DrawChar(UWORD Xstart, UWORD Ystart, const char Acsii_Char, sFONT *Font,
                     UWORD Color_Foreground, UWORD Color_Background);
-void Paint_DrawString_EN(UWORD Xstart, UWORD Ystart, const char* pString, sFONT* Font,
+void Paint_DrawString_EN(UWORD Xstart, UWORD Ystart, const char *pString, sFONT *Font,
                          UWORD Color_Foreground, UWORD Color_Background);
 
 // Scaled functions
-void Paint_DrawString_EN_Scaled(UWORD Xstart, UWORD Ystart, const char* pString, sFONT* Font,
+void Paint_DrawString_EN_Scaled(UWORD Xstart, UWORD Ystart, const char *pString, sFONT *Font,
                                 UWORD Color_Foreground, UWORD Color_Background, UBYTE Scale,
                                 bool Transparent);
-void Paint_DrawChar_Scaled(UWORD Xpoint, UWORD Ypoint, const char Acsii_Char, sFONT* Font,
+void Paint_DrawChar_Scaled(UWORD Xpoint, UWORD Ypoint, const char Acsii_Char, sFONT *Font,
                            UWORD Color_Foreground, UWORD Color_Background, UBYTE Scale,
                            bool Transparent);
-void Paint_DrawString_CN(UWORD Xstart, UWORD Ystart, const char* pString, cFONT* font,
+void Paint_DrawString_CN(UWORD Xstart, UWORD Ystart, const char *pString, cFONT *font,
                          UWORD Color_Foreground, UWORD Color_Background);
-void Paint_DrawNum(UWORD Xpoint, UWORD Ypoint, int32_t Nummber, sFONT* Font, UWORD Color_Foreground,
+void Paint_DrawNum(UWORD Xpoint, UWORD Ypoint, int32_t Nummber, sFONT *Font, UWORD Color_Foreground,
                    UWORD Color_Background);
-void Paint_DrawNumDecimals(UWORD Xpoint, UWORD Ypoint, double Nummber, sFONT* Font, UWORD Digit,
+void Paint_DrawNumDecimals(UWORD Xpoint, UWORD Ypoint, double Nummber, sFONT *Font, UWORD Digit,
                            UWORD Color_Foreground,
                            UWORD Color_Background);  // Able to display decimals
-void Paint_DrawTime(UWORD Xstart, UWORD Ystart, PAINT_TIME* pTime, sFONT* Font,
+void Paint_DrawTime(UWORD Xstart, UWORD Ystart, PAINT_TIME *pTime, sFONT *Font,
                     UWORD Color_Foreground, UWORD Color_Background);
 
 // pic
-void Paint_DrawBitMap(const unsigned char* image_buffer);
+void Paint_DrawBitMap(const unsigned char *image_buffer);
 
 // calibration
 void Paint_DrawCalibrationPattern(void);
 void Paint_DrawGrayscaleCalibrationPattern(UBYTE levels);
+// Color of the calibration pattern at (x, y) of a width x height frame
+UBYTE Paint_CalibrationPatternColor(UWORD x, UWORD y, UWORD width, UWORD height);
+UBYTE Paint_GrayscaleCalibrationPatternColor(UWORD x, UWORD y, UWORD width, UWORD height,
+                                             UBYTE levels);
 
 #ifdef __cplusplus
 }

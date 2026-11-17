@@ -33,6 +33,10 @@ typedef struct {
     // Whether the last display() refreshed the panel; NULL if the driver can't
     // tell (counted as success)
     bool (*last_display_succeeded)(void);
+    // See epaper_stream_begin; NULL if only whole frames can be shown
+    bool (*stream_begin)(bool flip_180);
+    void (*stream_write)(const uint8_t *data, size_t len);
+    bool (*stream_end)(bool refresh);
 } epaper_driver_t;
 
 struct epaper_panel {

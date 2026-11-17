@@ -86,7 +86,7 @@
 #include "DEV_Config.h"
 #include "esp_log.h"
 
-static const char* TAG = "GUI_Paint";
+static const char *TAG = "GUI_Paint";
 
 PAINT Paint;
 
@@ -98,7 +98,7 @@ parameter:
     Height  :   The height of the picture
     Color   :   Whether the picture is inverted
 ******************************************************************************/
-void Paint_NewImage(UBYTE* image, UWORD Width, UWORD Height, UWORD Rotate, UWORD Color)
+void Paint_NewImage(UBYTE *image, UWORD Width, UWORD Height, UWORD Rotate, UWORD Color)
 {
     Paint.Image = NULL;
     Paint.Image = image;
@@ -129,7 +129,7 @@ function: Select Image
 parameter:
     image : Pointer to the image cache
 ******************************************************************************/
-void Paint_SelectImage(UBYTE* image)
+void Paint_SelectImage(UBYTE *image)
 {
     Paint.Image = image;
 }
@@ -588,7 +588,7 @@ parameter:
     Color_Foreground : Select the foreground color
     Color_Background : Select the background color
 ******************************************************************************/
-void Paint_DrawChar(UWORD Xpoint, UWORD Ypoint, const char Acsii_Char, sFONT* Font,
+void Paint_DrawChar(UWORD Xpoint, UWORD Ypoint, const char Acsii_Char, sFONT *Font,
                     UWORD Color_Foreground, UWORD Color_Background)
 {
     UWORD Page, Column;
@@ -600,7 +600,7 @@ void Paint_DrawChar(UWORD Xpoint, UWORD Ypoint, const char Acsii_Char, sFONT* Fo
 
     uint32_t Char_Offset =
         (Acsii_Char - ' ') * Font->Height * (Font->Width / 8 + (Font->Width % 8 ? 1 : 0));
-    const unsigned char* ptr = &Font->table[Char_Offset];
+    const unsigned char *ptr = &Font->table[Char_Offset];
 
     for (Page = 0; Page < Font->Height; Page++) {
         for (Column = 0; Column < Font->Width; Column++) {
@@ -641,7 +641,7 @@ parameter:
     Color_Foreground : Select the foreground color
     Color_Background : Select the background color
 ******************************************************************************/
-void Paint_DrawString_EN(UWORD Xstart, UWORD Ystart, const char* pString, sFONT* Font,
+void Paint_DrawString_EN(UWORD Xstart, UWORD Ystart, const char *pString, sFONT *Font,
                          UWORD Color_Foreground, UWORD Color_Background)
 {
     UWORD Xpoint = Xstart;
@@ -686,7 +686,7 @@ parameter:
     Color_Background : Select the background color
     Scale            : Scaling factor (e.g., 2 for 2x size)
 ******************************************************************************/
-void Paint_DrawChar_Scaled(UWORD Xpoint, UWORD Ypoint, const char Acsii_Char, sFONT* Font,
+void Paint_DrawChar_Scaled(UWORD Xpoint, UWORD Ypoint, const char Acsii_Char, sFONT *Font,
                            UWORD Color_Foreground, UWORD Color_Background, UBYTE Scale,
                            bool Transparent)
 {
@@ -699,7 +699,7 @@ void Paint_DrawChar_Scaled(UWORD Xpoint, UWORD Ypoint, const char Acsii_Char, sF
 
     uint32_t Char_Offset =
         (Acsii_Char - ' ') * Font->Height * (Font->Width / 8 + (Font->Width % 8 ? 1 : 0));
-    const unsigned char* ptr = &Font->table[Char_Offset];
+    const unsigned char *ptr = &Font->table[Char_Offset];
 
     for (Page = 0; Page < Font->Height; Page++) {
         for (Column = 0; Column < Font->Width; Column++) {
@@ -753,7 +753,7 @@ parameter:
     Color_Background : Select the background color
     Scale            : Scaling factor (e.g., 2 for 2x size)
 ******************************************************************************/
-void Paint_DrawString_EN_Scaled(UWORD Xstart, UWORD Ystart, const char* pString, sFONT* Font,
+void Paint_DrawString_EN_Scaled(UWORD Xstart, UWORD Ystart, const char *pString, sFONT *Font,
                                 UWORD Color_Foreground, UWORD Color_Background, UBYTE Scale,
                                 bool Transparent)
 {
@@ -800,10 +800,10 @@ parameter:
     Color_Foreground : Select the foreground color
     Color_Background : Select the background color
 ******************************************************************************/
-void Paint_DrawString_CN(UWORD Xstart, UWORD Ystart, const char* pString, cFONT* font,
+void Paint_DrawString_CN(UWORD Xstart, UWORD Ystart, const char *pString, cFONT *font,
                          UWORD Color_Foreground, UWORD Color_Background)
 {
-    const char* p_text = pString;
+    const char *p_text = pString;
     int x = Xstart, y = Ystart;
     int i, j, Num;
     /* Send the string character by character on EPD */
@@ -811,7 +811,7 @@ void Paint_DrawString_CN(UWORD Xstart, UWORD Ystart, const char* pString, cFONT*
         if (*p_text <= 0xE0) {  // ASCII < 126
             for (Num = 0; Num < font->size; Num++) {
                 if (*p_text == font->table[Num].index[0]) {
-                    const char* ptr = &font->table[Num].matrix[0];
+                    const char *ptr = &font->table[Num].matrix[0];
                     for (j = 0; j < font->Height; j++) {
                         for (i = 0; i < font->Width; i++) {
                             if (FONT_BACKGROUND ==
@@ -852,7 +852,7 @@ void Paint_DrawString_CN(UWORD Xstart, UWORD Ystart, const char* pString, cFONT*
                 if ((*p_text == font->table[Num].index[0]) &&
                     (*(p_text + 1) == font->table[Num].index[1]) &&
                     (*(p_text + 2) == font->table[Num].index[2])) {
-                    const char* ptr = &font->table[Num].matrix[0];
+                    const char *ptr = &font->table[Num].matrix[0];
 
                     for (j = 0; j < font->Height; j++) {
                         for (i = 0; i < font->Width; i++) {
@@ -904,12 +904,12 @@ parameter:
     Color_Background : Select the background color
 ******************************************************************************/
 #define ARRAY_LEN 255
-void Paint_DrawNum(UWORD Xpoint, UWORD Ypoint, int32_t Nummber, sFONT* Font, UWORD Color_Foreground,
+void Paint_DrawNum(UWORD Xpoint, UWORD Ypoint, int32_t Nummber, sFONT *Font, UWORD Color_Foreground,
                    UWORD Color_Background)
 {
     int16_t Num_Bit = 0, Str_Bit = 0;
     uint8_t Str_Array[ARRAY_LEN] = {0}, Num_Array[ARRAY_LEN] = {0};
-    uint8_t* pStr = Str_Array;
+    uint8_t *pStr = Str_Array;
 
     if (Xpoint > Paint.Width || Ypoint > Paint.Height) {
         ESP_LOGI(TAG, "Paint_DisNum Input exceeds the normal display range");
@@ -931,7 +931,7 @@ void Paint_DrawNum(UWORD Xpoint, UWORD Ypoint, int32_t Nummber, sFONT* Font, UWO
     }
 
     // show
-    Paint_DrawString_EN(Xpoint, Ypoint, (const char*) pStr, Font, Color_Background,
+    Paint_DrawString_EN(Xpoint, Ypoint, (const char *) pStr, Font, Color_Background,
                         Color_Foreground);
 }
 
@@ -946,12 +946,12 @@ parameter:
     Color_Foreground : Select the foreground color
     Color_Background : Select the background color
 ******************************************************************************/
-void Paint_DrawNumDecimals(UWORD Xpoint, UWORD Ypoint, double Nummber, sFONT* Font, UWORD Digit,
+void Paint_DrawNumDecimals(UWORD Xpoint, UWORD Ypoint, double Nummber, sFONT *Font, UWORD Digit,
                            UWORD Color_Foreground, UWORD Color_Background)
 {
     int16_t Num_Bit = 0, Str_Bit = 0;
     uint8_t Str_Array[ARRAY_LEN] = {0}, Num_Array[ARRAY_LEN] = {0};
-    uint8_t* pStr = Str_Array;
+    uint8_t *pStr = Str_Array;
     int temp = Nummber;
     float decimals;
     uint8_t i;
@@ -992,7 +992,7 @@ void Paint_DrawNumDecimals(UWORD Xpoint, UWORD Ypoint, double Nummber, sFONT* Fo
     }
 
     // show
-    Paint_DrawString_EN(Xpoint, Ypoint, (const char*) pStr, Font, Color_Background,
+    Paint_DrawString_EN(Xpoint, Ypoint, (const char *) pStr, Font, Color_Background,
                         Color_Foreground);
 }
 
@@ -1006,7 +1006,7 @@ parameter:
     Color_Foreground : Select the foreground color
     Color_Background : Select the background color
 ******************************************************************************/
-void Paint_DrawTime(UWORD Xstart, UWORD Ystart, PAINT_TIME* pTime, sFONT* Font,
+void Paint_DrawTime(UWORD Xstart, UWORD Ystart, PAINT_TIME *pTime, sFONT *Font,
                     UWORD Color_Foreground, UWORD Color_Background)
 {
     uint8_t value[10] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9'};
@@ -1040,7 +1040,7 @@ info:
     Use a computer to convert the image into a corresponding array,
     and then embed the array directly into Imagedata.cpp as a .c file.
 ******************************************************************************/
-void Paint_DrawBitMap(const unsigned char* image_buffer)
+void Paint_DrawBitMap(const unsigned char *image_buffer)
 {
     UWORD x, y;
     UDOUBLE Addr = 0;
@@ -1059,14 +1059,11 @@ info:       Draws 6 color boxes (2 rows x 3 columns) for display calibration.
             Colors: Black, White, Yellow, Red, Blue, Green
             Works with any screen size by calculating box dimensions dynamically.
 ******************************************************************************/
-void Paint_DrawCalibrationPattern(void)
+UBYTE Paint_CalibrationPatternColor(UWORD x, UWORD y, UWORD width, UWORD height)
 {
     // Color indices for 6-color e-paper (matches EPD_7IN3E_* defines)
     // Order: Black, White, Yellow, Red, Blue, Green
-    const UBYTE colors[6] = {0x0, 0x1, 0x2, 0x3, 0x5, 0x6};
-
-    UWORD width = Paint.Width;
-    UWORD height = Paint.Height;
+    static const UBYTE colors[6] = {0x0, 0x1, 0x2, 0x3, 0x5, 0x6};
 
     // For portrait displays (height > width), we need to swap the layout
     // so that we still get 3 columns x 2 rows visually
@@ -1078,70 +1075,75 @@ void Paint_DrawCalibrationPattern(void)
     UWORD box_width = is_portrait ? (width / 2) : (width / 3);
     UWORD box_height = is_portrait ? (height / 3) : (height / 2);
 
+    UWORD box_row = y / box_height;
+    UWORD box_col = x / box_width;
+
+    UWORD box_idx;
+    if (is_portrait) {
+        // Portrait: 2 cols x 3 rows, 90° CW rotation of landscape
+        // Landscape layout (row-major):
+        //   [0:Black] [1:White] [2:Yellow]
+        //   [3:Red]   [4:Blue]  [5:Green]
+        // Portrait layout (90° CW rotation):
+        //   [3:Red]   [0:Black]
+        //   [4:Blue]  [1:White]
+        //   [5:Green] [2:Yellow]
+        if (box_row > 2)
+            box_row = 2;
+        if (box_col > 1)
+            box_col = 1;
+        // Map: (row, col) -> landscape index
+        // (0,0)->3, (0,1)->0, (1,0)->4, (1,1)->1, (2,0)->5, (2,1)->2
+        box_idx = box_row + (1 - box_col) * 3;
+    } else {
+        // Landscape: 3 cols x 2 rows
+        if (box_row > 1)
+            box_row = 1;
+        if (box_col > 2)
+            box_col = 2;
+        box_idx = box_row * 3 + box_col;
+    }
+
+    return colors[box_idx];
+}
+
+void Paint_DrawCalibrationPattern(void)
+{
+    UWORD width = Paint.Width;
+    UWORD height = Paint.Height;
+
     for (UWORD y = 0; y < height; y++) {
-        UWORD box_row = y / box_height;
-
         for (UWORD x = 0; x < width; x++) {
-            UWORD box_col = x / box_width;
-
-            UWORD box_idx;
-            if (is_portrait) {
-                // Portrait: 2 cols x 3 rows, 90° CW rotation of landscape
-                // Landscape layout (row-major):
-                //   [0:Black] [1:White] [2:Yellow]
-                //   [3:Red]   [4:Blue]  [5:Green]
-                // Portrait layout (90° CW rotation):
-                //   [3:Red]   [0:Black]
-                //   [4:Blue]  [1:White]
-                //   [5:Green] [2:Yellow]
-                if (box_row > 2)
-                    box_row = 2;
-                if (box_col > 1)
-                    box_col = 1;
-                // Map: (row, col) -> landscape index
-                // (0,0)->3, (0,1)->0, (1,0)->4, (1,1)->1, (2,0)->5, (2,1)->2
-                box_idx = box_row + (1 - box_col) * 3;
-            } else {
-                // Landscape: 3 cols x 2 rows
-                if (box_row > 1)
-                    box_row = 1;
-                if (box_col > 2)
-                    box_col = 2;
-                box_idx = box_row * 3 + box_col;
-            }
-
-            UBYTE color = colors[box_idx];
-            Paint_SetPixel(x, y, color);
+            Paint_SetPixel(x, y, Paint_CalibrationPatternColor(x, y, width, height));
         }
     }
 }
 
-void Paint_DrawGrayscaleCalibrationPattern(UBYTE levels)
+// `levels` equal bars stepping the raw hardware levels from black to white: 16
+// on a GC16 panel, 4 (nibbles 0, 5, 10, 15) on a 4-gray one. The nibble IS the
+// gray level, so this shows the panel's true per-level response, to tune the
+// grayscale calibration against. Bars run along the longer axis.
+UBYTE Paint_GrayscaleCalibrationPatternColor(UWORD x, UWORD y, UWORD width, UWORD height,
+                                             UBYTE levels)
 {
-    // `levels` equal bars stepping the raw hardware levels from black to
-    // white: 16 on a GC16 panel, 4 (nibbles 0, 5, 10, 15) on a 4-gray one. The
-    // nibble written by Paint_SetPixel IS the gray level, so this shows the
-    // panel's true per-level response -- the ground truth for tuning the
-    // grayscale calibration (black/white luminance + gamma) against. Bars run
-    // along the longer axis so each stays a reasonable width.
-    UWORD width = Paint.Width;
-    UWORD height = Paint.Height;
     if (levels < 2 || levels > 16)
         levels = 16;
+    UWORD pos = (width >= height) ? x : y;
+    UWORD bar = ((width >= height) ? width : height) / levels;
+    UWORD step = (bar > 0) ? pos / bar : 0;
+    if (step > levels - 1)
+        step = levels - 1;
+    return (UBYTE) (step * 15 / (levels - 1));
+}
 
-    UWORD length = (width >= height) ? width : height;
-    UWORD bar = length / levels;
-    for (UWORD i = 0; i < length; i++) {
-        UWORD step = (bar > 0) ? i / bar : 0;
-        if (step > levels - 1)
-            step = levels - 1;
-        UBYTE level = (UBYTE) (step * 15 / (levels - 1));
-        if (width >= height) {
-            for (UWORD y = 0; y < height; y++)
-                Paint_SetPixel(i, y, level);
-        } else {
-            for (UWORD x = 0; x < width; x++)
-                Paint_SetPixel(x, i, level);
+void Paint_DrawGrayscaleCalibrationPattern(UBYTE levels)
+{
+    UWORD width = Paint.Width;
+    UWORD height = Paint.Height;
+    for (UWORD y = 0; y < height; y++) {
+        for (UWORD x = 0; x < width; x++) {
+            Paint_SetPixel(x, y,
+                           Paint_GrayscaleCalibrationPatternColor(x, y, width, height, levels));
         }
     }
 }

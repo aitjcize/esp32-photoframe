@@ -39,6 +39,25 @@ void epaper_clear(uint8_t *image, uint8_t color)
     s_panel->driver->clear(image, color);
 }
 
+bool epaper_stream_begin(bool flip_180)
+{
+    const epaper_driver_t *driver = s_panel->driver;
+    return driver->stream_begin && driver->stream_begin(flip_180);
+}
+
+void epaper_stream_write(const uint8_t *data, size_t len)
+{
+    if (s_panel->driver->stream_write) {
+        s_panel->driver->stream_write(data, len);
+    }
+}
+
+bool epaper_stream_end(bool refresh)
+{
+    const epaper_driver_t *driver = s_panel->driver;
+    return driver->stream_end && driver->stream_end(refresh);
+}
+
 void epaper_set_temperature(int8_t celsius)
 {
     if (s_panel && s_panel->driver->set_temperature) {

@@ -16,10 +16,17 @@
 static const char *TAG = "epaper_ed2208_gca";
 
 static epaper_config_t g_cfg;
+
+// PSR byte-0 bits that reverse the gate (UD) and source (SHL) scan directions;
+// flipping both shows the frame rotated by 180 degrees (streamed updates only)
+#define PSR_SCAN_FLIP 0x0C
+static bool s_flip_180 = false;
 static spi_device_handle_t spi;
 // epaper_panel_t.mirror
 static bool s_mirror = false;
 static bool s_display_succeeded;
+// Whether the panel takes the rows of the streamed frame under way
+static bool s_stream_ok;
 
 #ifdef CONFIG_PM_ENABLE
 static esp_pm_lock_handle_t pm_lock = NULL;
@@ -30,6 +37,7 @@ static esp_pm_lock_handle_t pm_lock = NULL;
 // 2 pixels per byte
 #define EPD_BUF_SIZE (EPD_WIDTH / 2 * EPD_HEIGHT)
 
+#define DEFAULT_SPI_HZ (20 * 1000 * 1000)
 #define SPI_MAX_CHUNK 4092
 // Per CS window
 #define DATA_CHUNK_SIZE 128
@@ -118,9 +126,6 @@ static void send_buffer(const uint8_t *data, int len, bool mirror)
 {
     uint8_t buf[DATA_CHUNK_SIZE];
 
-    ESP_LOGI(TAG, "Sending %d bytes in %d-byte chunks%s", len, DATA_CHUNK_SIZE,
-             mirror ? ", mirrored" : "");
-
     if (mirror) {
         const size_t row_bytes = EPD_WIDTH / 2;
         for (const uint8_t *row = data; row < data + len; row += row_bytes) {
@@ -145,8 +150,6 @@ static void send_buffer(const uint8_t *data, int len, bool mirror)
             remaining -= chunk;
         }
     }
-
-    ESP_LOGI(TAG, "Buffer send complete");
 }
 
 static bool is_busy(void)
@@ -210,7 +213,7 @@ static void gpio_init(void)
 static void spi_add_device(void)
 {
     spi_device_interface_config_t devcfg = {
-        .clock_speed_hz = 20 * 1000 * 1000,
+        .clock_speed_hz = g_cfg.gca_spi_hz ? g_cfg.gca_spi_hz : DEFAULT_SPI_HZ,
         .mode = 0,
         .spics_io_num = -1,  // CS is manually controlled
         .queue_size = 1,
@@ -229,11 +232,42 @@ static void hw_reset(void)
     vTaskDelay(pdMS_TO_TICKS(50));
 }
 
-static void send_init_sequence(void)
+static uint8_t psr_flip(void)
+{
+    return s_flip_180 ? PSR_SCAN_FLIP : 0;
+}
+
+// Good Display's own register set, as GxEPD2 and the paperlesspaper firmware
+// program it
+static void send_init_sequence_gdep073e01(void)
 {
     cmd_data(0xAA, (uint8_t[]){0x49, 0x55, 0x20, 0x08, 0x09, 0x18}, 6);  // CMDH
+    cmd_data(0x01, (uint8_t[]){0x3F, 0x00, 0x32, 0x2A, 0x0E, 0x2A}, 6);  // PWRR
+    cmd_data(0x00, (uint8_t[]){0x5F ^ psr_flip()}, 1);                   // PSR
+    cmd_data(0x13, (uint8_t[]){0x00, 0x04}, 2);                          // IPC
+    cmd_data(0x30, (uint8_t[]){0x02}, 1);                                // PLL
+    cmd_data(0x41, (uint8_t[]){0x00}, 1);                                // TSE
+    cmd_data(0x50, (uint8_t[]){0x3F}, 1);                                // CDI
+    cmd_data(0x60, (uint8_t[]){0x02, 0x00}, 2);                          // TCON
+    cmd_data(0x61, (uint8_t[]){0x03, 0x20, 0x01, 0xE0}, 4);              // TRES
+    cmd_data(0x82, (uint8_t[]){0x1E}, 1);                                // VDCS
+    cmd_data(0x84, (uint8_t[]){0x01}, 1);                                // T_VDCS
+    cmd_data(0x86, (uint8_t[]){0x00}, 1);                                // AGID
+    cmd_data(0xE3, (uint8_t[]){0x2F}, 1);                                // PWS
+    cmd_data(0xE0, (uint8_t[]){0x00}, 1);                                // CCSET
+    cmd_data(0xE6, (uint8_t[]){0x00}, 1);                                // TSSET
+}
+
+static void send_init_sequence(void)
+{
+    if (g_cfg.gca_gdep073e01_init) {
+        send_init_sequence_gdep073e01();
+        return;
+    }
+
+    cmd_data(0xAA, (uint8_t[]){0x49, 0x55, 0x20, 0x08, 0x09, 0x18}, 6);  // CMDH
     cmd_data(0x01, (uint8_t[]){0x3F}, 1);                                // PWRR
-    cmd_data(0x00, (uint8_t[]){0x5F, 0x69}, 2);                          // PSR
+    cmd_data(0x00, (uint8_t[]){0x5F ^ psr_flip(), 0x69}, 2);             // PSR
     cmd_data(0x03, (uint8_t[]){0x00, 0x54, 0x00, 0x44}, 4);              // POFS
     cmd_data(0x05, (uint8_t[]){0x40, 0x1F, 0x1F, 0x2C}, 4);              // BTST1
     cmd_data(0x06, (uint8_t[]){0x6F, 0x1F, 0x16, 0x25}, 4);              // BTST2 (Seeed_GFX tuned)
@@ -246,48 +280,75 @@ static void send_init_sequence(void)
     cmd_data(0xE3, (uint8_t[]){0x2F}, 1);                                // PWS
 }
 
-// False if the panel stopped answering: a frame that didn't load, or an
-// unpowered panel, is never refreshed
-static bool display_update_cycle(uint8_t *image)
+static void pm_acquire(void)
 {
 #ifdef CONFIG_PM_ENABLE
     if (pm_lock) {
         esp_pm_lock_acquire(pm_lock);
     }
 #endif
+}
 
-    hw_reset();
-    bool ok = wait_busy("reset");
-
-    if (ok) {
-        send_init_sequence();
-        ok = wait_busy("init");
-    }
-    if (ok) {
-        send_command(0x10);  // DATA_START_TRANSMISSION
-        send_buffer(image, EPD_BUF_SIZE, s_mirror);
-        ok = wait_busy("data");
-    }
-    if (ok) {
-        send_command(0x04);  // POWER_ON
-        ok = wait_busy("power_on");
-    }
-    // A refresh wait that times out may still have redrawn; it counts as failed
-    if (ok) {
-        cmd_data(0x12, (uint8_t[]){0x00}, 1);  // DISPLAY_REFRESH
-        ok = wait_busy("refresh");
-    }
-
-    cmd_data(0x02, (uint8_t[]){0x00}, 1);  // POWER_OFF
-    wait_busy("power_off");
-
-    cmd_data(0x07, (uint8_t[]){0xA5}, 1);  // DEEP_SLEEP
-
+static void pm_release(void)
+{
 #ifdef CONFIG_PM_ENABLE
     if (pm_lock) {
         esp_pm_lock_release(pm_lock);
     }
 #endif
+}
+
+// Wake the panel and open its frame memory for a frame
+static bool frame_begin(void)
+{
+    hw_reset();
+    if (!wait_busy("reset")) {
+        return false;
+    }
+    send_init_sequence();
+    if (!wait_busy("init")) {
+        return false;
+    }
+    send_command(0x10);  // DATA_START_TRANSMISSION
+    return true;
+}
+
+// Show the loaded frame. A frame that didn't load, or an unpowered panel, is
+// never refreshed; a refresh wait that times out may still have redrawn, and
+// counts as failed.
+static bool frame_refresh(void)
+{
+    if (!wait_busy("data")) {
+        return false;
+    }
+    send_command(0x04);  // POWER_ON
+    if (!wait_busy("power_on")) {
+        return false;
+    }
+    cmd_data(0x12, (uint8_t[]){0x00}, 1);  // DISPLAY_REFRESH
+    return wait_busy("refresh");
+}
+
+static void frame_end(void)
+{
+    cmd_data(0x02, (uint8_t[]){0x00}, 1);  // POWER_OFF
+    wait_busy("power_off");
+    cmd_data(0x07, (uint8_t[]){0xA5}, 1);  // DEEP_SLEEP
+}
+
+// False if the panel stopped answering
+static bool display_update_cycle(uint8_t *image)
+{
+    pm_acquire();
+    bool ok = frame_begin();
+    if (ok) {
+        ESP_LOGI(TAG, "Sending %d bytes in %d-byte chunks%s", EPD_BUF_SIZE, DATA_CHUNK_SIZE,
+                 s_mirror ? ", mirrored" : "");
+        send_buffer(image, EPD_BUF_SIZE, s_mirror);
+        ok = frame_refresh();
+    }
+    frame_end();
+    pm_release();
     return ok;
 }
 
@@ -344,6 +405,36 @@ static void gca_display(uint8_t *image)
 static bool gca_last_display_succeeded(void)
 {
     return s_display_succeeded;
+}
+
+static bool gca_stream_begin(bool flip_180)
+{
+    ESP_LOGI(TAG, "Starting streamed display update%s", flip_180 ? " (rotated 180)" : "");
+    pm_acquire();
+    s_flip_180 = flip_180;
+    s_stream_ok = frame_begin();
+    return s_stream_ok;
+}
+
+static void gca_stream_write(const uint8_t *data, size_t len)
+{
+    if (s_stream_ok) {
+        send_buffer(data, (int) len, s_mirror);
+    }
+}
+
+static bool gca_stream_end(bool refresh)
+{
+    bool ok = s_stream_ok && (!refresh || frame_refresh());
+    frame_end();
+    s_flip_180 = false;
+    s_stream_ok = false;
+    pm_release();
+    ESP_LOGI(TAG, "Streamed display update %s",
+             !ok       ? "failed"
+             : refresh ? "complete"
+                       : "abandoned");
+    return ok;
 }
 
 static void gca_enter_deepsleep(void)
@@ -407,6 +498,9 @@ const epaper_driver_t epaper_driver_gca = {
     .init = gca_init,
     .display = gca_display,
     .last_display_succeeded = gca_last_display_succeeded,
+    .stream_begin = gca_stream_begin,
+    .stream_write = gca_stream_write,
+    .stream_end = gca_stream_end,
     .clear = gca_clear,
     .enter_deepsleep = gca_enter_deepsleep,
     .set_mirror = gca_set_mirror,

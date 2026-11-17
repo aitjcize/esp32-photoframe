@@ -13,6 +13,7 @@ set(SOURCES
     "display_manager.c"
     "dns_reply.c"
     "dns_server.c"
+    "frame_stream.c"
     "ha_integration.c"
     "ha_response.c"
     "heap_log.c"

@@ -2,6 +2,7 @@
 #define EPAPER_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "epaper_panel.h"
@@ -51,6 +52,13 @@ struct epaper_config {
     // VCOM magnitude in mV to program explicitly, e.g. 2300 for -2.30 V (0 =
     // keep whatever is stored in the controller's waveform flash).
     int vcom_mv;
+
+    // --- ED2208-GCA-only options; 0/false keep the driver's own ---
+    // Good Display's GDEP073E01 register set (GxEPD2 and the paperlesspaper
+    // firmware use it) instead of the Waveshare/Seeed one.
+    bool gca_gdep073e01_init;
+    // SPI clock of the panel
+    int gca_spi_hz;
 };
 
 // Pick the panel epaper_init() brings up, from the board's list
@@ -86,6 +94,23 @@ void epaper_clear(uint8_t *image, uint8_t color);
 //
 // @param celsius Panel temperature in degrees Celsius
 void epaper_set_temperature(int8_t celsius);
+
+// Send a frame in pieces, for boards without the RAM to hold one: it goes
+// straight into the controller's own frame memory. After begin, end must be
+// called on every path. Only drivers used on such boards have these.
+//
+// @param flip_180 Scan the frame rotated by 180 degrees, so one sent top row
+//                 first can be shown upside down
+// @return false if the panel doesn't answer
+bool epaper_stream_begin(bool flip_180);
+
+// Send the next whole rows, packed as epaper_display takes them
+void epaper_stream_write(const uint8_t *data, size_t len);
+
+// @param refresh Show the frame; false abandons it, and the panel keeps its
+//                picture
+// @return false if the panel failed to load or refresh the frame
+bool epaper_stream_end(bool refresh);
 
 // Enter deep sleep mode
 void epaper_enter_deepsleep(void);

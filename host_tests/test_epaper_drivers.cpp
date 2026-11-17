@@ -24,6 +24,8 @@ int waveform, fail_command;
 uint8_t temperature;
 int busy_polls;
 std::vector<uint8_t> pixels;
+// ED2208-GCA: the data of the PSR command, whose first byte sets the scan
+std::vector<uint8_t> panel_settings;
 // The last command sent. BUSY stays asserted while it is stuck_on.
 int command, stuck_on;
 // Fail the Nth pixel-data transfer (IT8951 or SSD1677)
@@ -69,6 +71,7 @@ void Init(const epaper_panel_t *panel, bool rail_cut_by_board = false)
     waveform = fail_command = -1;
     ssd1677 = sticky || panel == &epaper_panel_4in26_bw;
     pixels.clear();
+    panel_settings.clear();
     never_starts = false;
     cfg.pin_enable = ssd1677 ? ENABLE : -1;
     cfg.rail_cut_by_board = rail_cut_by_board;
@@ -162,6 +165,10 @@ extern "C" esp_err_t spi_device_polling_start(spi_device_handle_t, spi_transacti
 {
     if (tx->flags & SPI_TRANS_VARIABLE_CMD) {
         Command(tx->cmd);
+    } else if (command == 0x10 || command == 0x00) {
+        const auto *bytes = static_cast<const uint8_t *>(tx->tx_buffer);
+        auto &sent = command == 0x10 ? pixels : panel_settings;
+        sent.insert(sent.end(), bytes, bytes + tx->length / 8);
     }
     return ESP_OK;
 }
@@ -278,6 +285,75 @@ TEST_P(SpiPanel, RefreshTimeoutIsAFailureAndTheNextRefreshRecovers)
     EXPECT_FALSE(epaper_display(image.data()));
     stuck_on = -2;
     EXPECT_TRUE(epaper_display(image.data()));
+}
+
+// A board without the RAM for a frame sends it a row at a time
+TEST(StreamedFrame, ReachesThePanelLikeAWholeOne)
+{
+    std::vector<uint8_t> frame(800 / 2 * 480);
+    for (size_t i = 0; i < frame.size(); i++) {
+        frame[i] = (uint8_t) (i * 7 + i / 400);
+    }
+    Init(&epaper_panel_7in3_spectra6);
+    ASSERT_TRUE(epaper_display(frame.data()));
+    auto whole = commands;
+    EXPECT_EQ(pixels, frame);
+
+    commands.clear();
+    pixels.clear();
+    ASSERT_TRUE(epaper_stream_begin(false));
+    for (int y = 0; y < 480; y++) {
+        epaper_stream_write(&frame[y * 400], 400);
+    }
+    EXPECT_EQ(Count(0x12), 0);
+    EXPECT_TRUE(epaper_stream_end(true));
+    EXPECT_EQ(pixels, frame);
+    EXPECT_EQ(commands, whole);
+}
+
+TEST(StreamedFrame, FlipsTheScanForThatFrameOnly)
+{
+    Init(&epaper_panel_7in3_spectra6);
+    ASSERT_TRUE(epaper_stream_begin(true));
+    EXPECT_TRUE(epaper_stream_end(true));
+    ASSERT_TRUE(epaper_stream_begin(false));
+    EXPECT_TRUE(epaper_stream_end(true));
+    ASSERT_EQ(panel_settings.size(), 4u);
+    EXPECT_EQ(panel_settings[0], panel_settings[2] ^ 0x0C);
+}
+
+TEST(StreamedFrame, AbandonedLeavesThePictureAndSleeps)
+{
+    Init(&epaper_panel_7in3_spectra6);
+    ASSERT_TRUE(epaper_stream_begin(false));
+    EXPECT_TRUE(epaper_stream_end(false));
+    EXPECT_EQ(Count(0x12), 0);
+    EXPECT_EQ(Count(0x07), 1);
+}
+
+TEST(StreamedFrame, SilentPanelTakesNoRowsAndIsAFailure)
+{
+    Init(&epaper_panel_7in3_spectra6);
+    stuck_on = -1;
+    EXPECT_FALSE(epaper_stream_begin(false));
+    epaper_stream_write(image.data(), 400);
+    EXPECT_FALSE(epaper_stream_end(true));
+    EXPECT_TRUE(pixels.empty());
+    EXPECT_EQ(Count(0x12), 0);
+    EXPECT_EQ(Count(0x07), 1);
+
+    stuck_on = 0x12;  // the refresh never ends
+    ASSERT_TRUE(epaper_stream_begin(false));
+    EXPECT_FALSE(epaper_stream_end(true));
+}
+
+TEST(StreamedFrame, IsRefusedByADriverWithoutIt)
+{
+    Init(&epaper_panel_7in5_gray4);
+    EXPECT_FALSE(epaper_stream_begin(false));
+    epaper_stream_write(image.data(), 400);
+    EXPECT_FALSE(epaper_stream_end(true));
+    EXPECT_TRUE(commands.empty());
 }
 
 TEST(Ssd1677, SendsOneMirroredWhiteHighPlaneAndParksPins)

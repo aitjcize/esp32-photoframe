@@ -54,6 +54,15 @@ void display_manager_initialize_paint(void);
 // @return esp_err_t ESP_OK on success
 esp_err_t display_manager_show_rgb_buffer(const uint8_t *rgb_buffer, int width, int height);
 
+// Fills one row of the frame as the panel lies: (width + 1) / 2 bytes, two
+// pixels in each, the high nibble first
+typedef esp_err_t (*display_row_fill_fn)(void *ctx, int y, uint8_t *row);
+
+// Show a built-in screen made row by row, top to bottom: without the display
+// rotation, the low battery badge or a current-image record. Call with
+// display_manager_lock() held.
+esp_err_t display_manager_show_rows(display_row_fill_fn fill, void *ctx);
+
 // Row-streaming variant of display_manager_show_rgb_buffer
 //
 // begin acquires the display and clears the buffer; push paints one RGB row
@@ -77,7 +86,8 @@ typedef struct {
     const char *fallback_name;
 } display_publish_t;
 
-esp_err_t display_manager_begin_rgb_stream(void);
+// `pub` as end takes it: a frame streamed to the panel is saved on the way
+esp_err_t display_manager_begin_rgb_stream(const display_publish_t *pub);
 esp_err_t display_manager_push_rgb_row(int y, const uint8_t *rgb_row, int width);
 // Column variant for rotated streaming: paints pixels (x, 0..height-1). Used
 // when rows are produced in processing-space order on a rotated orientation.

@@ -746,6 +746,18 @@ firmware_test(
   LIBS PNG::PNG m
 )
 
+# Frames sent row by row on boards without PSRAM
+firmware_test(
+  frame_stream_test
+  SOURCES test_frame_stream.cpp ../main/frame_stream.c ../main/display_type.c
+          ../components/epaper_src/GUI_EPDGZfile.c ../components/epaper_src/GUI_Paint.c
+          stubs/esp_stubs.c
+  LIBS ZLIB::ZLIB PNG::PNG m
+)
+target_include_directories(
+  frame_stream_test PRIVATE ../components/epaper_src ../components/epaper_src/Fonts
+)
+
 # Album image routes: serving with fallbacks, thumbnail names, request body
 # check and the album listing
 firmware_test(
