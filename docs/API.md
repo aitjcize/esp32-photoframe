@@ -625,6 +625,7 @@ Every image-fetch request carries these headers so the server can tailor the res
 | `X-Display-Height` | Native panel height in pixels (e.g., `480`) |
 | `X-Display-Orientation` | `landscape` or `portrait` |
 | `X-Firmware-Version` | Firmware version string |
+| `X-Rotation-Trigger` | What asked for this picture: `schedule` (cron rotation, whether the frame woke from deep sleep or was awake), `rotate_button` (the ROTATE button, from deep sleep or while awake) or `api` (`POST /api/rotate`, e.g. the web UI or Home Assistant). New values may be added later; treat unknown ones like `schedule` |
 | `X-Config-Last-Updated` | Unix timestamp of the last local config change (used for remote sync reconciliation) |
 | `X-Processing-Settings` | JSON blob of the current processing parameters |
 | `X-Color-Palette` | JSON blob of the current color palette |
