@@ -1,5 +1,6 @@
 #include "ota_manager.h"
 
+#include <stdint.h>
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
@@ -7,6 +8,7 @@
 #include "board_hal.h"
 #include "cJSON.h"
 #include "config.h"
+#include "config_manager.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_https_ota.h"
@@ -22,11 +24,14 @@
 #include "nvs.h"
 #include "periodic_tasks.h"
 #include "power_manager.h"
+#include "wifi_manager.h"
 
 static const char *TAG = "ota_manager";
 #define OTA_NVS_NAMESPACE "ota"
 #define OTA_NVS_LATEST_VERSION_KEY "latest_ver"
 #define OTA_NVS_STATE_KEY "state"
+// Set by a scheduled wake that installed an update and restarts into it
+#define OTA_NVS_SLEEP_AFTER_KEY "sleep_after"
 #define OTA_CHECK_INTERVAL_SECONDS (24 * 60 * 60)  // 24 hours
 
 static ota_status_t ota_status = {.state = OTA_STATE_IDLE,
@@ -38,6 +43,24 @@ static ota_status_t ota_status = {.state = OTA_STATE_IDLE,
 static SemaphoreHandle_t ota_status_mutex = NULL;
 static bool update_available = false;
 static char firmware_url[256] = "";
+
+// ota_check_task flags
+#define OTA_CHECK_AUTOMATIC (1u << 0)  // the daily or boot check, not a user's "Check"
+
+// A scheduled wake from deep sleep (ota_defer_to_wake): the wake decides when
+// to install and sleeps after it instead of restarting.
+static bool s_wake_mode = false;
+// The automatic check of this wake found a release to install
+static volatile bool s_wake_update_pending = false;
+// Install hand-off with a wake about to sleep, under ota_status_mutex: a wake
+// that gives up cancels the install unless it is already finishing, and a
+// finishing install always runs to the end, so the boot partition never
+// changes behind a wake's back
+static bool s_install_cancelled = false;
+static bool s_install_finishing = false;
+// The boot partition now points at a newly installed image; stays set until
+// the restart, whatever a later check does to the status
+static volatile bool s_installed = false;
 
 // Forward declarations
 static void ota_save_status_to_nvs(void);
@@ -337,10 +360,52 @@ cleanup:
     return err;
 }
 
+static bool ota_busy(void)
+{
+    return ota_status.state == OTA_STATE_CHECKING || ota_status.state == OTA_STATE_DOWNLOADING ||
+           ota_status.state == OTA_STATE_INSTALLING;
+}
+
+// Move to a busy state if no check or install is running, in one step under the
+// mutex, so two callers (an automatic install and a user's Install, say) can't
+// both start one. An install also needs a release found by the last check.
+static bool reserve(ota_state_t busy_state)
+{
+    bool reserved = false;
+    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
+        // Nothing more once an install has finished: the restart into it is due
+        if (!ota_busy() && !s_installed && (busy_state == OTA_STATE_CHECKING || update_available)) {
+            ota_status.state = busy_state;
+            ota_status.error_message[0] = '\0';
+            if (busy_state == OTA_STATE_DOWNLOADING) {
+                s_install_cancelled = false;
+            }
+            reserved = true;
+        }
+        xSemaphoreGive(ota_status_mutex);
+    }
+    return reserved;
+}
+
+// An unattended install skips a frame running on a low battery; the next
+// daily check tries again
+static bool battery_allows_auto_update(void)
+{
+    if (!board_hal_is_battery_connected() || board_hal_is_usb_connected()) {
+        return true;
+    }
+    int mv = board_hal_get_battery_voltage();
+    if (mv >= 0 && mv < OTA_AUTO_MIN_BATTERY_MV) {
+        ESP_LOGW(TAG, "Battery at %d mV, below %d mV: not updating automatically", mv,
+                 OTA_AUTO_MIN_BATTERY_MV);
+        return false;
+    }
+    return true;
+}
+
 static void ota_check_task(void *pvParameter)
 {
-    // pvParameter is a boolean: true = notify HA, false/NULL = don't notify
-    bool notify_ha = (pvParameter != NULL);
+    const uint32_t flags = (uint32_t) (uintptr_t) pvParameter;
 
     ESP_LOGI(TAG, "Checking for firmware updates...");
 
@@ -370,6 +435,16 @@ static void ota_check_task(void *pvParameter)
     // Compare versions
     int cmp = version_compare(ota_status.current_version, latest_version);
 
+    // Automatic updates install what the daily (or boot) check finds, never
+    // what a user's "Check" finds -- that one offers Install instead.
+    const bool auto_install =
+        (flags & OTA_CHECK_AUTOMATIC) && cmp < 0 && config_manager_get_auto_update();
+    if (auto_install && s_wake_mode) {
+        // Set before the state leaves CHECKING, which is what the wake waits
+        // on; it installs after rotating (ota_wake_start_pending_update)
+        s_wake_update_pending = true;
+    }
+
     if (cmp < 0) {
         ESP_LOGI(TAG, "Update available: %s -> %s", ota_status.current_version, latest_version);
         update_available = true;
@@ -386,10 +461,9 @@ static void ota_check_task(void *pvParameter)
     // Save OTA status to NVS for persistence across reboots
     ota_save_status_to_nvs();
 
-    // Notify HA if requested
-    if (notify_ha) {
-        ESP_LOGI(TAG, "Notifying HA of OTA status update");
-        ha_notify_update();
+    if (auto_install && !s_wake_mode && battery_allows_auto_update()) {
+        ESP_LOGI(TAG, "Installing %s automatically", latest_version);
+        ota_start_update();
     }
 
     vTaskDelete(NULL);
@@ -465,7 +539,28 @@ static void ota_update_task(void *pvParameter)
         return;
     }
 
+    bool cancelled = true;
+    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
+        cancelled = s_install_cancelled;
+        s_install_finishing = !cancelled;
+        xSemaphoreGive(ota_status_mutex);
+    }
+    if (cancelled) {
+        ESP_LOGW(TAG, "OTA update cancelled before it could finish");
+        esp_https_ota_abort(https_ota_handle);
+        set_ota_state(OTA_STATE_ERROR, "Firmware update took too long");
+        vTaskDelete(NULL);
+        return;
+    }
+
     err = esp_https_ota_finish(https_ota_handle);
+    if (err == ESP_OK) {
+        s_installed = true;
+    }
+    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
+        s_install_finishing = false;
+        xSemaphoreGive(ota_status_mutex);
+    }
     if (err != ESP_OK) {
         if (err == ESP_ERR_OTA_VALIDATE_FAILED) {
             ESP_LOGE(TAG, "Image validation failed");
@@ -478,12 +573,21 @@ static void ota_update_task(void *pvParameter)
         return;
     }
 
-    ESP_LOGI(TAG, "OTA update successful! Rebooting in 3 seconds...");
     set_ota_state(OTA_STATE_SUCCESS, NULL);
     if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
         ota_status.progress_percent = 100;
         xSemaphoreGive(ota_status_mutex);
     }
+
+    if (s_wake_mode) {
+        // The wake restarts once it sees the install finish
+        // (ota_restart_if_installed), keeping its offline notification
+        ESP_LOGI(TAG, "OTA update successful! Restarting when the wake ends");
+        vTaskDelete(NULL);
+        return;
+    }
+
+    ESP_LOGI(TAG, "OTA update successful! Rebooting in 3 seconds...");
 
     vTaskDelay(pdMS_TO_TICKS(3000));
     esp_restart();
@@ -537,15 +641,33 @@ esp_err_t ota_manager_init(void)
     return ESP_OK;
 }
 
-esp_err_t ota_check_for_update(bool *update_available_out, int timeout)
+static esp_err_t start_check(uint32_t flags)
 {
-    if (ota_status.state == OTA_STATE_CHECKING || ota_status.state == OTA_STATE_DOWNLOADING ||
-        ota_status.state == OTA_STATE_INSTALLING) {
+    // Reserved before the task runs so a caller polling the state sees the check
+    if (!reserve(OTA_STATE_CHECKING)) {
         return ESP_ERR_INVALID_STATE;
     }
 
     update_available = false;
-    xTaskCreate(&ota_check_task, "ota_check_task", 12288, NULL, 5, NULL);
+    if (xTaskCreate(&ota_check_task, "ota_check_task", 12288, (void *) (uintptr_t) flags, 5,
+                    NULL) != pdPASS) {
+        set_ota_state(OTA_STATE_ERROR, "Failed to check for updates");
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+esp_err_t ota_check_for_update_automatic(void)
+{
+    return start_check(OTA_CHECK_AUTOMATIC);
+}
+
+esp_err_t ota_check_for_update(bool *update_available_out, int timeout)
+{
+    esp_err_t err = start_check(0);
+    if (err != ESP_OK) {
+        return err;
+    }
 
     // Wait for check to complete (with timeout)
     while (timeout > 0 && ota_status.state == OTA_STATE_CHECKING) {
@@ -562,20 +684,19 @@ esp_err_t ota_check_for_update(bool *update_available_out, int timeout)
 
 esp_err_t ota_start_update(void)
 {
-    if (!update_available) {
-        ESP_LOGW(TAG, "No update available");
+    // Also refused while a check is still writing update_available and
+    // firmware_url (the URL this is about to download from). Reserved before the
+    // task runs so a wake about to sleep (ota_wait_for_install) sees the install
+    // from the moment it is started.
+    if (!reserve(OTA_STATE_DOWNLOADING)) {
+        ESP_LOGW(TAG, "No update available, or a check or update is already running");
         return ESP_ERR_INVALID_STATE;
     }
 
-    // A check still in progress is still writing update_available and firmware_url (the URL this
-    // function is about to start downloading from); wait for it to finish rather than racing it.
-    if (ota_status.state == OTA_STATE_CHECKING || ota_status.state == OTA_STATE_DOWNLOADING ||
-        ota_status.state == OTA_STATE_INSTALLING) {
-        ESP_LOGW(TAG, "Update already in progress");
-        return ESP_ERR_INVALID_STATE;
+    if (xTaskCreate(&ota_update_task, "ota_update_task", 12288, NULL, 5, NULL) != pdPASS) {
+        set_ota_state(OTA_STATE_ERROR, "Failed to start OTA update");
+        return ESP_ERR_NO_MEM;
     }
-
-    xTaskCreate(&ota_update_task, "ota_update_task", 12288, NULL, 5, NULL);
 
     return ESP_OK;
 }
@@ -621,9 +742,105 @@ static esp_err_t ota_check_periodic_callback(void)
     ESP_LOGI(TAG, "Periodic OTA check triggered");
 
     // Check for updates without notifying HA (HA will poll for status)
-    xTaskCreate(&ota_check_task, "ota_check_task", 12288, NULL, 5, NULL);
+    start_check(OTA_CHECK_AUTOMATIC);
 
     return ESP_OK;
+}
+
+void ota_defer_to_wake(void)
+{
+    s_wake_mode = true;
+}
+
+bool ota_wake_start_pending_update(void)
+{
+    for (int i = 0; i < OTA_WAKE_CHECK_WAIT_SEC && ota_status.state == OTA_STATE_CHECKING; i++) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    if (!s_wake_update_pending) {
+        return false;
+    }
+    s_wake_update_pending = false;
+    // The rotation's config payload or HA may have turned it off since the check
+    if (!config_manager_get_auto_update() || !battery_allows_auto_update()) {
+        return false;
+    }
+    ESP_LOGI(TAG, "Installing %s automatically", ota_status.latest_version);
+    return ota_start_update() == ESP_OK;
+}
+
+void ota_restart_if_installed(void)
+{
+    if (!s_installed) {
+        return;
+    }
+    // A plain restart, not deep sleep: the bootloader keeps RTC memory across a
+    // deep-sleep reset, so the new firmware would start on the old image's RTC
+    // variables. The restarted boot goes straight back to sleep
+    // (ota_take_sleep_after_update) instead of an interactive boot that stays up
+    // on battery.
+    nvs_handle_t nvs_handle;
+    if (nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        nvs_set_u8(nvs_handle, OTA_NVS_SLEEP_AFTER_KEY, 1);
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+    }
+    if (wifi_manager_is_connected()) {
+        ha_notify_offline();
+    }
+    ESP_LOGI(TAG, "Restarting into the new firmware");
+    esp_restart();
+}
+
+bool ota_take_sleep_after_update(void)
+{
+    nvs_handle_t nvs_handle;
+    if (nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) != ESP_OK) {
+        return false;
+    }
+    uint8_t flag = 0;
+    bool set = nvs_get_u8(nvs_handle, OTA_NVS_SLEEP_AFTER_KEY, &flag) == ESP_OK && flag;
+    if (set) {
+        nvs_erase_key(nvs_handle, OTA_NVS_SLEEP_AFTER_KEY);
+        nvs_commit(nvs_handle);
+    }
+    nvs_close(nvs_handle);
+    return set;
+}
+
+void ota_wait_for_install(int max_sec)
+{
+    int waited = 0;
+    while (waited < max_sec && (ota_status.state == OTA_STATE_DOWNLOADING ||
+                                ota_status.state == OTA_STATE_INSTALLING)) {
+        if (waited == 0) {
+            ESP_LOGI(TAG, "Waiting up to %d s for the firmware update to finish", max_sec);
+        }
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        waited++;
+    }
+    if (ota_status.state != OTA_STATE_DOWNLOADING && ota_status.state != OTA_STATE_INSTALLING) {
+        return;
+    }
+
+    // Cancel it unless it is already finishing; a cancelled install never marks
+    // its image bootable, so the partly written partition is never booted
+    bool finishing = false;
+    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
+        finishing = s_install_finishing;
+        s_install_cancelled = !finishing;
+        xSemaphoreGive(ota_status_mutex);
+    }
+    if (!finishing) {
+        ESP_LOGW(TAG, "Firmware update still running after %d s; sleeping on the current firmware",
+                 max_sec);
+        return;
+    }
+    // Finishing only validates the image and switches the boot partition
+    ESP_LOGI(TAG, "Firmware update is finishing; waiting for it");
+    while (ota_status.state == OTA_STATE_DOWNLOADING || ota_status.state == OTA_STATE_INSTALLING) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
 }
 
 static void ota_save_status_to_nvs(void)
@@ -642,7 +859,11 @@ static void ota_save_status_to_nvs(void)
             ESP_LOGE(TAG, "Failed to save latest_version to NVS: %s", esp_err_to_name(err));
         }
 
-        err = nvs_set_u8(nvs_handle, OTA_NVS_STATE_KEY, (uint8_t) ota_status.state);
+        // The check's result, not the live state: an install a wake started as
+        // soon as the check finished may already be running, and a busy state
+        // restored at boot would refuse every later check and install
+        const ota_state_t result = update_available ? OTA_STATE_UPDATE_AVAILABLE : OTA_STATE_IDLE;
+        err = nvs_set_u8(nvs_handle, OTA_NVS_STATE_KEY, (uint8_t) result);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Failed to save state to NVS: %s", esp_err_to_name(err));
         }
@@ -681,6 +902,12 @@ static void ota_load_status_from_nvs(void)
     if (err == ESP_OK) {
         ota_status.state = (ota_state_t) saved_state;
     } else {
+        ota_status.state = OTA_STATE_IDLE;
+    }
+    // Only a check's result survives a reboot (an older firmware could save a
+    // busy state), and the update it announced may be the firmware now running
+    if (ota_status.state != OTA_STATE_UPDATE_AVAILABLE ||
+        version_compare(ota_status.current_version, ota_status.latest_version) >= 0) {
         ota_status.state = OTA_STATE_IDLE;
     }
 

@@ -135,6 +135,7 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 #define NVS_DISPLAY_ORIENTATION_KEY "disp_orient"
 #define NVS_DISPLAY_ROTATION_DEG_KEY "disp_rot_deg"
 #define NVS_DISPLAY_MIRROR_KEY "disp_mirror"
+#define NVS_AUTO_UPDATE_KEY "auto_update"
 
 // Advanced network settings (collapsed section in the UI): custom NTP server,
 // static IP instead of DHCP, and DNS override (#43)
@@ -189,6 +190,15 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 
 // OTA Configuration
 #define GITHUB_API_URL "https://api.github.com/repos/aitjcize/esp32-photoframe/releases/latest"
+// Automatic updates (auto_update setting) skip a frame on battery below this
+// voltage and retry at the next daily check. Voltage, not percentage: the
+// percentage some boards report is unreliable.
+#define OTA_AUTO_MIN_BATTERY_MV 3600
+// How long a scheduled wake waits for its daily check to finish before deciding
+// whether to update, and for an install in progress before going back to sleep
+// (#170). A wake that runs out sleeps on the current firmware.
+#define OTA_WAKE_CHECK_WAIT_SEC 20
+#define OTA_WAKE_INSTALL_MAX_SEC 240
 #define OTA_CHECK_INTERVAL_MS (24 * 60 * 60 * 1000)  // 24 hours
 
 #endif

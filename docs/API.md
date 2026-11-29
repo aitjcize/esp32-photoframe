@@ -189,6 +189,7 @@ Get current device configuration.
   "display_orientation": "landscape",
   "display_rotation_deg": 180,
   "display_mirror": false,
+  "auto_update": false,
   "auto_rotate": true,
   "rotate_cron": ["0 */12 *"],
   "rotation_mode": "url",
@@ -228,6 +229,12 @@ Get current device configuration.
   panel setup, for a panel that scans the other way from the one the board was
   built for (e.g. an ES103TC1 on a XIAO EE03). Applies from the next refresh;
   the stored picture is not changed. Firmware without it omits the field.
+- `auto_update`: Install new firmware releases found by the device's own
+  update check (at boot and once a day), off by default. A frame that sleeps
+  installs on a scheduled wake after rotating, restarts into the new firmware
+  and goes straight back to sleep; an awake frame reboots into it. On battery
+  below 3.6 V it skips the update until the next daily check. A user's
+  `POST /api/ota/check` never installs. Firmware without it omits the field.
 - `auto_rotate`: Enable automatic image rotation
 - `rotate_cron`: Array of 1 to 7 simplified 3-field cron expressions
   (`minute hour day-of-week`), evaluated in the device's `timezone`. The next
@@ -574,7 +581,11 @@ a day; `GET /api/ota/status` reports the outcome either way.
 
 Install the release found by the last check. The download runs in the
 background; follow it with `GET /api/ota/status`. The device reboots into the
-new firmware after a successful install.
+new firmware after a successful install. During a scheduled wake from deep
+sleep the wake waits up to 4 minutes for the install, then restarts into the
+new firmware, which goes straight back to sleep until the next scheduled wake.
+An install still running after 4 minutes is abandoned and the current firmware
+kept.
 
 **Response:**
 ```json

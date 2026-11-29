@@ -6,6 +6,8 @@ const latestVersion = ref("-");
 const otaState = ref("idle");
 const progress = ref(0);
 const errorMessage = ref("");
+const autoUpdate = ref(false);
+const savingAutoUpdate = ref(false);
 
 let statusPollInterval = null;
 
@@ -71,6 +73,38 @@ async function loadOTAStatus() {
     // The state should transition appropriately based on the backend response
   } catch (error) {
     console.error("Failed to load OTA status:", error);
+  }
+}
+
+async function loadAutoUpdate() {
+  try {
+    const response = await fetch("/api/config");
+    if (!response.ok) return;
+    const data = await response.json();
+    autoUpdate.value = data.auto_update === true;
+  } catch (error) {
+    console.error("Failed to load the auto update setting:", error);
+  }
+}
+
+// Saved on its own as soon as it is switched, like the Check and Install buttons
+async function saveAutoUpdate(enabled) {
+  savingAutoUpdate.value = true;
+  try {
+    const response = await fetch("/api/config", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ auto_update: enabled }),
+    });
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+  } catch (error) {
+    autoUpdate.value = !enabled;
+    errorMessage.value = "Failed to save the auto update setting: " + error.message;
+    otaState.value = "error";
+  } finally {
+    savingAutoUpdate.value = false;
   }
 }
 
@@ -140,6 +174,7 @@ function stopStatusPolling() {
 
 onMounted(() => {
   loadOTAStatus();
+  loadAutoUpdate();
 });
 
 onUnmounted(() => {
@@ -197,6 +232,18 @@ onUnmounted(() => {
           </v-btn>
         </v-col>
       </v-row>
+
+      <v-switch
+        v-model="autoUpdate"
+        label="Update firmware automatically"
+        color="primary"
+        class="mt-2"
+        :loading="savingAutoUpdate"
+        :disabled="savingAutoUpdate"
+        hint="Installs new firmware releases on its own when the frame checks for updates, once a day. A frame that sleeps installs on a scheduled wake, after showing the next picture."
+        persistent-hint
+        @update:model-value="saveAutoUpdate"
+      />
 
       <!-- Progress Bar -->
       <v-expand-transition>
