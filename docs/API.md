@@ -562,6 +562,10 @@ Get OTA update status. `progress_percent` only moves while the state is
   first check)
 - `progress_percent`: Download/install progress, 0–100
 - `error_message`: Reason for the last failure (only when `state` is `"error"`)
+- `rolled_back_version`: A release this frame installed and then went back
+  from because it kept crashing (only when there is one). Automatic updates
+  skip it; `POST /api/ota/update` still installs it. Cleared once the frame
+  runs that version or a newer one.
 
 ### `POST /api/ota/check`
 
@@ -586,6 +590,14 @@ sleep the wake waits up to 4 minutes for the install, then restarts into the
 new firmware, which goes straight back to sleep until the next scheduled wake.
 An install still running after 4 minutes is abandoned and the current firmware
 kept.
+
+New firmware is on trial until it has been up 5 minutes or a scheduled wake has
+got through its rotation. If it crashes (panic or watchdog reset) 3 times
+before that, the frame boots the firmware it updated from again and reports the
+release in `rolled_back_version`. Frames flashed with this release or later also
+have a bootloader that goes back if the new firmware resets before it starts up
+properly; OTA never replaces the bootloader, so older frames rely on the trial
+alone.
 
 **Response:**
 ```json

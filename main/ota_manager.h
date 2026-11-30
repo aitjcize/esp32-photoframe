@@ -21,7 +21,18 @@ typedef struct {
     char latest_version[32];
     char error_message[128];
     int progress_percent;
+    // A version this frame rolled back from; automatic updates skip it
+    char rolled_back_version[32];
 } ota_status_t;
+
+/**
+ * @brief Count a crash against firmware on trial after an update, and go back
+ * to the previous firmware after OTA_TRIAL_MAX_CRASHES
+ *
+ * Call right after nvs_flash_init(), before anything else that could crash;
+ * may restart. Runs before ota_manager_init().
+ */
+void ota_trial_on_boot(void);
 
 esp_err_t ota_manager_init(void);
 esp_err_t ota_check_for_update(bool *update_available, int timeout);
@@ -73,6 +84,14 @@ void ota_restart_if_installed(void);
  * Clears the flag, so it is true for that one boot only.
  */
 bool ota_take_sleep_after_update(void);
+
+/**
+ * @brief Mark the firmware healthy: a scheduled wake showed a picture on it
+ *
+ * Ends the trial of a newly installed firmware (see OTA_TRIAL_MAX_CRASHES). A
+ * frame that stays up OTA_TRIAL_HEALTHY_SEC marks itself.
+ */
+void ota_mark_healthy(void);
 esp_err_t ota_start_update(void);
 void ota_get_status(ota_status_t *status);
 const char *ota_get_current_version(void);

@@ -200,5 +200,11 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 #define OTA_WAKE_CHECK_WAIT_SEC 20
 #define OTA_WAKE_INSTALL_MAX_SEC 240
 #define OTA_CHECK_INTERVAL_MS (24 * 60 * 60 * 1000)  // 24 hours
+// Firmware this frame installed is on trial until it stays up this long, or a
+// scheduled wake shows a picture on it. If it crashes (panic or watchdog reset)
+// this many times first, the frame goes back to the firmware it updated from
+// and stops installing that version on its own (a user can still install it).
+#define OTA_TRIAL_HEALTHY_SEC 300
+#define OTA_TRIAL_MAX_CRASHES 3
 
 #endif

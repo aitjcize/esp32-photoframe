@@ -504,6 +504,9 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
     // never on a ROTATE button press.
     power_manager_reset_sleep_timer();
     power_manager_record_network_wake(trigger_image_rotation() == ESP_OK);
+    // Only crashes count against a firmware on trial, so getting through the
+    // rotation -- picture shown, unchanged or not fetched -- is what proves it
+    ota_mark_healthy();
 
     // Notify HA that data has been updated (after both OTA check and rotation)
     if (wifi_connected && ha_configured) {
@@ -584,6 +587,17 @@ void app_main(void)
     ESP_LOGI(TAG, "Free heap: %lu bytes, Largest free block: %lu bytes", esp_get_free_heap_size(),
              heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
 
+    // NVS first (internal flash, no board dependency): firmware on trial after
+    // an update counts this boot if it follows a crash, and goes back to the
+    // previous firmware before any of the initialization below can crash again
+    esp_err_t ret = nvs_flash_init();
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        ret = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(ret);
+    ota_trial_on_boot();
+
     // Initialize Board HAL
     ESP_LOGI(TAG, "Initializing Board HAL...");
     ESP_ERROR_CHECK(board_hal_init());
@@ -592,17 +606,10 @@ void app_main(void)
     ESP_LOGI(TAG, "Initializing storage subsystem...");
     ESP_ERROR_CHECK(storage_init());
 
-    // Bring up NVS, config, and debug-log capture as early as possible — before
-    // the external-RTC / I2C init below — so the persistent log covers the RTC
-    // path and the wake decision, where a crash-then-reset is suspected (#105).
+    // Config and debug-log capture come up as early as possible — before the
+    // external-RTC / I2C init below — so the persistent log covers the RTC path
+    // and the wake decision, where a crash-then-reset is suspected (#105).
     // None of these depend on the RTC or the AXP2101 power-rail delay.
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        ret = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(ret);
-
     ESP_ERROR_CHECK(config_manager_init());
 
     // Start mirroring console logs to storage if debug logging is enabled.

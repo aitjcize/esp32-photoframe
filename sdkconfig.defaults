@@ -25,6 +25,12 @@ CONFIG_SPIRAM_USE_MALLOC=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
+# OTA rollback: the bootloader boots an update as pending verify and goes back
+# to the previous firmware if it resets before ota_manager_init() marks it
+# valid. Only frames flashed with this bootloader get it -- OTA never replaces
+# the bootloader -- so ota_manager also rolls back in software.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
 # SD Card Configuration
 CONFIG_FATFS_LFN_HEAP=y
 CONFIG_FATFS_MAX_LFN=255

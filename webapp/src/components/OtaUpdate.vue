@@ -6,6 +6,7 @@ const latestVersion = ref("-");
 const otaState = ref("idle");
 const progress = ref(0);
 const errorMessage = ref("");
+const rolledBackVersion = ref("");
 const autoUpdate = ref(false);
 const savingAutoUpdate = ref(false);
 
@@ -68,6 +69,7 @@ async function loadOTAStatus() {
     otaState.value = data.state || "idle";
     progress.value = data.progress_percent || 0;
     errorMessage.value = data.error_message || "";
+    rolledBackVersion.value = data.rolled_back_version || "";
 
     // If state is idle and we were checking, it means check completed with no update
     // The state should transition appropriately based on the backend response
@@ -244,6 +246,18 @@ onUnmounted(() => {
         persistent-hint
         @update:model-value="saveAutoUpdate"
       />
+
+      <v-alert
+        v-if="rolledBackVersion"
+        type="warning"
+        variant="tonal"
+        class="mt-4"
+        density="compact"
+      >
+        Firmware {{ rolledBackVersion }} didn't start properly, so the frame went back to
+        {{ currentVersion }}. It won't install {{ rolledBackVersion }} automatically, but you can
+        still install it here.
+      </v-alert>
 
       <!-- Progress Bar -->
       <v-expand-transition>
