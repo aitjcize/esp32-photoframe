@@ -203,7 +203,10 @@ jobs:
           Flash directly from your browser (Chrome/Edge/Opera required):
           **[https://aitjcize.github.io/esp32-photoframe/#flash](https://aitjcize.github.io/esp32-photoframe/)**
 
+          It keeps your settings and WiFi unless you tick "Erase device".
+
           ### Manually
+          Writing a merged binary at 0x0 resets every setting, WiFi included (stored photos are kept).
           Choose the appropriate merged binary for your board:
           - `photoframe-firmware-waveshare_photopainter_73-merged.bin`: For Waveshare 7.3" 7-color e-paper
           - `photoframe-firmware-seeedstudio_xiao_ee02-merged.bin`: For Seeed XIAO EE02
@@ -328,12 +331,20 @@ jobs:
           # Generate manifests for this board (pass stable version to match the firmware)
           python3 scripts/generate_manifests.py --no-copy --dev --demo-dir "demo/$board" --board "$board" \
             ${STABLE_TAG:+--stable-version "$STABLE_TAG"}
+
+          # The manifests list the parts split from the merged images, so the
+          # merged images themselves are not served
+          rm -f "demo/$board/photoframe-firmware-$board-dev.bin" "demo/$board/photoframe-firmware-$board-merged.bin"
         done
 
         # Link a default manifest at the root of demo for backward compatibility or default view
-        # (the stable manifest may be absent if no release asset was available)
-        [ -f demo/waveshare_photopainter_73/manifest.json ] && cp demo/waveshare_photopainter_73/manifest.json demo/
-        cp demo/waveshare_photopainter_73/manifest-dev.json demo/
+        # (the stable manifest may be absent if no release asset was available). Its part paths
+        # are relative to the manifest, so point them into the board's directory.
+        for m in manifest.json manifest-dev.json; do
+          [ -f "demo/waveshare_photopainter_73/$m" ] || continue
+          jq '.builds[].parts[].path |= "waveshare_photopainter_73/" + .' \
+            "demo/waveshare_photopainter_73/$m" > "demo/$m"
+        done
       env:
         GH_TOKEN: ${{ github.token }}
 

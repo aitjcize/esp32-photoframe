@@ -160,11 +160,11 @@ Boards with larger flash chips (XIAO EE02/EE03/EE04, reTerminal E1002/E1004) use
 
 ### Web Flasher (Easiest) ⚡
 
-**[🌐 Flash from Browser](https://aitjcize.github.io/esp32-photoframe/#flash)** - Chrome/Edge/Opera required
+**[🌐 Flash from Browser](https://aitjcize.github.io/esp32-photoframe/#flash)** - Chrome/Edge/Opera required. Your settings and WiFi are kept unless you tick "Erase device".
 
 ### Manual Flash
 
-Download the merged binary for your board from [Releases](https://github.com/aitjcize/esp32-photoframe/releases):
+Download the merged binary for your board from [Releases](https://github.com/aitjcize/esp32-photoframe/releases). Writing it at 0x0 resets every setting, WiFi included (stored photos are kept):
 
 ```bash
 # ESP32-S3 boards (everything except the M5Paper)
