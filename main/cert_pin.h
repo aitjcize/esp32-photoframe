@@ -17,3 +17,10 @@ esp_err_t cert_pin_fetch_and_store(const char *url, char *err_out, size_t err_ou
 
 // Clear any pinned cert.
 void cert_pin_clear(void);
+
+// For esp_tls_cfg_t / esp_http_client_config_t .crt_bundle_attach: accept
+// whatever certificate the server presents, on this one connection only. Every
+// other HTTPS connection names its trust (the CA bundle or the pin), and one
+// that names none is refused. Used to capture a certificate to pin, and for a
+// Home Assistant on the local network, which is often self-signed.
+esp_err_t cert_pin_accept_any(void *conf);

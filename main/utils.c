@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -1090,6 +1091,19 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
     return ESP_OK;
 }
 
+// Whether two URLs name the same server: scheme, host and port
+static bool same_server(const char *a, const char *b)
+{
+    const char *a_host = strstr(a, "://");
+    const char *b_host = strstr(b, "://");
+    if (!a_host || !b_host) {
+        return false;
+    }
+    size_t a_len = (size_t) (a_host - a) + 3 + strcspn(a_host + 3, "/?#");
+    size_t b_len = (size_t) (b_host - b) + 3 + strcspn(b_host + 3, "/?#");
+    return a_len == b_len && strncasecmp(a, b, a_len) == 0;
+}
+
 // Fetch the server-provided thumbnail into its staging file; returns whether
 // it now holds a thumbnail for the image being displayed. It takes the
 // .current.jpg slot only once the panel shows that image (see
@@ -1122,9 +1136,33 @@ static bool fetch_download_thumbnail(const char *thumbnail_url)
         .max_redirection_count = 5,
         .user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
     };
+    // Trusted like the image fetch, since this request carries the same token
+    // and header: the image server's pin when the thumbnail is on that server,
+    // otherwise the CA bundle. (Naming no trust at all would be refused.)
+    uint8_t *thumb_pin = NULL;
+    const char *image_url = config_manager_get_image_url();
+    size_t pin_len = 0;
+    uint32_t pin_generation = 0;
+    if (strncasecmp(thumbnail_url, "https://", 8) == 0 && image_url &&
+        same_server(thumbnail_url, image_url)) {
+        thumb_pin = config_manager_copy_ca_cert_der(&pin_len, &pin_generation);
+        if (!thumb_pin && pin_len > 0) {
+            fclose(thumb_file);
+            unlink(temp_jpg_path);
+            return false;
+        }
+    }
+    if (thumb_pin) {
+        thumb_config.cert_der = (const char *) thumb_pin;
+        thumb_config.cert_len = pin_len;
+    } else {
+        // Also for an http:// URL, in case it redirects to https
+        thumb_config.crt_bundle_attach = esp_crt_bundle_attach;
+    }
 
     esp_http_client_handle_t thumb_client = esp_http_client_init(&thumb_config);
     if (!thumb_client) {
+        free(thumb_pin);
         fclose(thumb_file);
         unlink(temp_jpg_path);
         return false;
@@ -1151,6 +1189,7 @@ static bool fetch_download_thumbnail(const char *thumbnail_url)
 
     fclose(thumb_file);
     esp_http_client_cleanup(thumb_client);
+    free(thumb_pin);
 
     if (thumb_err == ESP_OK && thumb_status == 200 && thumb_ctx.total_read > 0) {
         ESP_LOGI(TAG, "Thumbnail downloaded successfully: %d bytes", thumb_ctx.total_read);

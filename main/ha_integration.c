@@ -1,16 +1,20 @@
 #include "ha_integration.h"
 
 #include <string.h>
+#include <strings.h>
 
 #include "cJSON.h"
+#include "cert_pin.h"
 #include "config_manager.h"
 #include "display_manager.h"
+#include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "ota_manager.h"
+#include "request_guard.h"
 #include "utils.h"
 
 static const char *TAG = "ha_integration";
@@ -36,6 +40,25 @@ static esp_err_t ha_http_event_handler(esp_http_client_event_t *evt)
         }
     }
     return ESP_OK;
+}
+
+// Whether Home Assistant's HTTPS (its URL's, or a redirect's from it) must
+// pass the CA bundle: one on a public name (Nabu Casa, a reverse proxy) is
+// reached across the internet, where the reply -- the rotation veto, a queued
+// install -- must not be forged. One on the local network may well have a
+// self-signed certificate, and is trusted like the rest of the LAN.
+static bool ha_needs_verified_tls(const char *ha_url)
+{
+    char host[256];
+    const char *scheme_end = strstr(ha_url, "://");
+    const char *start = scheme_end ? scheme_end + 3 : ha_url;
+    size_t len = strcspn(start, "/?#");
+    if (len == 0 || len >= sizeof(host)) {
+        return true;
+    }
+    memcpy(host, start, len);
+    host[len] = '\0';
+    return !request_guard_host_allowed(host, NULL, 0);
 }
 
 bool ha_is_configured(void)
@@ -103,6 +126,8 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
         .event_handler = ha_http_event_handler,
         .user_data = (out_should_rotate != NULL || out_install_update != NULL) ? &rb : NULL,
     };
+    config.crt_bundle_attach =
+        ha_needs_verified_tls(ha_url) ? esp_crt_bundle_attach : cert_pin_accept_any;
 
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (client == NULL) {

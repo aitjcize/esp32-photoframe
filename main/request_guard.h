@@ -21,6 +21,9 @@
 /**
  * @brief Whether a Host header names this frame in a way no public domain can.
  *
+ * With no own_names, this is also the test for "a name on the local network",
+ * e.g. to tell a LAN Home Assistant from one reached across the internet.
+ *
  * Accepted: an IPv4 or bracketed IPv6 address, a single-label name, a name
  * under a private suffix (.local, .lan, .home, .internal, .home.arpa,
  * .localdomain), or a name whose first label is one of own_names. Any port is

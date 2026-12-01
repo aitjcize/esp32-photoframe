@@ -91,9 +91,17 @@ static bool is_self_signed(const mbedtls_x509_crt *crt)
     return strcmp(issuer, subject) == 0;
 }
 
+esp_err_t cert_pin_accept_any(void *conf)
+{
+    // esp-tls sets VERIFY_REQUIRED just before calling this; optional still
+    // completes the handshake, keeping the peer certificate to pin
+    mbedtls_ssl_conf_authmode((mbedtls_ssl_config *) conf, MBEDTLS_SSL_VERIFY_OPTIONAL);
+    return ESP_OK;
+}
+
 static esp_err_t capture(const char *host, int port, char *err_out, size_t err_out_len)
 {
-    esp_tls_cfg_t tls_cfg = {0};
+    esp_tls_cfg_t tls_cfg = {.crt_bundle_attach = cert_pin_accept_any};
     esp_tls_t *tls = tls_connect(host, port, &tls_cfg, err_out, err_out_len);
     if (!tls) {
         return ESP_FAIL;
