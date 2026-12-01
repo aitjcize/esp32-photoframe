@@ -701,10 +701,15 @@ The `X-Config-Payload` response header carries a JSON object matching the schema
 }
 ```
 
-`http_password` is ignored in a pushed `config` (the device logs a warning and
-applies the rest): the push rides on the frame's own outbound request, with no
-credential check, so a compromised or misconfigured server must not be able to
-lock the owner out or quietly open the device.
+A pushed `config` comes from whichever server the image URL names, with no
+credential check, so it can't change what is the owner's to decide. The device
+logs a warning for each of these and applies the rest:
+
+- `http_password`, so a server can't lock the owner out or quietly open the
+  device;
+- `wifi_ssid`, `wifi_password`, `ip_mode`, `static_ip`, `static_netmask`,
+  `static_gateway`, `dns_server`, `ntp_server` and `ha_url`, so it can't move
+  the frame to another network, DNS server, clock source or Home Assistant.
 
 ---
 

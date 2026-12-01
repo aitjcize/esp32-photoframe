@@ -238,6 +238,23 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
     // utils_set_config_error (the last message wins) and the rest still apply.
     bool had_error = false;
 
+    if (from_remote) {
+        // The image server's push (X-Config-Payload, from whatever server the
+        // image URL names) sets what that server manages. Moving the frame to
+        // another network, DNS server, clock source or Home Assistant is the
+        // owner's call, made on the frame itself.
+        static const char *const owner_only[] = {
+            "wifi_ssid",      "wifi_password", "ip_mode",    "static_ip", "static_netmask",
+            "static_gateway", "dns_server",    "ntp_server", "ha_url",
+        };
+        for (size_t i = 0; i < sizeof(owner_only) / sizeof(owner_only[0]); i++) {
+            if (cJSON_GetObjectItem(root, owner_only[i])) {
+                ESP_LOGW(TAG, "Ignoring %s in server-pushed config", owner_only[i]);
+                cJSON_DeleteItemFromObject(root, owner_only[i]);
+            }
+        }
+    }
+
     // General
     item = cJSON_GetObjectItem(root, "device_name");
     if (item && cJSON_IsString(item)) {
