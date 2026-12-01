@@ -23,6 +23,7 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_tls.h"
 #include "freertos/FreeRTOS.h"
@@ -1768,6 +1769,26 @@ const char *get_device_id(void)
     }
 
     return device_id;
+}
+
+const char *get_setup_ap_password(void)
+{
+    static char password[SETUP_AP_PASSWORD_LEN + 1];
+
+    if (password[0] == '\0') {
+        static const char alphabet[] = SETUP_AP_PASSWORD_ALPHABET;
+        const uint32_t n = sizeof(alphabet) - 1;
+        for (int i = 0; i < SETUP_AP_PASSWORD_LEN; i++) {
+            // Reject the top of the range so every character is equally likely
+            uint32_t r;
+            do {
+                r = esp_random();
+            } while (r >= UINT32_MAX - UINT32_MAX % n);
+            password[i] = alphabet[r % n];
+        }
+        password[SETUP_AP_PASSWORD_LEN] = '\0';
+    }
+    return password;
 }
 
 const char *get_setup_ap_ssid(void)

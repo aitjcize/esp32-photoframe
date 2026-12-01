@@ -888,9 +888,6 @@ void app_main(void)
             // and provision via the app before the device auto-sleeps.
             power_manager_set_auto_sleep_timeout(OOBE_AUTO_SLEEP_TIMEOUT_SEC);
 
-            // Show OOBE splash screen with WiFi QR code
-            splash_screen_display();
-
             if (storage_has_persistent_storage()) {
                 ESP_LOGI(TAG, "Option 1: Place wifi.txt on root of storage with:");
                 ESP_LOGI(TAG, "  Line 1: WiFi SSID");
@@ -900,12 +897,16 @@ void app_main(void)
                 ESP_LOGI(TAG, "===========================================");
             }
             ESP_LOGI(TAG, "Option 2: Use captive portal:");
-            ESP_LOGI(TAG, "1. Connect to WiFi: PhotoFrame - XXXXXX");
+            ESP_LOGI(TAG, "1. Scan the WiFi QR code on the screen (joins %s)", get_setup_ap_ssid());
             ESP_LOGI(TAG, "2. Open browser to: http://192.168.4.1");
             ESP_LOGI(TAG, "3. Enter your WiFi credentials");
             ESP_LOGI(TAG, "===========================================");
 
             ESP_ERROR_CHECK(wifi_provisioning_start_ap());
+
+            // Show the OOBE splash screen with the WiFi QR code. After the AP
+            // is up: the QR carries the hotspot password, drawn only then.
+            splash_screen_display();
 
             while (!wifi_provisioning_is_provisioned()) {
                 vTaskDelay(pdMS_TO_TICKS(1000));

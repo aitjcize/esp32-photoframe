@@ -130,6 +130,20 @@ static void qr_draw_callback(esp_qrcode_handle_t qrcode)
     }
 }
 
+// Append s to a WIFI: QR payload at out[len], escaping the characters the
+// format reserves. Returns the new length.
+static size_t append_qr_escaped(char *out, size_t size, size_t len, const char *s)
+{
+    for (; *s && len + 2 < size; s++) {
+        if (strchr("\\;,:\"", *s)) {
+            out[len++] = '\\';
+        }
+        out[len++] = *s;
+    }
+    out[len] = '\0';
+    return len;
+}
+
 /**
  * Decompress gzipped data from memory buffer.
  * Returns ESP_OK on success.
@@ -191,10 +205,16 @@ esp_err_t splash_screen_display(void)
         return ret;
     }
 
-    // Generate WiFi QR code for the device's unique hotspot SSID
+    // WiFi QR code for the device's unique hotspot, password included: a
+    // phone camera joins with it filled in
     const char *ap_ssid = get_setup_ap_ssid();
+    const char *ap_password = get_setup_ap_password();
     char wifi_qr_data[128];
-    snprintf(wifi_qr_data, sizeof(wifi_qr_data), "WIFI:T:nopass;S:%s;;", ap_ssid);
+    size_t len = strlcpy(wifi_qr_data, "WIFI:T:WPA;S:", sizeof(wifi_qr_data));
+    len = append_qr_escaped(wifi_qr_data, sizeof(wifi_qr_data), len, ap_ssid);
+    len += strlcpy(wifi_qr_data + len, ";P:", sizeof(wifi_qr_data) - len);
+    len = append_qr_escaped(wifi_qr_data, sizeof(wifi_qr_data), len, ap_password);
+    strlcat(wifi_qr_data, ";;", sizeof(wifi_qr_data));
 
     ESP_LOGI(TAG, "Generating WiFi QR code for: %s", ap_ssid);
     ESP_LOGI(TAG, "Drawing QR at (%d,%d) target %dpx", SPLASH_WIFI_QR_X, SPLASH_WIFI_QR_Y,
@@ -209,10 +229,12 @@ esp_err_t splash_screen_display(void)
         .target_size = SPLASH_WIFI_QR_SIZE,
     };
 
+    // Low error correction keeps the payload, password and all, at version 3:
+    // the module size the open-network QR had at medium
     esp_qrcode_config_t qr_cfg = {
         .display_func = qr_draw_callback,
         .max_qrcode_version = 10,
-        .qrcode_ecc_level = ESP_QRCODE_ECC_MED,
+        .qrcode_ecc_level = ESP_QRCODE_ECC_LOW,
     };
 
     ret = esp_qrcode_generate(&qr_cfg, wifi_qr_data);

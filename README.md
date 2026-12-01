@@ -237,8 +237,8 @@ The device supports two methods for WiFi provisioning:
 
 #### Option 2: Captive Portal
 
-1. Device creates a unique AP on first boot (e.g. `PhotoFrame - A1B2C3`, where `A1B2C3` is derived from the device's MAC address)
-2. Connect to the AP and open `http://192.168.4.1` (or use captive portal)
+1. Device creates a unique AP on first boot (e.g. `PhotoFrame - A1B2C3`, where `A1B2C3` is derived from the device's MAC address). It is password-protected, with a new random password on every boot, so a look-alike hotspot nearby can't be the one you send your WiFi password to
+2. Scan the **Scan to connect WiFi** QR code on the frame's screen with your phone's camera: it joins the AP with the password filled in. Then open `http://192.168.4.1` (or use captive portal)
 3. Enter WiFi credentials (2.4GHz only)
 4. Device tests connection and saves if successful
 
@@ -248,11 +248,11 @@ The device supports two methods for WiFi provisioning:
    - **iOS**: [App Store](https://apps.apple.com/tw/app/esp-frame/id6762510995?l=en-GB)
    - **Android**: install from [Google Play](https://play.google.com/store/apps/details?id=com.aitjcize.espframe) (free); for early access to new features, join the [beta testers Google Group](https://groups.google.com/g/esp32-photoframe-app-testers)
 2. Tap the "+" button on the home screen
-3. The app scans for PhotoFrame setup hotspots, connects automatically, and guides you through WiFi configuration
+3. The app finds the frame's setup hotspot and guides you through WiFi configuration. To join the hotspot, scan the **Scan to connect WiFi** QR code on the frame's screen: in the app on Android, with the Camera app on iOS
 
 **Change WiFi** (new network, or a changed password): while the frame is awake (press the wake key once if it is sleeping), hold the wake key for 5 seconds — the Refresh button on the reTerminal, Button 3 on the XIAO boards, BOOT on the PhotoPainter, the centre button on the M5Paper. The frame forgets only its WiFi network and password and restarts into the setup hotspot above; the captive portal and the app fill in its current name and network settings, and every other setting is kept.
 
-The frame never does this by itself: when the network rejects the password it keeps trying, since a look-alike access point can reject it on purpose to push the frame into its open setup hotspot.
+The frame never does this by itself: when the network rejects the password it keeps trying, since a look-alike access point can reject it on purpose to push the frame into its setup hotspot.
 
 ## Usage
 

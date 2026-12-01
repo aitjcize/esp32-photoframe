@@ -525,14 +525,31 @@ esp_err_t wifi_provisioning_start_ap(void)
     // Configure WiFi AP with unique SSID
     const char *ap_ssid = get_setup_ap_ssid();
 
+    // Started hidden first: esp_random() needs the radio on before the
+    // password is drawn (get_setup_ap_password). Nothing can be set up in
+    // that moment either -- the setup server isn't running yet.
     wifi_config_t wifi_config = {
-        .ap = {.channel = 1, .password = "", .max_connection = 4, .authmode = WIFI_AUTH_OPEN},
+        .ap = {.channel = 1,
+               .password = "",
+               .max_connection = 4,
+               .authmode = WIFI_AUTH_OPEN,
+               .ssid_hidden = 1},
     };
     strncpy((char *) wifi_config.ap.ssid, ap_ssid, sizeof(wifi_config.ap.ssid));
     wifi_config.ap.ssid_len = strlen(ap_ssid);
 
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wifi_config));
     ESP_ERROR_CHECK(esp_wifi_start());
+
+    // Then secure it: a password shown only on the frame's screen, so a
+    // look-alike hotspot nearby can't be the one that is sent the home WiFi
+    // password
+    const char *ap_password = get_setup_ap_password();
+    strlcpy((char *) wifi_config.ap.password, ap_password, sizeof(wifi_config.ap.password));
+    wifi_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
+    wifi_config.ap.ssid_hidden = 0;
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wifi_config));
+    ESP_LOGI(TAG, "WiFi AP password: %s", ap_password);
 
     // Wait a bit for netif to be created
     vTaskDelay(pdMS_TO_TICKS(100));

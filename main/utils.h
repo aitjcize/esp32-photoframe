@@ -95,4 +95,18 @@ const char *get_device_id(void);
 // Returns pointer to static buffer
 const char *get_setup_ap_ssid(void);
 
+// Length of the setup hotspot's password, and the characters it is drawn
+// from: no 0/o, 1/l/i, should anyone type it from the serial log
+#define SETUP_AP_PASSWORD_LEN 12
+#define SETUP_AP_PASSWORD_ALPHABET "23456789abcdefghjkmnpqrstuvwxyz"
+
+// The setup hotspot's WPA2 password: random, new on every boot, and handed
+// out only in the setup screen's WiFi QR code. Without one, anyone nearby
+// could put up a look-alike "PhotoFrame - ..." hotspot and be sent the home
+// WiFi password. 12 characters of 31 (~59 bits), so a recorded setup session
+// can't be cracked offline to read that password either.
+// esp_random() is only fully random with the radio on, so the first call must
+// come after esp_wifi_start() (wifi_provisioning_start_ap() makes it).
+const char *get_setup_ap_password(void);
+
 #endif
