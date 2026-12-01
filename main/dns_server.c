@@ -72,7 +72,9 @@ static void dns_server_task(void *pvParameters)
         int len = recvfrom(dns_socket, rx_buffer, sizeof(rx_buffer), 0,
                            (struct sockaddr *) &client_addr, &client_addr_len);
 
-        if (len < sizeof(dns_header_t)) {
+        // The answer goes after the query in a buffer of the same size, so a
+        // query too long to leave room for it is dropped
+        if (len < (int) sizeof(dns_header_t) || len > DNS_MAX_LEN - (int) sizeof(dns_answer_t)) {
             continue;
         }
 

@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "cJSON.h"
 #include "config.h"
 #include "config_manager.h"
 #include "dns_server.h"
@@ -244,48 +245,31 @@ static esp_err_t provision_scan_handler(httpd_req_t *req)
         }
     }
 
-    // Build JSON response
-    // Each entry: {"ssid":"...", "rssi":-xx, "auth":"..."} ~ max 80 chars
-    // Array overhead + commas: ~2 + unique_count
-    size_t buf_size = unique_count * 80 + 16;
-    char *json_buf = malloc(buf_size);
-    if (!json_buf) {
-        free(ap_records);
+    // [{"ssid":"...","rssi":-xx,"auth":"..."}, ...]. Built with cJSON: an SSID
+    // is up to 32 arbitrary bytes from any nearby access point, and escaping
+    // can double it or more
+    cJSON *list = cJSON_CreateArray();
+    for (int i = 0; list && i < unique_count; i++) {
+        cJSON *ap = cJSON_CreateObject();
+        if (!ap) {
+            break;
+        }
+        cJSON_AddStringToObject(ap, "ssid", (const char *) ap_records[i].ssid);
+        cJSON_AddNumberToObject(ap, "rssi", ap_records[i].rssi);
+        cJSON_AddStringToObject(ap, "auth", auth_mode_str(ap_records[i].authmode));
+        cJSON_AddItemToArray(list, ap);
+    }
+    free(ap_records);
+    char *json = list ? cJSON_PrintUnformatted(list) : NULL;
+    cJSON_Delete(list);
+    if (!json) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
         return ESP_FAIL;
     }
 
-    int pos = 0;
-    pos += snprintf(json_buf + pos, buf_size - pos, "[");
-
-    for (int i = 0; i < unique_count; i++) {
-        if (i > 0) {
-            pos += snprintf(json_buf + pos, buf_size - pos, ",");
-        }
-        // Escape SSID for JSON (handle quotes and backslashes)
-        char escaped_ssid[66] = {0};  // 33 chars max SSID * 2 for escaping
-        int esc_pos = 0;
-        for (int k = 0; ap_records[i].ssid[k] && esc_pos < (int) sizeof(escaped_ssid) - 2; k++) {
-            char c = (char) ap_records[i].ssid[k];
-            if (c == '"' || c == '\\') {
-                escaped_ssid[esc_pos++] = '\\';
-            }
-            escaped_ssid[esc_pos++] = c;
-        }
-        escaped_ssid[esc_pos] = '\0';
-
-        pos += snprintf(json_buf + pos, buf_size - pos,
-                        "{\"ssid\":\"%s\",\"rssi\":%d,\"auth\":\"%s\"}", escaped_ssid,
-                        ap_records[i].rssi, auth_mode_str(ap_records[i].authmode));
-    }
-
-    pos += snprintf(json_buf + pos, buf_size - pos, "]");
-
     httpd_resp_set_type(req, "application/json");
-    httpd_resp_send(req, json_buf, pos);
-
-    free(json_buf);
-    free(ap_records);
+    httpd_resp_sendstr(req, json);
+    free(json);
 
     ESP_LOGI(TAG, "WiFi scan returned %d unique networks", unique_count);
     return ESP_OK;
