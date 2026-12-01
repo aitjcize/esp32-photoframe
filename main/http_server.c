@@ -39,6 +39,7 @@
 #include "periodic_tasks.h"
 #include "power_manager.h"
 #include "processing_settings.h"
+#include "request_guard.h"
 #include "sdcard.h"
 #include "storage.h"
 #include "utils.h"
@@ -172,9 +173,70 @@ static auth_result_t http_auth_check(httpd_req_t *req, int64_t *retry_after_ms)
     return ok ? AUTH_OK : AUTH_DENIED;
 }
 
+// Copy a request header into buf. Returns false when the request has none; one
+// too long for buf comes back empty, which neither check accepts.
+static bool get_header(httpd_req_t *req, const char *name, char *buf, size_t size)
+{
+    size_t len = httpd_req_get_hdr_value_len(req, name);
+    if (len == 0) {
+        return false;
+    }
+    if (len >= size || httpd_req_get_hdr_value_str(req, name, buf, size) != ESP_OK) {
+        buf[0] = '\0';
+    }
+    return true;
+}
+
+// Refuse a browser request a web page made rather than the owner (see
+// request_guard.h): one addressed to a name that could be a page's own domain
+// (DNS rebinding), or a write from another site.
+static bool refuse_foreign_request(httpd_req_t *req)
+{
+    char host[256];
+    bool has_host = get_header(req, "Host", host, sizeof(host));
+    if (has_host) {
+        // The frame's own names, under whatever domain the router gives it. Not
+        // while it has the default name, which every frame shares.
+        char mdns_name[64], dhcp_name[64];
+        const char *device_name = config_manager_get_device_name();
+        sanitize_hostname(device_name ? device_name : "", mdns_name, sizeof(mdns_name));
+        sanitize_dhcp_hostname(device_name ? device_name : "", dhcp_name, sizeof(dhcp_name));
+        char default_name[64];
+        sanitize_hostname(DEFAULT_DEVICE_NAME, default_name, sizeof(default_name));
+        const char *own[] = {mdns_name, dhcp_name};
+        size_t own_count = strcmp(mdns_name, default_name) == 0 ? 0 : 2;
+        if (!request_guard_host_allowed(host, own, own_count)) {
+            ESP_LOGW(TAG, "Refused a request addressed to another host name");
+            httpd_resp_set_status(req, "403 Forbidden");
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_sendstr(req,
+                               "{\"error\":\"use the frame's IP address or local name (or rename "
+                               "the frame to reach it by its router DNS name)\"}");
+            return true;
+        }
+    }
+
+    if (req->method == HTTP_POST || req->method == HTTP_PUT || req->method == HTTP_PATCH ||
+        req->method == HTTP_DELETE) {
+        char origin[256];
+        bool has_origin = get_header(req, "Origin", origin, sizeof(origin));
+        if (has_origin && !request_guard_origin_allowed(origin, has_host ? host : NULL)) {
+            ESP_LOGW(TAG, "Refused a write from another site");
+            httpd_resp_set_status(req, "403 Forbidden");
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_sendstr(req, "{\"error\":\"requests from other sites are not allowed\"}");
+            return true;
+        }
+    }
+    return false;
+}
+
 // Dispatch trampoline: the real handler travels in user_ctx (no route used it).
 static esp_err_t auth_gate(httpd_req_t *req)
 {
+    if (refuse_foreign_request(req)) {
+        return ESP_OK;
+    }
     int64_t retry_after_ms = 0;
     auth_result_t result = http_auth_check(req, &retry_after_ms);
     if (result == AUTH_LOCKED_OUT) {

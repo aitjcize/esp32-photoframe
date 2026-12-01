@@ -289,3 +289,23 @@ target_link_libraries(
 )
 
 gtest_discover_tests(display_flow_test)
+
+# Host/Origin guard against DNS rebinding and cross-site writes
+add_executable(
+  request_guard_test
+  test_request_guard.cpp
+  ../main/request_guard.c
+)
+
+target_link_libraries(
+  request_guard_test
+  GTest::gtest_main
+)
+
+target_include_directories(
+  request_guard_test
+  PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/../main
+)
+gtest_discover_tests(request_guard_test)
