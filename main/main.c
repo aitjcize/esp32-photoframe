@@ -219,13 +219,18 @@ static void startup_online_work(void)
 
     // Notify HA that device is online (HA will poll for all data via REST API).
     // This is the always-on / cold-boot path, so the rotation-gate response
-    // isn't used here.
+    // isn't used here; an install queued in HA is.
     ESP_LOGI(TAG, "Sending online notification to Home Assistant");
-    ha_notify_online(NULL);
+    bool install_requested = false;
+    ha_notify_online(NULL, &install_requested);
 
     // Delay OTA check to avoid competing with boot-time network activity
     vTaskDelay(pdMS_TO_TICKS(10000));
-    ota_check_for_update(NULL, 0);
+    if (install_requested) {
+        ota_install_latest();
+    } else {
+        ota_check_for_update_automatic();
+    }
 }
 
 // Interactive boot whose connect timed out (see app_main): wait for the
@@ -374,6 +379,9 @@ static void log_wall_clock(const char *label)
 void deep_sleep_wake_main(wakeup_source_t wakeup_src)
 {
     bool is_button_wake = (wakeup_src == WAKEUP_SOURCE_ROTATE_BUTTON);
+    // An automatic update waits until after the rotation, and an install
+    // finished during this wake takes effect with its deep sleep
+    ota_defer_to_wake();
     // Check rotation mode and HA configuration
     rotation_mode_t rotation_mode = config_manager_get_rotation_mode();
     bool ha_configured = ha_is_configured();
@@ -394,10 +402,17 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
         // Won't reach here after sleep
     }
 
-    // Initialize WiFi if needed (URL mode always needs it, SD card mode only if HA configured)
-    if (rotation_mode == ROTATION_MODE_URL || ha_configured) {
+    // A frame that updates itself needs the network for its daily check, even
+    // when nothing else on this wake does
+    bool update_check_due = config_manager_get_auto_update() && ota_should_check_daily();
+
+    // Initialize WiFi if needed (URL mode always needs it, SD card mode only if
+    // HA is configured or the daily update check is due)
+    if (rotation_mode == ROTATION_MODE_URL || ha_configured || update_check_due) {
         ESP_LOGI(TAG, "Initializing WiFi for %s",
-                 rotation_mode == ROTATION_MODE_URL ? "URL rotation" : "HA battery post");
+                 rotation_mode == ROTATION_MODE_URL ? "URL rotation"
+                 : ha_configured                    ? "HA battery post"
+                                                    : "firmware update check");
         ESP_ERROR_CHECK(wifi_manager_init());
 
         if (connect_to_wifi() == ESP_OK) {
@@ -435,6 +450,8 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
     // scheduled rotation (e.g. nobody home / night) via the notify response.
     bool should_rotate = true;
     bool ha_unreachable = false;
+    // An install someone queued in HA while the frame slept
+    bool install_requested = false;
 
     // URL mode without a network has nothing to do: the fetch would only
     // fail three times in a row, and the panel keeps its picture either way.
@@ -460,7 +477,12 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
         // for or act on the decision there. Strictly fail-closed otherwise: WiFi
         // is up but we couldn't ask HA, so don't rotate. (A total WiFi failure
         // never reaches here, so it rotates as normal.)
-        esp_err_t notify_err = ha_notify_online(is_button_wake ? NULL : &should_rotate);
+        esp_err_t notify_err =
+            ha_notify_online(is_button_wake ? NULL : &should_rotate, &install_requested);
+        if (install_requested) {
+            // Started after the rotation, or before sleeping if HA vetoed it
+            ota_request_install();
+        }
         if (!is_button_wake && notify_err != ESP_OK) {
             ESP_LOGW(TAG, "Could not reach Home Assistant to check rotation; skipping");
             utils_set_last_fetch_error("Could not reach Home Assistant to check rotation");
@@ -475,6 +497,13 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
     if (!is_button_wake && !should_rotate) {
         ESP_LOGI(TAG, "Rotation skipped by Home Assistant, going back to sleep");
         power_manager_record_network_wake(!ha_unreachable);
+        // A vetoed wake still installs what its daily check found -- otherwise
+        // a check that always lands in a vetoed slot would never update -- or
+        // what HA queued, and HA may have started an install along with the
+        // veto (#170)
+        ota_wake_start_pending_update();
+        ota_wait_for_install(OTA_WAKE_INSTALL_MAX_SEC);
+        ota_restart_if_installed();
         power_manager_enter_sleep();
         // Won't reach here after sleep
     }
@@ -490,10 +519,20 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
     rotation_trigger_t trigger =
         is_button_wake ? ROTATION_TRIGGER_ROTATE_BUTTON : ROTATION_TRIGGER_SCHEDULE;
     power_manager_record_network_wake(trigger_image_rotation(trigger) == ESP_OK);
+    // Only crashes count against a firmware on trial, so getting through the
+    // rotation -- picture shown, unchanged or not fetched -- is what proves it
+    ota_mark_healthy();
 
     // Notify HA that data has been updated (after both OTA check and rotation)
     if (wifi_connected && ha_configured) {
         ha_notify_update();
+    }
+
+    // Install what HA queued, or with auto_update on, what this wake's daily
+    // check found. It runs alongside the config window below and is waited for
+    // before sleeping.
+    if (wifi_connected) {
+        ota_wake_start_pending_update();
     }
 
     // Keep the HTTP server up briefly so a late config change — or a server-side
@@ -512,6 +551,11 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
         vTaskDelay(pdMS_TO_TICKS(hold_sec * 1000));
         ESP_LOGI(TAG, "HTTP server window closed");
     }
+
+    // Let a firmware install started during this wake finish: an automatic
+    // one, or one HA asked for (#170)
+    ota_wait_for_install(OTA_WAKE_INSTALL_MAX_SEC);
+    ota_restart_if_installed();
 
     // Go back to sleep (offline notification sent inside power_manager_enter_sleep)
     ESP_LOGI(TAG, "Auto-rotate complete, going back to sleep");
@@ -559,6 +603,17 @@ void app_main(void)
     ESP_LOGI(TAG, "Free heap: %lu bytes, Largest free block: %lu bytes", esp_get_free_heap_size(),
              heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
 
+    // NVS first (internal flash, no board dependency): firmware on trial after
+    // an update counts this boot if it follows a crash, and goes back to the
+    // previous firmware before any of the initialization below can crash again
+    esp_err_t ret = nvs_flash_init();
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        ret = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(ret);
+    ota_trial_on_boot();
+
     // Initialize Board HAL
     ESP_LOGI(TAG, "Initializing Board HAL...");
     ESP_ERROR_CHECK(board_hal_init());
@@ -567,17 +622,10 @@ void app_main(void)
     ESP_LOGI(TAG, "Initializing storage subsystem...");
     ESP_ERROR_CHECK(storage_init());
 
-    // Bring up NVS, config, and debug-log capture as early as possible — before
-    // the external-RTC / I2C init below — so the persistent log covers the RTC
-    // path and the wake decision, where a crash-then-reset is suspected (#105).
+    // Config and debug-log capture come up as early as possible — before the
+    // external-RTC / I2C init below — so the persistent log covers the RTC path
+    // and the wake decision, where a crash-then-reset is suspected (#105).
     // None of these depend on the RTC or the AXP2101 power-rail delay.
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        ret = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(ret);
-
     ESP_ERROR_CHECK(config_manager_init());
 
     // Start mirroring console logs to storage if debug logging is enabled.
@@ -688,6 +736,14 @@ void app_main(void)
     ESP_ERROR_CHECK(ota_manager_init());
 
     ESP_ERROR_CHECK(album_manager_init());
+
+    // A scheduled wake that installed an update restarted into it; finish that
+    // wake by sleeping until the next scheduled one
+    if (ota_take_sleep_after_update()) {
+        ESP_LOGI(TAG, "Restarted after a firmware update during a scheduled wake, sleeping");
+        power_manager_enter_sleep();
+        // Won't reach here
+    }
 
     // Check wake-up source
     wakeup_source_t wakeup_src = power_manager_get_wakeup_source();

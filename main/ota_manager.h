@@ -21,10 +21,97 @@ typedef struct {
     char latest_version[32];
     char error_message[128];
     int progress_percent;
+    // A version this frame rolled back from; automatic updates skip it
+    char rolled_back_version[32];
 } ota_status_t;
+
+/**
+ * @brief Count a crash against firmware on trial after an update, and go back
+ * to the previous firmware after OTA_TRIAL_MAX_CRASHES
+ *
+ * Call right after nvs_flash_init(), before anything else that could crash;
+ * may restart. Runs before ota_manager_init().
+ */
+void ota_trial_on_boot(void);
 
 esp_err_t ota_manager_init(void);
 esp_err_t ota_check_for_update(bool *update_available, int timeout);
+
+/**
+ * @brief Start the unattended check (at boot, or the daily one)
+ *
+ * Unlike a user's check, it installs what it finds when the auto_update
+ * setting is on: straight away on a frame that is awake, or when the scheduled
+ * wake calls ota_wake_start_pending_update().
+ */
+esp_err_t ota_check_for_update_automatic(void);
+
+/**
+ * @brief Mark this boot as a scheduled wake from deep sleep
+ *
+ * An automatic update then waits for ota_wake_start_pending_update(), and a
+ * finished install leaves the restart to ota_restart_if_installed().
+ */
+void ota_defer_to_wake(void);
+
+/**
+ * @brief Install the latest release, as someone asked for it
+ *
+ * Waits for a check already running, then checks itself, each up to
+ * OTA_REQUESTED_CHECK_WAIT_SEC, unless a check already found the release. Like
+ * ota_start_update(), it ignores auto_update.
+ *
+ * @return ESP_OK if the install started, ESP_ERR_NOT_FOUND if there is nothing
+ *         newer, another error if the check or install could not start
+ */
+esp_err_t ota_install_latest(void);
+
+/**
+ * @brief Have this wake install the latest release (Home Assistant queued it)
+ *
+ * The install starts in ota_wake_start_pending_update().
+ */
+void ota_request_install(void);
+
+/**
+ * @brief Install what this wake's automatic check found, if auto_update is on,
+ * or the latest release if ota_request_install() asked for it
+ *
+ * Waits up to OTA_WAKE_CHECK_WAIT_SEC for a check still running.
+ *
+ * @return true if an install started
+ */
+bool ota_wake_start_pending_update(void);
+
+/**
+ * @brief Wait for an install in progress to finish, up to max_sec
+ *
+ * For a scheduled wake about to sleep, so an install it started -- or one Home
+ * Assistant asked for during the wake (#170) -- isn't cut off.
+ */
+void ota_wait_for_install(int max_sec);
+
+/**
+ * @brief Restart into firmware this wake installed; returns if there is none
+ *
+ * The restarted boot finds ota_take_sleep_after_update() true and sleeps.
+ */
+void ota_restart_if_installed(void);
+
+/**
+ * @brief Whether this boot is the restart after a scheduled wake's install
+ *
+ * Clears the flag, so it is true for that one boot only.
+ */
+bool ota_take_sleep_after_update(void);
+
+/**
+ * @brief Mark the firmware healthy: a scheduled wake showed a picture on it
+ *
+ * Ends the trial of a newly installed firmware (see OTA_TRIAL_MAX_CRASHES). A
+ * frame that stays up OTA_TRIAL_HEALTHY_SEC marks itself.
+ */
+void ota_mark_healthy(void);
 esp_err_t ota_start_update(void);
 void ota_get_status(ota_status_t *status);
 const char *ota_get_current_version(void);

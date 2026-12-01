@@ -89,6 +89,8 @@ The measured palette accounts for the fact that e-paper displays show darker, mo
 - In URL mode a failed fetch leaves the current picture on the panel (there is no fallback to a local image); the reason is shown as the last fetch error in **Settings > Auto Rotate**.
 - When a frame on deep sleep keeps failing its scheduled fetches (weak WiFi, server down), it backs off — 5 minutes, doubling up to 6 hours — by skipping scheduled wakes rather than spending battery on every one. A successful fetch or any button wake clears the backoff. An always-on frame (deep sleep disabled) simply tries again at the next scheduled slot.
 
+**Firmware updates**: the frame checks GitHub for a new release once a day; install it from the **Firmware Update** card. Turn on **Update firmware automatically** there to have it install releases on its own (off by default). A frame on deep sleep installs on a scheduled wake, after showing the next picture, then restarts into the new firmware and goes back to sleep; on battery below 3.6 V it waits for a later day. Firmware that keeps crashing right after an update is rolled back to the previous version, which the frame then won't install on its own (you still can, from the card).
+
 **Time zone**: pick your zone in **Settings > General** (DST is handled); the rotation schedule runs in that zone.
 
 Configure via web interface **Settings** section.
@@ -158,11 +160,11 @@ Boards with larger flash chips (XIAO EE02/EE03/EE04, reTerminal E1002/E1004) use
 
 ### Web Flasher (Easiest) ⚡
 
-**[🌐 Flash from Browser](https://aitjcize.github.io/esp32-photoframe/#flash)** - Chrome/Edge/Opera required
+**[🌐 Flash from Browser](https://aitjcize.github.io/esp32-photoframe/#flash)** - Chrome/Edge/Opera required. Your settings and WiFi are kept unless you tick "Erase device".
 
 ### Manual Flash
 
-Download the merged binary for your board from [Releases](https://github.com/aitjcize/esp32-photoframe/releases):
+Download the merged binary for your board from [Releases](https://github.com/aitjcize/esp32-photoframe/releases). Writing it at 0x0 resets every setting, WiFi included (stored photos are kept):
 
 ```bash
 # ESP32-S3 boards (everything except the M5Paper)

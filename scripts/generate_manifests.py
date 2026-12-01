@@ -20,6 +20,16 @@ import get_version as version_module
 
 from boards import SUPPORTED_BOARDS, board_chip_family, board_flash_args
 
+# Flash layout shared by every board (scripts/generate_partitions.py). The web
+# flasher writes the image in parts so it never touches nvs (0x9000-0xf000):
+# the merged binary pads the gaps between its parts with 0xFF, so flashing it
+# at 0x0 erases every setting, WiFi included, even with "erase" unchecked.
+PARTITION_TABLE_OFFSET = 0x8000
+PARTITION_TABLE_SIZE = 0x1000
+OTADATA_OFFSET = 0xF000
+OTADATA_SIZE = 0x2000
+APP_OFFSET = 0x20000
+
 
 def check_firmware_exists(firmware_path):
     """Check if firmware file exists."""
@@ -83,7 +93,42 @@ def copy_firmware_to_demo(build_dir, demo_dir, board):
         return False
 
 
-def generate_manifest(output_path, version, firmware_file, board, is_dev=False):
+def split_merged_firmware(demo_path, merged_file, board):
+    """Split a merged binary into the parts the web flasher writes.
+
+    Returns the manifest's parts list. The merged binary is the only per-board
+    image a release carries, so the stable firmware is split from it too.
+    """
+    data = (demo_path / merged_file).read_bytes()
+    bootloader_offset = int(board_flash_args(board)[1], 16)
+    stem = Path(merged_file).stem.removesuffix("-merged")
+
+    bootloader = data[bootloader_offset:PARTITION_TABLE_OFFSET]
+    partition_table = data[
+        PARTITION_TABLE_OFFSET : PARTITION_TABLE_OFFSET + PARTITION_TABLE_SIZE
+    ]
+    app = data[APP_OFFSET:]
+    if (
+        bootloader[:1] != b"\xe9"
+        or partition_table[:2] != b"\xaa\x50"
+        or app[:1] != b"\xe9"
+    ):
+        raise ValueError(f"{merged_file} does not look like a merged firmware image")
+
+    # A blank otadata boots ota_0, where the app is written; left alone, a
+    # frame that last updated over the air would keep booting ota_1.
+    parts = [
+        (f"{stem}-bootloader.bin", bootloader_offset, bootloader),
+        (f"{stem}-partition-table.bin", PARTITION_TABLE_OFFSET, partition_table),
+        (f"{stem}-otadata.bin", OTADATA_OFFSET, b"\xff" * OTADATA_SIZE),
+        (f"{stem}-app.bin", APP_OFFSET, app),
+    ]
+    for name, _, content in parts:
+        (demo_path / name).write_bytes(content)
+    return [{"path": name, "offset": offset} for name, offset, _ in parts]
+
+
+def generate_manifest(output_path, version, parts, board, is_dev=False):
     """Generate a manifest.json file."""
 
     board_display = SUPPORTED_BOARDS.get(board, board)
@@ -97,7 +142,7 @@ def generate_manifest(output_path, version, firmware_file, board, is_dev=False):
         "builds": [
             {
                 "chipFamily": board_chip_family(board),
-                "parts": [{"path": firmware_file, "offset": 0}],
+                "parts": parts,
             }
         ],
     }
@@ -107,7 +152,8 @@ def generate_manifest(output_path, version, firmware_file, board, is_dev=False):
 
     print(f"Generated manifest: {output_path}")
     print(f"  Version: {version}")
-    print(f"  Firmware: {firmware_file}")
+    for part in parts:
+        print(f"  {part['offset']:#07x}: {part['path']}")
 
 
 def generate_manifests(
@@ -134,9 +180,8 @@ def generate_manifests(
     # Generate stable manifest
     manifest_path = demo_path / "manifest.json"
     if check_firmware_exists(firmware_path):
-        generate_manifest(
-            manifest_path, stable_version, firmware_file, board, is_dev=False
-        )
+        parts = split_merged_firmware(demo_path, firmware_file, board)
+        generate_manifest(manifest_path, stable_version, parts, board, is_dev=False)
     else:
         print(
             f"  Warning: Stable firmware {firmware_file} not found, skipping stable manifest generation"
@@ -155,9 +200,8 @@ def generate_manifests(
                 f"  Warning: Dev firmware {dev_firmware_file} not found, using stable firmware instead"
             )
             dev_firmware_file = firmware_file
-        generate_manifest(
-            dev_manifest_path, dev_version, dev_firmware_file, board, is_dev=True
-        )
+        parts = split_merged_firmware(demo_path, dev_firmware_file, board)
+        generate_manifest(dev_manifest_path, dev_version, parts, board, is_dev=True)
 
     return True
 

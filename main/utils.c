@@ -420,6 +420,12 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
         config_manager_set_display_mirror(cJSON_IsTrue(item));
     }
 
+    // Takes effect at the next daily update check
+    item = cJSON_GetObjectItem(root, "auto_update");
+    if (item && cJSON_IsBool(item)) {
+        config_manager_set_auto_update(cJSON_IsTrue(item));
+    }
+
     // Auto Rotate
     item = cJSON_GetObjectItem(root, "auto_rotate");
     if (item && cJSON_IsBool(item)) {

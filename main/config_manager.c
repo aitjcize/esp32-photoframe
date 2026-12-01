@@ -22,6 +22,7 @@ static int display_rotation_deg = BOARD_HAL_DISPLAY_ROTATION_DEG;
 // Mirror the picture left to right on top of the board's own panel setup, for
 // a panel that scans the other way from the one the board was built for (#161)
 static bool display_mirror = false;
+static bool auto_update = false;  // Install firmware releases found by the daily check
 static char wifi_ssid[WIFI_SSID_MAX_LEN] = {0};
 static char wifi_password[WIFI_PASS_MAX_LEN] = {0};
 
@@ -265,6 +266,12 @@ esp_err_t config_manager_init(void)
             display_mirror = (stored_mirror != 0);
             ESP_LOGI(TAG, "Loaded display mirror from NVS: %s", display_mirror ? "on" : "off");
         }
+        uint8_t stored_auto_update = 0;
+        if (nvs_get_u8(nvs_handle, NVS_AUTO_UPDATE_KEY, &stored_auto_update) == ESP_OK) {
+            auto_update = (stored_auto_update != 0);
+        }
+        ESP_LOGI(TAG, "Automatic firmware updates: %s", auto_update ? "on" : "off");
+
         // board_hal_init has already brought up the panel driver, and nothing
         // has been drawn yet
         epaper_set_mirror(display_mirror);
@@ -736,6 +743,25 @@ void config_manager_set_display_mirror(bool enabled)
 bool config_manager_get_display_mirror(void)
 {
     return display_mirror;
+}
+
+void config_manager_set_auto_update(bool enabled)
+{
+    auto_update = enabled;
+
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        nvs_set_u8(nvs_handle, NVS_AUTO_UPDATE_KEY, enabled ? 1 : 0);
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+    }
+
+    ESP_LOGI(TAG, "Automatic firmware updates %s", enabled ? "on" : "off");
+}
+
+bool config_manager_get_auto_update(void)
+{
+    return auto_update;
 }
 
 void config_manager_set_wifi_ssid(const char *ssid)

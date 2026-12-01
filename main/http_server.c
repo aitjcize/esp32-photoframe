@@ -1573,6 +1573,7 @@ static esp_err_t config_handler(httpd_req_t *req)
         cJSON_AddNumberToObject(root, "display_rotation_deg",
                                 config_manager_get_display_rotation_deg());
         cJSON_AddBoolToObject(root, "display_mirror", config_manager_get_display_mirror());
+        cJSON_AddBoolToObject(root, "auto_update", config_manager_get_auto_update());
 
         // Auto Rotate
         cJSON_AddBoolToObject(root, "auto_rotate", config_manager_get_auto_rotate());
@@ -2216,6 +2217,9 @@ static esp_err_t ota_status_handler(httpd_req_t *req)
     cJSON_AddStringToObject(response, "current_version", status.current_version);
     cJSON_AddStringToObject(response, "latest_version", status.latest_version);
     cJSON_AddNumberToObject(response, "progress_percent", status.progress_percent);
+    if (status.rolled_back_version[0] != '\0') {
+        cJSON_AddStringToObject(response, "rolled_back_version", status.rolled_back_version);
+    }
 
     if (status.error_message[0] != '\0') {
         cJSON_AddStringToObject(response, "error_message", status.error_message);
