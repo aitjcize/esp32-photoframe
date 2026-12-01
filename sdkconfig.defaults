@@ -79,3 +79,9 @@ CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
 
 # mbedTLS - Keep peer certificate for trust-cert endpoint
 CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE=y
+
+# cJSON parses recursively, about 64 bytes of stack per level: at the default
+# 1000 levels a request body of nested brackets overflowed the HTTP server's
+# stack and crashed the frame. Nothing it parses nests deeper than 4 (GitHub
+# release metadata); 8 leaves room.
+CONFIG_CJSON_NESTING_LIMIT=8
