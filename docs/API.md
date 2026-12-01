@@ -44,6 +44,26 @@ behind the gate like everything else. A forgotten password is cleared by
 erasing the settings (NVS) partition over USB, which resets every other
 setting too — see the README.
 
+### Requests from web pages
+
+Every endpoint, before the password check, refuses two kinds of request a web
+page could make through a browser on the same network:
+
+- **A `Host` that could be a public domain** (DNS rebinding, where a page
+  points its own domain at the frame to read its replies). Accepted: an IP
+  address, a single-label name (`photoframe`), a name under `.local`, `.lan`,
+  `.home`, `.internal`, `.home.arpa` or `.localdomain`, and — once the device
+  has been renamed from the default `PhotoFrame` — the frame's own name under
+  any domain, such as a router's `livingroom.fritz.box`.
+- **A write (`POST`, `PUT`, `PATCH`, `DELETE`) whose `Origin` names another
+  site.** Browsers add `Origin` to such requests; the frame's own web UI is
+  same-origin.
+
+Both answer `403` with a JSON `error`. Scripts and integrations are unaffected:
+`curl`, Python, Home Assistant and the like send no `Origin`, and address the
+frame by its IP or `.local` name. Only a page served from somewhere else that
+calls the frame from the browser is refused.
+
 ---
 
 ## System
