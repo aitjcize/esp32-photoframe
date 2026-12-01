@@ -682,7 +682,8 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
 // hands out the optional thumbnail URL and remote-config payload the server
 // sent along, and the response ETag (heap strings, caller frees; NULL/empty
 // when absent).
-static esp_err_t fetch_perform_download(const char *url, bool *not_modified, image_format_t *format,
+static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trigger,
+                                        bool *not_modified, image_format_t *format,
                                         char **thumbnail_url_out, char **config_payload_out,
                                         char **etag_out)
 {
@@ -853,6 +854,9 @@ static esp_err_t fetch_perform_download(const char *url, bool *not_modified, ima
                 ESP_LOGI(TAG, "Added custom HTTP header: %s", header_key);
             }
         }
+
+        // Tell the server what asked for this picture (schedule, button, API)
+        esp_http_client_set_header(client, "X-Rotation-Trigger", rotation_trigger_name(trigger));
 
         // Add display resolution and orientation headers
         char width_str[16];
@@ -1468,7 +1472,8 @@ static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_
     return ESP_OK;
 }
 
-esp_err_t fetch_and_display_image_from_url(const char *url, bool *not_modified)
+esp_err_t fetch_and_display_image_from_url(const char *url, rotation_trigger_t trigger,
+                                           bool *not_modified)
 {
     ESP_LOGI(TAG, "Fetching image from URL: %s", url);
 
@@ -1486,8 +1491,8 @@ esp_err_t fetch_and_display_image_from_url(const char *url, bool *not_modified)
     char *config_payload = NULL;
     char *etag = NULL;
     bool was_not_modified = false;
-    esp_err_t err = fetch_perform_download(url, &was_not_modified, &image_format, &thumbnail_url,
-                                           &config_payload, &etag);
+    esp_err_t err = fetch_perform_download(url, trigger, &was_not_modified, &image_format,
+                                           &thumbnail_url, &config_payload, &etag);
     if (err != ESP_OK) {
         return err;
     }
@@ -1544,7 +1549,20 @@ esp_err_t fetch_and_display_image_from_url(const char *url, bool *not_modified)
     return shown;
 }
 
-esp_err_t trigger_image_rotation(void)
+const char *rotation_trigger_name(rotation_trigger_t trigger)
+{
+    switch (trigger) {
+    case ROTATION_TRIGGER_ROTATE_BUTTON:
+        return "rotate_button";
+    case ROTATION_TRIGGER_API:
+        return "api";
+    case ROTATION_TRIGGER_SCHEDULE:
+    default:
+        return "schedule";
+    }
+}
+
+esp_err_t trigger_image_rotation(rotation_trigger_t trigger)
 {
     rotation_mode_t rotation_mode = config_manager_get_rotation_mode();
     esp_err_t result = ESP_OK;
@@ -1555,7 +1573,7 @@ esp_err_t trigger_image_rotation(void)
         ESP_LOGI(TAG, "URL rotation mode - downloading from: %s", image_url);
 
         bool not_modified = false;
-        if (fetch_and_display_image_from_url(image_url, &not_modified) == ESP_OK) {
+        if (fetch_and_display_image_from_url(image_url, trigger, &not_modified) == ESP_OK) {
             if (not_modified) {
                 // Server confirmed cached image still current (HTTP 304).
                 // Keep the existing eInk image — do not refresh, do not fall

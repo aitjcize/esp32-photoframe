@@ -305,7 +305,7 @@ static void button_task(void *arg)
                 if (duration > 50 && duration < 3000) {
                     ESP_LOGI(TAG, "Key button pressed, triggering rotation");
                     power_manager_reset_sleep_timer();
-                    trigger_image_rotation();
+                    trigger_image_rotation(ROTATION_TRIGGER_ROTATE_BUTTON);
                     ha_notify_update();
                 }
             }
@@ -516,7 +516,9 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
     // bounded connect attempt. The backoff only takes note on a timer wake,
     // never on a ROTATE button press.
     power_manager_reset_sleep_timer();
-    power_manager_record_network_wake(trigger_image_rotation() == ESP_OK);
+    rotation_trigger_t trigger =
+        is_button_wake ? ROTATION_TRIGGER_ROTATE_BUTTON : ROTATION_TRIGGER_SCHEDULE;
+    power_manager_record_network_wake(trigger_image_rotation(trigger) == ESP_OK);
     // Only crashes count against a firmware on trial, so getting through the
     // rotation -- picture shown, unchanged or not fetched -- is what proves it
     ota_mark_healthy();

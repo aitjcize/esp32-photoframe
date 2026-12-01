@@ -136,7 +136,7 @@ static void rotation_timer_task(void *arg)
                     board_hal_is_usb_connected() ? "USB powered" : "deep sleep disabled";
                 ESP_LOGI(TAG, "Active rotation triggered (%s)", reason);
 
-                trigger_image_rotation();
+                trigger_image_rotation(ROTATION_TRIGGER_SCHEDULE);
                 ha_notify_update();
 
                 // Schedule next rotation

@@ -1363,7 +1363,7 @@ static esp_err_t rotate_handler(httpd_req_t *req)
     power_manager_reset_sleep_timer();
 
     // Synchronous rotation as requested by maintainer
-    esp_err_t rotated = trigger_image_rotation();
+    esp_err_t rotated = trigger_image_rotation(ROTATION_TRIGGER_API);
     if (rotated == ESP_OK) {
         // The server answered. A timer wake whose own fetch just failed keeps
         // this server up for the HA/config window, and the backoff that

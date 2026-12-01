@@ -36,6 +36,17 @@ const char *utils_consume_cert_pin_error(void);
 void utils_set_config_error(const char *msg);
 const char *utils_consume_config_error(void);
 
+// What asked for an image rotation. Only the ROTATE button ever starts one:
+// BOOT wakes the web UI and CLEAR blanks the panel, neither fetches.
+typedef enum {
+    ROTATION_TRIGGER_SCHEDULE,       // Cron schedule (deep-sleep timer wake or awake rotation)
+    ROTATION_TRIGGER_ROTATE_BUTTON,  // ROTATE button (deep-sleep wake or press while awake)
+    ROTATION_TRIGGER_API,            // POST /api/rotate (web UI, Home Assistant, scripts)
+} rotation_trigger_t;
+
+// Header value for a trigger: "schedule", "rotate_button" or "api"
+const char *rotation_trigger_name(rotation_trigger_t trigger);
+
 // Fetch an image from URL, process it, and show it on the display. PNG and
 // JPEG sources stream straight to the panel; EPDGZ and BMP sources are saved
 // to a file (moved into the Downloads album when enabled) and displayed from
@@ -43,12 +54,14 @@ const char *utils_consume_config_error(void);
 // On HTTP 304 Not Modified, *not_modified (if non-NULL) is set to true and
 // the eInk keeps the image it already holds. not_modified may be NULL if the
 // caller doesn't care.
-esp_err_t fetch_and_display_image_from_url(const char *url, bool *not_modified);
+esp_err_t fetch_and_display_image_from_url(const char *url, rotation_trigger_t trigger,
+                                           bool *not_modified);
 
 // Trigger image rotation based on configured rotation mode
-// Handles both URL and SD card rotation modes
+// Handles both URL and SD card rotation modes. `trigger` says what asked for
+// it; URL mode tells the server in the X-Rotation-Trigger request header.
 // Returns ESP_OK on success, error code on failure
-esp_err_t trigger_image_rotation(void);
+esp_err_t trigger_image_rotation(rotation_trigger_t trigger);
 
 // Create battery status JSON object with all battery fields
 // Returns cJSON object (caller must delete with cJSON_Delete)
