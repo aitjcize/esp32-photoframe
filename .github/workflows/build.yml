@@ -64,7 +64,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v5
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       with:
         submodules: 'recursive'
 
@@ -80,7 +80,7 @@ jobs:
         echo "Building version: ${VERSION}"
 
     - name: Setup Node.js
-      uses: actions/setup-node@v5
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
       with:
         node-version: '20'
 
@@ -96,7 +96,7 @@ jobs:
       run: python3 build.py --board ${{ matrix.board }} --step splash
 
     - name: Setup ESP-IDF
-      uses: espressif/esp-idf-ci-action@v1
+      uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1
       with:
         esp_idf_version: release-v6.0
         target: ${{ matrix.target }}
@@ -127,14 +127,14 @@ jobs:
         cp build/esp32-photoframe.elf elf/${{ matrix.board }}-${{ steps.version.outputs.version }}.elf
 
     - name: Upload firmware artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: photoframe-firmware-${{ matrix.board }}
         path: firmware/
         retention-days: 90
 
     - name: Upload ELF artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: photoframe-elf-${{ matrix.board }}
         path: elf/
@@ -150,21 +150,21 @@ jobs:
       contents: write
     steps:
     - name: Download all firmware artifacts
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
       with:
         path: firmware-artifacts
         pattern: photoframe-firmware-*
         merge-multiple: true
 
     - name: Download all ELF artifacts
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
       with:
         path: elf-artifacts
         pattern: photoframe-elf-*
         merge-multiple: true
 
     - name: Create Release
-      uses: softprops/action-gh-release@v1
+      uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
       with:
         draft: true
         files: |
@@ -242,19 +242,19 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v5
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       with:
         fetch-depth: 0
 
     - name: Download all firmware artifacts
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
       with:
         path: firmware-artifacts
         pattern: photoframe-firmware-*
         merge-multiple: true
 
     - name: Setup Node.js
-      uses: actions/setup-node@v5
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
       with:
         node-version: '20'
 

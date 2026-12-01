@@ -1,0 +1,7 @@
+# Workflow actions are pinned to commit SHAs; this proposes updates to them
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
