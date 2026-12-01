@@ -36,7 +36,9 @@
 #include "periodic_tasks.h"
 #include "power_manager.h"
 #include "processing_settings.h"
+#include "remote_config.h"
 #include "storage.h"
+#include "url_util.h"
 #include "wifi_manager.h"
 
 static const char *TAG = "utils";
@@ -245,15 +247,14 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
         // image URL names) sets what that server manages. Moving the frame to
         // another network, DNS server, clock source or Home Assistant is the
         // owner's call, made on the frame itself.
-        static const char *const owner_only[] = {
-            "wifi_ssid",      "wifi_password", "ip_mode",    "static_ip", "static_netmask",
-            "static_gateway", "dns_server",    "ntp_server", "ha_url",
-        };
-        for (size_t i = 0; i < sizeof(owner_only) / sizeof(owner_only[0]); i++) {
-            if (cJSON_GetObjectItem(root, owner_only[i])) {
-                ESP_LOGW(TAG, "Ignoring %s in server-pushed config", owner_only[i]);
-                cJSON_DeleteItemFromObject(root, owner_only[i]);
+        cJSON *child = root->child;
+        while (child) {
+            cJSON *next = child->next;
+            if (child->string && remote_config_key_is_owner_only(child->string)) {
+                ESP_LOGW(TAG, "Ignoring %s in server-pushed config", child->string);
+                cJSON_Delete(cJSON_DetachItemViaPointer(root, child));
             }
+            child = next;
         }
     }
 
@@ -1092,19 +1093,6 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
     return ESP_OK;
 }
 
-// Whether two URLs name the same server: scheme, host and port
-static bool same_server(const char *a, const char *b)
-{
-    const char *a_host = strstr(a, "://");
-    const char *b_host = strstr(b, "://");
-    if (!a_host || !b_host) {
-        return false;
-    }
-    size_t a_len = (size_t) (a_host - a) + 3 + strcspn(a_host + 3, "/?#");
-    size_t b_len = (size_t) (b_host - b) + 3 + strcspn(b_host + 3, "/?#");
-    return a_len == b_len && strncasecmp(a, b, a_len) == 0;
-}
-
 // Fetch the server-provided thumbnail into its staging file; returns whether
 // it now holds a thumbnail for the image being displayed. It takes the
 // .current.jpg slot only once the panel shows that image (see
@@ -1145,7 +1133,7 @@ static bool fetch_download_thumbnail(const char *thumbnail_url)
     size_t pin_len = 0;
     uint32_t pin_generation = 0;
     if (strncasecmp(thumbnail_url, "https://", 8) == 0 && image_url &&
-        same_server(thumbnail_url, image_url)) {
+        url_same_server(thumbnail_url, image_url)) {
         thumb_pin = config_manager_copy_ca_cert_der(&pin_len, &pin_generation);
         if (!thumb_pin && pin_len > 0) {
             fclose(thumb_file);

@@ -329,3 +329,26 @@ target_include_directories(
   ${CMAKE_CURRENT_SOURCE_DIR}/../main
 )
 gtest_discover_tests(album_name_test)
+
+# Small pure helpers: remote config keys, same-server URLs, versions, Wi-Fi QR
+add_executable(
+  small_helpers_test
+  test_small_helpers.cpp
+  ../main/remote_config.c
+  ../main/url_util.c
+  ../main/version.c
+  ../main/wifi_qr.c
+)
+
+target_link_libraries(
+  small_helpers_test
+  GTest::gtest_main
+)
+
+target_include_directories(
+  small_helpers_test
+  PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/../main
+)
+gtest_discover_tests(small_helpers_test)

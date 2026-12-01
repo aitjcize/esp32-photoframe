@@ -11,6 +11,7 @@
 #include "qrcode.h"
 #include "splash_data/splash_meta.h"
 #include "utils.h"
+#include "wifi_qr.h"
 
 static const char *TAG = "splash_screen";
 
@@ -130,20 +131,6 @@ static void qr_draw_callback(esp_qrcode_handle_t qrcode)
     }
 }
 
-// Append s to a WIFI: QR payload at out[len], escaping the characters the
-// format reserves. Returns the new length.
-static size_t append_qr_escaped(char *out, size_t size, size_t len, const char *s)
-{
-    for (; *s && len + 2 < size; s++) {
-        if (strchr("\\;,:\"", *s)) {
-            out[len++] = '\\';
-        }
-        out[len++] = *s;
-    }
-    out[len] = '\0';
-    return len;
-}
-
 /**
  * Decompress gzipped data from memory buffer.
  * Returns ESP_OK on success.
@@ -210,11 +197,7 @@ esp_err_t splash_screen_display(void)
     const char *ap_ssid = get_setup_ap_ssid();
     const char *ap_password = get_setup_ap_password();
     char wifi_qr_data[128];
-    size_t len = strlcpy(wifi_qr_data, "WIFI:T:WPA;S:", sizeof(wifi_qr_data));
-    len = append_qr_escaped(wifi_qr_data, sizeof(wifi_qr_data), len, ap_ssid);
-    len += strlcpy(wifi_qr_data + len, ";P:", sizeof(wifi_qr_data) - len);
-    len = append_qr_escaped(wifi_qr_data, sizeof(wifi_qr_data), len, ap_password);
-    strlcat(wifi_qr_data, ";;", sizeof(wifi_qr_data));
+    wifi_qr_payload(wifi_qr_data, sizeof(wifi_qr_data), ap_ssid, ap_password);
 
     ESP_LOGI(TAG, "Generating WiFi QR code for: %s", ap_ssid);
     ESP_LOGI(TAG, "Drawing QR at (%d,%d) target %dpx", SPLASH_WIFI_QR_X, SPLASH_WIFI_QR_Y,
