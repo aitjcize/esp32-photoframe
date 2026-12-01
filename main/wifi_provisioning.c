@@ -17,6 +17,7 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "power_manager.h"
+#include "request_guard.h"
 #include "utils.h"
 #include "wifi_manager.h"
 
@@ -342,8 +343,29 @@ static esp_err_t provision_info_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+// A header's value, false when absent or too long for the buffer
+static bool get_header(httpd_req_t *req, const char *name, char *out, size_t size)
+{
+    size_t len = httpd_req_get_hdr_value_len(req, name);
+    return len > 0 && len < size && httpd_req_get_hdr_value_str(req, name, out, size) == ESP_OK;
+}
+
 static esp_err_t provision_save_handler(httpd_req_t *req)
 {
+    // Only the setup page itself (same origin) or a client that isn't a
+    // browser page (the app): a page elsewhere in a browser that has joined
+    // the setup hotspot must not set the frame's WiFi. Host isn't checked --
+    // the captive portal answers every name with this address.
+    char origin[256], host[256];
+    bool has_origin = get_header(req, "Origin", origin, sizeof(origin));
+    bool has_host = get_header(req, "Host", host, sizeof(host));
+    if ((has_origin || httpd_req_get_hdr_value_len(req, "Origin") > 0) &&
+        !(has_origin && request_guard_origin_allowed(origin, has_host ? host : NULL))) {
+        ESP_LOGW(TAG, "Refused a WiFi setup request from another site");
+        httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "Cross-site request refused");
+        return ESP_FAIL;
+    }
+
     char buf[512];
     int ret = httpd_req_recv(req, buf, sizeof(buf) - 1);
     if (ret <= 0) {
@@ -549,7 +571,6 @@ esp_err_t wifi_provisioning_start_ap(void)
     wifi_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
     wifi_config.ap.ssid_hidden = 0;
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wifi_config));
-    ESP_LOGI(TAG, "WiFi AP password: %s", ap_password);
 
     // Wait a bit for netif to be created
     vTaskDelay(pdMS_TO_TICKS(100));
