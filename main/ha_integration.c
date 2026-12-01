@@ -45,11 +45,15 @@ bool ha_is_configured(void)
 }
 
 static esp_err_t ha_send_notification(const char *state, const char *log_message, int timeout_ms,
-                                      bool *out_should_rotate)
+                                      bool *out_should_rotate, bool *out_install_update)
 {
-    // Default to rotating unless HA explicitly vetoes it.
+    // Default to rotating unless HA explicitly vetoes it, and to no install
+    // unless HA asks for one.
     if (out_should_rotate != NULL) {
         *out_should_rotate = true;
+    }
+    if (out_install_update != NULL) {
+        *out_install_update = false;
     }
 
     const char *ha_url = config_manager_get_ha_url();
@@ -86,7 +90,7 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
         return ESP_FAIL;
     }
 
-    // Capture the response body only when the caller wants the rotation decision.
+    // Capture the response body only when the caller wants something from it.
     char resp_body[128] = {0};
     ha_response_buf_t rb = {.buf = resp_body, .cap = sizeof(resp_body), .len = 0};
 
@@ -97,7 +101,7 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
         .timeout_ms = timeout_ms,
         .user_agent = "ESP32-PhotoFrame/1.0",
         .event_handler = ha_http_event_handler,
-        .user_data = (out_should_rotate != NULL) ? &rb : NULL,
+        .user_data = (out_should_rotate != NULL || out_install_update != NULL) ? &rb : NULL,
     };
 
     esp_http_client_handle_t client = esp_http_client_init(&config);
@@ -128,14 +132,19 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
         return ESP_FAIL;
     }
 
-    // Read the rotation decision from the response, if requested. A successful
-    // call that omits or malforms "rotate" leaves the default (rotate).
-    if (out_should_rotate != NULL && rb.len > 0) {
+    // Read the rotation decision and install request from the response, if
+    // requested. A successful call that omits or malforms "rotate" leaves the
+    // default (rotate); one without "install_update" asks for no install.
+    if ((out_should_rotate != NULL || out_install_update != NULL) && rb.len > 0) {
         cJSON *resp_json = cJSON_Parse(resp_body);
         if (resp_json != NULL) {
             cJSON *rotate = cJSON_GetObjectItem(resp_json, "rotate");
-            if (cJSON_IsBool(rotate)) {
+            if (out_should_rotate != NULL && cJSON_IsBool(rotate)) {
                 *out_should_rotate = cJSON_IsTrue(rotate);
+            }
+            cJSON *install = cJSON_GetObjectItem(resp_json, "install_update");
+            if (out_install_update != NULL && cJSON_IsTrue(install)) {
+                *out_install_update = true;
             }
             cJSON_Delete(resp_json);
         }
@@ -146,18 +155,18 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
     return ESP_OK;
 }
 
-esp_err_t ha_notify_online(bool *out_should_rotate)
+esp_err_t ha_notify_online(bool *out_should_rotate, bool *out_install_update)
 {
     return ha_send_notification("online", "Sending online notification to HA", 5000,
-                                out_should_rotate);
+                                out_should_rotate, out_install_update);
 }
 
 esp_err_t ha_notify_offline(void)
 {
-    return ha_send_notification("offline", "Sending offline notification to HA", 3000, NULL);
+    return ha_send_notification("offline", "Sending offline notification to HA", 3000, NULL, NULL);
 }
 
 esp_err_t ha_notify_update(void)
 {
-    return ha_send_notification("update", "Sending update notification to HA", 5000, NULL);
+    return ha_send_notification("update", "Sending update notification to HA", 5000, NULL, NULL);
 }

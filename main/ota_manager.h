@@ -55,7 +55,27 @@ esp_err_t ota_check_for_update_automatic(void);
 void ota_defer_to_wake(void);
 
 /**
- * @brief Install what this wake's automatic check found, if auto_update is on
+ * @brief Install the latest release, as someone asked for it
+ *
+ * Waits for a check already running, then checks itself, each up to
+ * OTA_REQUESTED_CHECK_WAIT_SEC, unless a check already found the release. Like
+ * ota_start_update(), it ignores auto_update.
+ *
+ * @return ESP_OK if the install started, ESP_ERR_NOT_FOUND if there is nothing
+ *         newer, another error if the check or install could not start
+ */
+esp_err_t ota_install_latest(void);
+
+/**
+ * @brief Have this wake install the latest release (Home Assistant queued it)
+ *
+ * The install starts in ota_wake_start_pending_update().
+ */
+void ota_request_install(void);
+
+/**
+ * @brief Install what this wake's automatic check found, if auto_update is on,
+ * or the latest release if ota_request_install() asked for it
  *
  * Waits up to OTA_WAKE_CHECK_WAIT_SEC for a check still running.
  *

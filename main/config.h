@@ -199,6 +199,9 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 // (#170). A wake that runs out sleeps on the current firmware.
 #define OTA_WAKE_CHECK_WAIT_SEC 20
 #define OTA_WAKE_INSTALL_MAX_SEC 300
+// How long an install someone asked for (Home Assistant's queued install) waits
+// for the check that finds the release, as the web UI's Check does
+#define OTA_REQUESTED_CHECK_WAIT_SEC 30
 #define OTA_CHECK_INTERVAL_MS (24 * 60 * 60 * 1000)  // 24 hours
 // Firmware this frame installed is on trial until it stays up this long, or a
 // scheduled wake shows a picture on it. If it crashes (panic or watchdog reset)

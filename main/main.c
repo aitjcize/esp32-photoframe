@@ -219,13 +219,18 @@ static void startup_online_work(void)
 
     // Notify HA that device is online (HA will poll for all data via REST API).
     // This is the always-on / cold-boot path, so the rotation-gate response
-    // isn't used here.
+    // isn't used here; an install queued in HA is.
     ESP_LOGI(TAG, "Sending online notification to Home Assistant");
-    ha_notify_online(NULL);
+    bool install_requested = false;
+    ha_notify_online(NULL, &install_requested);
 
     // Delay OTA check to avoid competing with boot-time network activity
     vTaskDelay(pdMS_TO_TICKS(10000));
-    ota_check_for_update_automatic();
+    if (install_requested) {
+        ota_install_latest();
+    } else {
+        ota_check_for_update_automatic();
+    }
 }
 
 // Interactive boot whose connect timed out (see app_main): wait for the
@@ -445,6 +450,8 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
     // scheduled rotation (e.g. nobody home / night) via the notify response.
     bool should_rotate = true;
     bool ha_unreachable = false;
+    // An install someone queued in HA while the frame slept
+    bool install_requested = false;
 
     // URL mode without a network has nothing to do: the fetch would only
     // fail three times in a row, and the panel keeps its picture either way.
@@ -470,7 +477,12 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
         // for or act on the decision there. Strictly fail-closed otherwise: WiFi
         // is up but we couldn't ask HA, so don't rotate. (A total WiFi failure
         // never reaches here, so it rotates as normal.)
-        esp_err_t notify_err = ha_notify_online(is_button_wake ? NULL : &should_rotate);
+        esp_err_t notify_err =
+            ha_notify_online(is_button_wake ? NULL : &should_rotate, &install_requested);
+        if (install_requested) {
+            // Started after the rotation, or before sleeping if HA vetoed it
+            ota_request_install();
+        }
         if (!is_button_wake && notify_err != ESP_OK) {
             ESP_LOGW(TAG, "Could not reach Home Assistant to check rotation; skipping");
             utils_set_last_fetch_error("Could not reach Home Assistant to check rotation");
@@ -486,8 +498,9 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
         ESP_LOGI(TAG, "Rotation skipped by Home Assistant, going back to sleep");
         power_manager_record_network_wake(!ha_unreachable);
         // A vetoed wake still installs what its daily check found -- otherwise
-        // a check that always lands in a vetoed slot would never update -- and
-        // HA may have started an install along with the veto (#170)
+        // a check that always lands in a vetoed slot would never update -- or
+        // what HA queued, and HA may have started an install along with the
+        // veto (#170)
         ota_wake_start_pending_update();
         ota_wait_for_install(OTA_WAKE_INSTALL_MAX_SEC);
         ota_restart_if_installed();
@@ -513,8 +526,9 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
         ha_notify_update();
     }
 
-    // With auto_update on, install what this wake's daily check found. It runs
-    // alongside the config window below and is waited for before sleeping.
+    // Install what HA queued, or with auto_update on, what this wake's daily
+    // check found. It runs alongside the config window below and is waited for
+    // before sleeping.
     if (wifi_connected) {
         ota_wake_start_pending_update();
     }

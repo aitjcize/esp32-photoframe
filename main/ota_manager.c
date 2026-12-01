@@ -63,6 +63,8 @@ static char firmware_url[256] = "";
 static bool s_wake_mode = false;
 // The automatic check of this wake found a release to install
 static volatile bool s_wake_update_pending = false;
+// Home Assistant asked this wake to install the latest release (ota_request_install)
+static bool s_install_requested = false;
 // Install hand-off with a wake about to sleep, under ota_status_mutex: a wake
 // that gives up cancels the install unless it is already finishing, and a
 // finishing install always runs to the end, so the boot partition never
@@ -962,10 +964,47 @@ void ota_defer_to_wake(void)
     s_wake_mode = true;
 }
 
+esp_err_t ota_install_latest(void)
+{
+    // A check already running (the boot or daily one) answers first: a second
+    // one can't start alongside it
+    for (int i = 0; i < OTA_REQUESTED_CHECK_WAIT_SEC && ota_status.state == OTA_STATE_CHECKING;
+         i++) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    if (!update_available) {
+        bool available = false;
+        esp_err_t err = ota_check_for_update(&available, OTA_REQUESTED_CHECK_WAIT_SEC);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "Could not check for a firmware update to install: %s",
+                     esp_err_to_name(err));
+            return err;
+        }
+        if (!available) {
+            ESP_LOGI(TAG, "No firmware update to install");
+            return ESP_ERR_NOT_FOUND;
+        }
+    }
+    ESP_LOGI(TAG, "Installing %s as requested", ota_status.latest_version);
+    return ota_start_update();
+}
+
+void ota_request_install(void)
+{
+    s_install_requested = true;
+}
+
 bool ota_wake_start_pending_update(void)
 {
     for (int i = 0; i < OTA_WAKE_CHECK_WAIT_SEC && ota_status.state == OTA_STATE_CHECKING; i++) {
         vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    if (s_install_requested) {
+        // Asked for, so like an install from the web UI: no auto_update or
+        // battery condition, and a version this frame rolled back from is fine
+        s_install_requested = false;
+        s_wake_update_pending = false;
+        return ota_install_latest() == ESP_OK;
     }
     if (!s_wake_update_pending) {
         return false;
