@@ -198,7 +198,7 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 // whether to update, and for an install in progress before going back to sleep
 // (#170). A wake that runs out sleeps on the current firmware.
 #define OTA_WAKE_CHECK_WAIT_SEC 20
-#define OTA_WAKE_INSTALL_MAX_SEC 240
+#define OTA_WAKE_INSTALL_MAX_SEC 300
 #define OTA_CHECK_INTERVAL_MS (24 * 60 * 60 * 1000)  // 24 hours
 // Firmware this frame installed is on trial until it stays up this long, or a
 // scheduled wake shows a picture on it. If it crashes (panic or watchdog reset)

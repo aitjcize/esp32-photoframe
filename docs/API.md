@@ -586,9 +586,9 @@ a day; `GET /api/ota/status` reports the outcome either way.
 Install the release found by the last check. The download runs in the
 background; follow it with `GET /api/ota/status`. The device reboots into the
 new firmware after a successful install. During a scheduled wake from deep
-sleep the wake waits up to 4 minutes for the install, then restarts into the
+sleep the wake waits up to 5 minutes for the install, then restarts into the
 new firmware, which goes straight back to sleep until the next scheduled wake.
-An install still running after 4 minutes is abandoned and the current firmware
+An install still running after 5 minutes is abandoned and the current firmware
 kept.
 
 New firmware is on trial until it has been up 5 minutes or a scheduled wake has
