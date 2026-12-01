@@ -271,21 +271,27 @@ function resetUpload() {
 // AI Generation Logic
 const showAiDialog = ref(false);
 const aiPrompt = ref("");
-const aiModel = ref("gpt-image-1.5");
+// Gemini models that take imageConfig.imageSize (1K/2K/4K)
+const GEMINI_IMAGE_SIZE_MODELS = new Set([
+  "gemini-nano-banana-2.1",
+  "gemini-3.1-flash-image",
+  "gemini-3-pro-image",
+]);
+const aiModel = ref("gpt-image-2.6-flare");
 const generatingAi = ref(false);
 
 const aiModelOptions = computed(() => {
   if (aiProvider.value === 0) {
     return [
-      { title: "GPT Image 1.5", value: "gpt-image-1.5" },
-      { title: "GPT Image 1", value: "gpt-image-1" },
-      { title: "GPT Image 1 Mini", value: "gpt-image-1-mini" },
+      { title: "GPT Image 2.6 Flare (fast)", value: "gpt-image-2.6-flare" },
+      { title: "GPT Image 2.6 Sunburst (detail)", value: "gpt-image-2.6-sunburst" },
+      { title: "GPT Image 2.5 Flare", value: "gpt-image-2.5-flare" },
     ];
   } else {
     return [
-      { title: "Gemini 3.1 Flash Image", value: "gemini-3.1-flash-image-preview" },
-      { title: "Gemini 3 Pro Image", value: "gemini-3-pro-image-preview" },
-      { title: "Gemini 2.5 Flash Image", value: "gemini-2.5-flash-image" },
+      { title: "Nano Banana 2.1", value: "gemini-nano-banana-2.1" },
+      { title: "Gemini 3.1 Flash Lite Image (budget)", value: "gemini-3.1-flash-lite-image" },
+      { title: "Gemini 3 Pro Image", value: "gemini-3-pro-image" },
     ];
   }
 });
@@ -304,7 +310,7 @@ const aiProviderOptions = computed(() => {
 
 // Reset model to first option when provider changes
 watch(aiProvider, (newProvider) => {
-  aiModel.value = newProvider === 0 ? "gpt-image-1.5" : "gemini-3.1-flash-image-preview";
+  aiModel.value = newProvider === 0 ? "gpt-image-2.6-flare" : "gemini-nano-banana-2.1";
 });
 
 const showFormatConfirm = ref(false);
@@ -366,7 +372,7 @@ function openAiDialog() {
   aiPrompt.value = "";
   // Default to OpenAI if key exists, otherwise Google
   aiProvider.value = openaiKey ? 0 : 1;
-  aiModel.value = aiProvider.value === 0 ? "gpt-image-1.5" : "gemini-3.1-flash-image-preview";
+  aiModel.value = aiProvider.value === 0 ? "gpt-image-2.6-flare" : "gemini-nano-banana-2.1";
   showAiDialog.value = true;
 }
 
@@ -384,39 +390,15 @@ async function generateAiImage() {
 
     if (provider === 0) {
       // OpenAI
-      const isDalle3 = aiModel.value.includes("dall-e-3");
-      const isDalle2 = aiModel.value.includes("dall-e-2");
-      let size = "1024x1024";
-
-      if (isDalle3) {
-        size = isPortrait ? "1024x1792" : "1792x1024";
-      } else if (isDalle2) {
-        size = "1024x1024";
-      } else {
-        // GPT Image models (1.5, 1, etc) often support 1024x1536 (3:4) but not 1792 (16:9)
-        size = isPortrait ? "1024x1536" : "1536x1024";
-      }
-
       const body = {
         model: aiModel.value,
         prompt: aiPrompt.value,
         n: 1,
-        size: size,
+        size: isPortrait ? "1024x1536" : "1536x1024",
+        // Medium: the picture is dithered down to the panel's few colours,
+        // where high mostly adds cost
+        quality: "medium",
       };
-
-      if (isDalle3) {
-        // DALL-E 3: quality ("standard" or "hd"), style ("vivid" or "natural")
-        body.quality = "hd";
-        body.style = "vivid";
-        body.response_format = "b64_json";
-      } else if (isDalle2) {
-        // DALL-E 2: no quality/style params, only response_format
-        body.response_format = "b64_json";
-      } else {
-        // GPT Image models: quality ("low", "medium", "high"), output_format, output_compression
-        // Note: GPT Image models return b64_json by default, no response_format needed
-        body.quality = "high";
-      }
 
       const response = await fetch("https://api.openai.com/v1/images/generations", {
         method: "POST",
@@ -453,7 +435,7 @@ async function generateAiImage() {
         aspectRatio: isPortrait ? "3:4" : "4:3",
       };
 
-      if (aiModel.value.includes("gemini-3")) {
+      if (GEMINI_IMAGE_SIZE_MODELS.has(aiModel.value)) {
         // Select imageSize based on display resolution
         // 1K (~1024px), 2K (~2048px), 4K (~4096px)
         const maxDim = Math.max(displayWidth.value, displayHeight.value);
@@ -467,10 +449,11 @@ async function generateAiImage() {
       }
 
       const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${aiModel.value}:generateContent?key=${apiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${aiModel.value}:generateContent`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          // In a header, not the URL, where it would end up in logs and errors
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
           body: JSON.stringify({
             contents: [{ parts: [{ text: aiPrompt.value }] }],
             generationConfig: {
@@ -487,7 +470,10 @@ async function generateAiImage() {
       }
 
       const data = await response.json();
-      const b64 = data.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      // The image is not necessarily the first part: text or thought parts
+      // can come before it
+      const parts = data.candidates?.[0]?.content?.parts || [];
+      const b64 = parts.find((p) => p?.inlineData?.data)?.inlineData?.data;
       if (!b64) {
         throw new Error("Invalid response from Google API: missing inlineData");
       }
