@@ -369,11 +369,15 @@ static esp_err_t parse_multipart_upload(httpd_req_t *req, const char *base_dir,
     result->has_image = false;
     result->has_thumbnail = false;
 
-    char *buf = malloc(4096);
+    // One byte past MULTIPART_BUF_SIZE keeps the data received NUL-terminated,
+    // so the header searches below (strstr, strchr) stop at its end
+    enum { MULTIPART_BUF_SIZE = 4096 };
+    char *buf = malloc(MULTIPART_BUF_SIZE + 1);
     if (!buf) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Memory allocation failed");
         return ESP_FAIL;
     }
+    buf[0] = '\0';
 
     ESP_LOGI(TAG, "Processing multipart upload, content length: %d", req->content_len);
 
@@ -412,8 +416,10 @@ static esp_err_t parse_multipart_upload(httpd_req_t *req, const char *base_dir,
     FILE *fp = NULL;
 
     while (remaining > 0 || buf_len > 0) {
-        if (remaining > 0 && buf_len < 2048) {
-            int to_read = MIN(remaining, 4096 - buf_len);
+        // Part headers are read until the buffer is full; file data a half
+        // buffer at a time, keeping room for a boundary split across reads
+        if (remaining > 0 && buf_len < (header_parsed ? 2048 : MULTIPART_BUF_SIZE)) {
+            int to_read = MIN(remaining, MULTIPART_BUF_SIZE - buf_len);
             int received = httpd_req_recv(req, buf + buf_len, to_read);
 
             if (received <= 0) {
@@ -428,6 +434,7 @@ static esp_err_t parse_multipart_upload(httpd_req_t *req, const char *base_dir,
 
             buf_len += received;
             remaining -= received;
+            buf[buf_len] = '\0';
         }
 
         if (!header_parsed) {
@@ -502,8 +509,17 @@ static esp_err_t parse_multipart_upload(httpd_req_t *req, const char *base_dir,
                 header_parsed = true;
                 buf_len -= header_len;
                 memmove(buf, data_start, buf_len);
+                buf[buf_len] = '\0';
             } else if (remaining == 0) {
                 break;
+            } else if (buf_len >= MULTIPART_BUF_SIZE) {
+                // No end of the part headers in a full buffer: no reading
+                // further can find it, and nothing legitimate sends this much
+                if (fp)
+                    fclose(fp);
+                free(buf);
+                httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Multipart part headers too large");
+                return ESP_FAIL;
             }
         } else {
             char *boundary_pos = NULL;
@@ -528,6 +544,7 @@ static esp_err_t parse_multipart_upload(httpd_req_t *req, const char *base_dir,
                 int consumed = (boundary_pos - buf) + full_boundary_len;
                 buf_len -= consumed;
                 memmove(buf, buf + consumed, buf_len);
+                buf[buf_len] = '\0';  // the next part's headers are searched as text
                 header_parsed = false;
                 current_field[0] = '\0';
             } else {
@@ -538,6 +555,7 @@ static esp_err_t parse_multipart_upload(httpd_req_t *req, const char *base_dir,
                     }
                     buf_len -= safe_write;
                     memmove(buf, buf + safe_write, buf_len);
+                    buf[buf_len] = '\0';
                 } else if (remaining == 0 && buf_len > 0) {
                     if (fp) {
                         fwrite(buf, 1, buf_len, fp);
