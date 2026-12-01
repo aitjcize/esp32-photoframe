@@ -309,3 +309,23 @@ target_include_directories(
   ${CMAKE_CURRENT_SOURCE_DIR}/../main
 )
 gtest_discover_tests(request_guard_test)
+
+# Album names stay inside the images folder
+add_executable(
+  album_name_test
+  test_album_name.cpp
+  ../main/album_name.c
+)
+
+target_link_libraries(
+  album_name_test
+  GTest::gtest_main
+)
+
+target_include_directories(
+  album_name_test
+  PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/../main
+)
+gtest_discover_tests(album_name_test)

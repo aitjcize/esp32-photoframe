@@ -29,6 +29,7 @@ set(SOURCES
     "utils.c"
     "http_auth.c"
     "request_guard.c"
+    "album_name.c"
     "wifi_manager.c"
     "wifi_provisioning.c"
     "wifi_retry_policy.c"

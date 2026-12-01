@@ -906,7 +906,10 @@ static esp_err_t upload_image_handler(httpd_req_t *req)
     char album_path[256];
 
     // Get album path and ensure directory exists
-    album_manager_get_album_path(album_name, album_path, sizeof(album_path));
+    if (album_manager_get_album_path(album_name, album_path, sizeof(album_path)) != ESP_OK) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid album name");
+        return ESP_FAIL;
+    }
     struct stat st;
     if (stat(album_path, &st) != 0) {
         ESP_LOGI(TAG, "Creating album directory: %s", album_path);
@@ -1890,6 +1893,10 @@ static esp_err_t albums_handler(httpd_req_t *req)
         esp_err_t err = album_manager_create_album(album_name);
         cJSON_Delete(root);
 
+        if (err == ESP_ERR_INVALID_ARG) {
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid album name");
+            return ESP_FAIL;
+        }
         if (err != ESP_OK) {
             httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to create album");
             return ESP_FAIL;
@@ -1940,6 +1947,10 @@ static esp_err_t album_delete_handler(httpd_req_t *req)
     url_decode(decoded_album_name, album_name, sizeof(decoded_album_name));
 
     esp_err_t err = album_manager_delete_album(decoded_album_name);
+    if (err == ESP_ERR_INVALID_ARG) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid album name");
+        return ESP_FAIL;
+    }
     if (err != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to delete album");
         return ESP_FAIL;

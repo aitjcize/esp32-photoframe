@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "album_name.h"
 #include "config.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -145,7 +146,7 @@ void album_manager_free_album_list(char **albums, int count)
 
 esp_err_t album_manager_create_album(const char *album_name)
 {
-    if (!album_name || strlen(album_name) == 0 || strchr(album_name, '/') != NULL) {
+    if (!album_name_is_valid(album_name)) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -169,7 +170,7 @@ esp_err_t album_manager_create_album(const char *album_name)
 
 esp_err_t album_manager_delete_album(const char *album_name)
 {
-    if (!album_name || strlen(album_name) == 0) {
+    if (!album_name_is_valid(album_name)) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -211,7 +212,7 @@ esp_err_t album_manager_delete_album(const char *album_name)
 
 esp_err_t album_manager_set_album_enabled(const char *album_name, bool enabled)
 {
-    if (!album_name || strlen(album_name) == 0) {
+    if (!album_name_is_valid(album_name)) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -389,12 +390,7 @@ esp_err_t album_manager_get_enabled_albums(char ***albums, int *count)
 
 esp_err_t album_manager_get_album_path(const char *album_name, char *path, size_t path_len)
 {
-    if (!album_name || !path || path_len == 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    // Reject path traversal attempts
-    if (strchr(album_name, '/') != NULL || strstr(album_name, "..") != NULL) {
+    if (!album_name_is_valid(album_name) || !path || path_len == 0) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -404,7 +400,7 @@ esp_err_t album_manager_get_album_path(const char *album_name, char *path, size_
 
 bool album_manager_album_exists(const char *album_name)
 {
-    if (!album_name || strlen(album_name) == 0) {
+    if (!album_name_is_valid(album_name)) {
         return false;
     }
 
