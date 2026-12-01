@@ -13,6 +13,11 @@ esp_err_t display_manager_show_image(const char *filename);
 esp_err_t display_manager_show_calibration(void);
 esp_err_t display_manager_clear(void);
 bool display_manager_is_busy(void);
+// Hold the panel for a draw that doesn't go through display_manager (the
+// splash screens), so it can't overlap a rotation. Lock fails with
+// ESP_ERR_TIMEOUT if the panel stays busy.
+esp_err_t display_manager_lock(void);
+void display_manager_unlock(void);
 void display_manager_rotate_from_storage(void);
 const char *display_manager_get_current_image(void);
 void display_manager_initialize_paint(void);

@@ -180,11 +180,20 @@ static void set_wifi_rejected_screen_shown(bool shown)
 // Put the "Wi-Fi password rejected" screen on the panel. It replaces the
 // picture, so the stored ETag goes too: the next fetch once WiFi is back must
 // redraw the picture, not get a 304 that leaves this screen up.
-static void display_wifi_rejected_screen(void)
+// Returns whether the screen was drawn
+static bool display_wifi_rejected_screen(void)
 {
+    // From late_wifi_task the rotation and button tasks are running: hold the
+    // panel so a rotation can't drive it at the same time
+    if (display_manager_lock() != ESP_OK) {
+        ESP_LOGW(TAG, "Panel busy; the Wi-Fi rejected screen waits for the next try");
+        return false;
+    }
     splash_screen_display_wifi_rejected();
+    display_manager_unlock();
     set_wifi_rejected_screen_shown(true);
     config_manager_set_image_etag("");
+    return true;
 }
 
 static esp_err_t connect_to_wifi(void)
@@ -289,8 +298,7 @@ static void show_wifi_rejected(void)
              "up WiFi again",
              BOARD_HAL_WAKEUP_KEY_NAME, WIFI_SETUP_HOLD_MS / 1000);
     if (!shown) {
-        shown = true;
-        display_wifi_rejected_screen();
+        shown = display_wifi_rejected_screen();
     }
 }
 
@@ -325,8 +333,12 @@ static void late_wifi_task(void *arg)
 static void button_task(void *arg)
 {
     bool last_boot_state = 1;  // Default distinct from current to avoid triggers if NC
+    uint32_t boot_press_time = 0;
     if (BOARD_HAL_WAKEUP_KEY != GPIO_NUM_NC) {
         last_boot_state = gpio_get_level(BOARD_HAL_WAKEUP_KEY);
+        // Down already: count the hold from now, not from boot, or a press
+        // that happens to span this task's start would open WiFi setup
+        boot_press_time = xTaskGetTickCount();
     }
 
     bool last_key_state = 1;
@@ -335,7 +347,6 @@ static void button_task(void *arg)
     }
 
     bool current_boot_state, current_key_state;
-    uint32_t boot_press_time = 0;
     uint32_t key_press_time = 0;
 
     while (1) {

@@ -232,6 +232,22 @@ static void draw_low_battery_badge(void)
     badge_fill(rotated, ix + inset, iy + inset, ix + inset + 6 * u - 1, iy1 - inset, alert);
 }
 
+esp_err_t display_manager_lock(void)
+{
+    if (!display_mutex) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (xSemaphoreTake(display_mutex, pdMS_TO_TICKS(DISPLAY_LOCK_TIMEOUT_MS)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+    return ESP_OK;
+}
+
+void display_manager_unlock(void)
+{
+    xSemaphoreGive(display_mutex);
+}
+
 esp_err_t display_manager_show_image(const char *filename)
 {
     if (!filename || strlen(filename) == 0) {
