@@ -639,7 +639,10 @@ static void rotate_sequential(char **enabled_albums, int album_count)
 
     for (int i = 0; i < album_count; i++) {
         char album_path[256];
-        album_manager_get_album_path(enabled_albums[i], album_path, sizeof(album_path));
+        if (album_manager_get_album_path(enabled_albums[i], album_path, sizeof(album_path)) !=
+            ESP_OK) {
+            continue;  // a name saved before album_name_is_valid(); never a path
+        }
 
         DIR *dir = opendir(album_path);
         if (!dir) {
@@ -732,7 +735,10 @@ static void offer_album_images(char **enabled_albums, int album_count, image_pic
     char fullpath[IMAGE_PICK_PATH_MAX];
     for (int i = 0; i < album_count; i++) {
         char album_path[256];
-        album_manager_get_album_path(enabled_albums[i], album_path, sizeof(album_path));
+        if (album_manager_get_album_path(enabled_albums[i], album_path, sizeof(album_path)) !=
+            ESP_OK) {
+            continue;  // a name saved before album_name_is_valid(); never a path
+        }
 
         DIR *dir = opendir(album_path);
         if (!dir) {

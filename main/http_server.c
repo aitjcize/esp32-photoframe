@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "album_manager.h"
+#include "album_name.h"
 #include "board_hal.h"
 #include "cJSON.h"
 #include "cert_pin.h"
@@ -952,6 +953,15 @@ static esp_err_t upload_image_handler(httpd_req_t *req)
         // Copy up to buffer size - 1 to ensure null termination
         strncpy(filename_base, result.original_filename, sizeof(filename_base) - 1);
         filename_base[sizeof(filename_base) - 1] = '\0';
+    }
+
+    // The uploaded name becomes a file in the album: it must be one plain
+    // name, or "../../x.png" would be written outside the images folder
+    if (strpbrk(result.original_filename, "/\\") != NULL || !album_name_is_valid(filename_base)) {
+        unlink(result.image_path);
+        unlink(result.thumbnail_path);
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid file name");
+        return ESP_FAIL;
     }
 
     char file_ext[16] = ".png";

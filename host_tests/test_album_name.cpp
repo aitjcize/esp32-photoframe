@@ -14,7 +14,8 @@ TEST(AlbumName, AcceptsOrdinaryNames)
     EXPECT_TRUE(album_name_is_valid("Default"));
     EXPECT_TRUE(album_name_is_valid("Summer 2026"));
     EXPECT_TRUE(album_name_is_valid("Kids+Pets"));
-    EXPECT_TRUE(album_name_is_valid("a..b"));  // dots inside are just characters
+    EXPECT_TRUE(album_name_is_valid("a.b"));
+    EXPECT_FALSE(album_name_is_valid("a..b"));  // the image routes refuse any ".."
     EXPECT_TRUE(album_name_is_valid("旅行"));
 }
 

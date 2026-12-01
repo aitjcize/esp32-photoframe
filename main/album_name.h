@@ -10,5 +10,6 @@
 // IMAGE_DIRECTORY. No '/' or '\', and not starting with '.' -- which rules out
 // "." and "..", the names that would reach the folder above (deleting an
 // album named ".." emptied the root of the SD card), and hidden entries the
-// album listing skips anyway.
+// album listing skips anyway. No ".." anywhere, as the image routes refuse
+// any path containing it.
 bool album_name_is_valid(const char *name);

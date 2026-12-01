@@ -212,7 +212,9 @@ esp_err_t album_manager_delete_album(const char *album_name)
 
 esp_err_t album_manager_set_album_enabled(const char *album_name, bool enabled)
 {
-    if (!album_name_is_valid(album_name)) {
+    // Disabling only edits the saved list, so it takes any name in it: one
+    // saved before album_name_is_valid() must still be removable
+    if (!album_name || album_name[0] == '\0' || (enabled && !album_name_is_valid(album_name))) {
         return ESP_ERR_INVALID_ARG;
     }
 

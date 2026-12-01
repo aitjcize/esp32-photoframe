@@ -10,5 +10,7 @@ bool album_name_is_valid(const char *name)
     if (strlen(name) > ALBUM_NAME_MAX_LEN) {
         return false;
     }
-    return strpbrk(name, "/\\") == NULL;
+    // No ".." anywhere either: the image routes refuse any path containing
+    // it (is_path_safe), so such an album could be made but not used
+    return strpbrk(name, "/\\") == NULL && strstr(name, "..") == NULL;
 }
