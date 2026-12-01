@@ -27,6 +27,7 @@
 #include "esp_http_server.h"
 #include "esp_littlefs.h"
 #include "esp_log.h"
+#include "esp_netif.h"
 #include "esp_timer.h"
 #include "esp_vfs.h"
 #include "esp_vfs_fat.h"
@@ -44,6 +45,7 @@
 #include "sdcard.h"
 #include "storage.h"
 #include "utils.h"
+#include "wifi_manager.h"
 
 #ifndef MIN
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -2227,6 +2229,25 @@ static esp_err_t system_info_handler(httpd_req_t *req)
 
     cJSON_AddStringToObject(response, "device_name", config_manager_get_device_name());
     cJSON_AddStringToObject(response, "device_id", get_device_id());
+    // The frame's own IPv4 address: Home Assistant believes the frame's
+    // notifications only from it, and may itself reach the frame over IPv6
+    char ip[16];
+    if (wifi_manager_get_ip(ip, sizeof(ip)) == ESP_OK && ip[0] != '\0') {
+        cJSON_AddStringToObject(response, "ip", ip);
+    }
+    // And its IPv6 addresses (link-local, ULA, global): it may notify over
+    // any of them
+    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_ip6_addr_t ip6[LWIP_IPV6_NUM_ADDRESSES];
+    int ip6_count = sta ? esp_netif_get_all_ip6(sta, ip6) : 0;
+    if (ip6_count > 0) {
+        cJSON *list = cJSON_AddArrayToObject(response, "ip6");
+        for (int i = 0; list && i < ip6_count; i++) {
+            char addr[48];
+            snprintf(addr, sizeof(addr), IPV6STR, IPV62STR(ip6[i]));
+            cJSON_AddItemToArray(list, cJSON_CreateString(addr));
+        }
+    }
     cJSON_AddNumberToObject(response, "width", BOARD_HAL_DISPLAY_WIDTH);
     cJSON_AddNumberToObject(response, "height", BOARD_HAL_DISPLAY_HEIGHT);
     cJSON_AddStringToObject(response, "board_name", BOARD_HAL_NAME);
