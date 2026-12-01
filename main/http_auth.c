@@ -114,6 +114,68 @@ typedef struct {
 
 static limiter_slot_t s_slots[LIMITER_SLOTS];
 
+// Wrong passwords from every client together (see http_auth.h)
+static uint32_t s_global_failures;
+static int64_t s_global_window_start_ms;
+static int64_t s_global_locked_until_ms;
+
+// Clients that gave the right password recently
+#define TRUSTED_SLOTS 4
+typedef struct {
+    bool used;
+    uint8_t addr[HTTP_AUTH_ADDR_LEN];
+    int64_t last_success_ms;
+} trusted_slot_t;
+static trusted_slot_t s_trusted[TRUSTED_SLOTS];
+
+static int64_t lockout_for(uint32_t failures, uint32_t free_failures)
+{
+    // 30 s after the first failure past the free ones, doubling from there.
+    uint32_t extra = failures - free_failures - 1;
+    int64_t lockout = HTTP_AUTH_LOCKOUT_BASE_MS;
+    while (extra-- > 0 && lockout < HTTP_AUTH_LOCKOUT_MAX_MS) {
+        lockout *= 2;
+    }
+    return lockout > HTTP_AUTH_LOCKOUT_MAX_MS ? HTTP_AUTH_LOCKOUT_MAX_MS : lockout;
+}
+
+static bool is_trusted(const uint8_t *addr, int64_t now_ms)
+{
+    for (int i = 0; i < TRUSTED_SLOTS; i++) {
+        if (s_trusted[i].used && memcmp(s_trusted[i].addr, addr, HTTP_AUTH_ADDR_LEN) == 0) {
+            return now_ms - s_trusted[i].last_success_ms < HTTP_AUTH_TRUSTED_MS;
+        }
+    }
+    return false;
+}
+
+static void remember_trusted(const uint8_t *addr, int64_t now_ms)
+{
+    trusted_slot_t *slot = NULL;
+    for (int i = 0; i < TRUSTED_SLOTS; i++) {
+        if (s_trusted[i].used && memcmp(s_trusted[i].addr, addr, HTTP_AUTH_ADDR_LEN) == 0) {
+            slot = &s_trusted[i];
+            break;
+        }
+    }
+    if (!slot) {
+        // A free slot, else the one that signed in longest ago
+        slot = &s_trusted[0];
+        for (int i = 0; i < TRUSTED_SLOTS; i++) {
+            if (!s_trusted[i].used) {
+                slot = &s_trusted[i];
+                break;
+            }
+            if (s_trusted[i].last_success_ms < slot->last_success_ms) {
+                slot = &s_trusted[i];
+            }
+        }
+        slot->used = true;
+        memcpy(slot->addr, addr, HTTP_AUTH_ADDR_LEN);
+    }
+    slot->last_success_ms = now_ms;
+}
+
 static limiter_slot_t *limiter_find(const uint8_t *addr)
 {
     for (int i = 0; i < LIMITER_SLOTS; i++) {
@@ -127,11 +189,17 @@ static limiter_slot_t *limiter_find(const uint8_t *addr)
 bool http_auth_limiter_allowed(const uint8_t *addr, int64_t now_ms, int64_t *retry_after_ms)
 {
     limiter_slot_t *slot = limiter_find(addr);
-    if (slot == NULL || now_ms >= slot->locked_until_ms) {
+    int64_t until = 0;
+    if (slot && now_ms < slot->locked_until_ms) {
+        until = slot->locked_until_ms;
+    } else if (now_ms < s_global_locked_until_ms && !is_trusted(addr, now_ms)) {
+        until = s_global_locked_until_ms;
+    }
+    if (until == 0) {
         return true;
     }
     if (retry_after_ms) {
-        *retry_after_ms = slot->locked_until_ms - now_ms;
+        *retry_after_ms = until - now_ms;
     }
     return false;
 }
@@ -143,20 +211,40 @@ void http_auth_limiter_record(const uint8_t *addr, bool success, int64_t now_ms)
         if (slot) {
             slot->used = false;
         }
+        remember_trusted(addr, now_ms);
         return;
     }
 
+    // Every wrong password counts toward the global budget, from any client
+    if (s_global_failures == 0 || now_ms - s_global_window_start_ms >= HTTP_AUTH_GLOBAL_WINDOW_MS) {
+        if (now_ms >= s_global_locked_until_ms) {
+            s_global_failures = 0;
+            s_global_window_start_ms = now_ms;
+        }
+    }
+    s_global_failures++;
+    if (s_global_failures > HTTP_AUTH_GLOBAL_FREE_FAILURES) {
+        s_global_locked_until_ms =
+            now_ms + lockout_for(s_global_failures, HTTP_AUTH_GLOBAL_FREE_FAILURES);
+    }
+
     if (slot == NULL) {
-        // Take a free slot, else evict the client seen least recently.
-        slot = &s_slots[0];
+        // Take a free slot, else evict the client seen least recently that
+        // isn't locked out: rotating addresses must not free a locked one. With
+        // every slot locked, this client is held by the global budget alone.
         for (int i = 0; i < LIMITER_SLOTS; i++) {
-            if (!s_slots[i].used) {
-                slot = &s_slots[i];
+            limiter_slot_t *s = &s_slots[i];
+            if (!s->used) {
+                slot = s;
                 break;
             }
-            if (s_slots[i].last_seen_ms < slot->last_seen_ms) {
-                slot = &s_slots[i];
+            if (now_ms >= s->locked_until_ms &&
+                (slot == NULL || s->last_seen_ms < slot->last_seen_ms)) {
+                slot = s;
             }
+        }
+        if (slot == NULL) {
+            return;
         }
         memset(slot, 0, sizeof(*slot));
         slot->used = true;
@@ -166,20 +254,15 @@ void http_auth_limiter_record(const uint8_t *addr, bool success, int64_t now_ms)
     slot->failures++;
     slot->last_seen_ms = now_ms;
     if (slot->failures > HTTP_AUTH_FREE_FAILURES) {
-        // 30 s after the first failure past the free ones, doubling from there.
-        uint32_t extra = slot->failures - HTTP_AUTH_FREE_FAILURES - 1;
-        int64_t lockout = HTTP_AUTH_LOCKOUT_BASE_MS;
-        while (extra-- > 0 && lockout < HTTP_AUTH_LOCKOUT_MAX_MS) {
-            lockout *= 2;
-        }
-        if (lockout > HTTP_AUTH_LOCKOUT_MAX_MS) {
-            lockout = HTTP_AUTH_LOCKOUT_MAX_MS;
-        }
-        slot->locked_until_ms = now_ms + lockout;
+        slot->locked_until_ms = now_ms + lockout_for(slot->failures, HTTP_AUTH_FREE_FAILURES);
     }
 }
 
 void http_auth_limiter_reset(void)
 {
     memset(s_slots, 0, sizeof(s_slots));
+    memset(s_trusted, 0, sizeof(s_trusted));
+    s_global_failures = 0;
+    s_global_window_start_ms = 0;
+    s_global_locked_until_ms = 0;
 }

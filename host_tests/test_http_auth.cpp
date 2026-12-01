@@ -188,26 +188,76 @@ TEST_F(HttpAuthLimiter, ClientsAreTrackedSeparately)
     EXPECT_TRUE(http_auth_limiter_allowed(owner.data(), 0, nullptr));
 }
 
-// A full table forgets the client seen least recently -- not the one that
-// arrived first -- and never refuses unknown clients. `refreshed` is the
-// oldest entry but guesses again after every newcomer, so it is never the
-// least recently seen; `older` is quiet after its lockout and goes first.
-// Written without knowing the table size: newcomers keep arriving until it
-// has overflowed many times over.
-TEST_F(HttpAuthLimiter, FullTableEvictsLeastRecentlySeen)
+// A full table forgets the client seen least recently that isn't locked out:
+// rotating addresses must not free a locked one. `quiet` is locked and never
+// seen again, so the old rule would have evicted it first.
+TEST_F(HttpAuthLimiter, LockedClientsAreNeverEvicted)
 {
-    auto refreshed = ip(1), older = ip(2);
-    fail(refreshed, HTTP_AUTH_FREE_FAILURES + 1, 0);
-    fail(older, HTTP_AUTH_FREE_FAILURES + 1, 10);
-    for (uint8_t i = 3; i < 40; i++) {
+    auto quiet = ip(1);
+    fail(quiet, HTTP_AUTH_FREE_FAILURES + 1, 0);
+    for (uint8_t i = 2; i < 60; i++) {
         auto newcomer = ip(i);
-        http_auth_limiter_record(newcomer.data(), false, 100 + i);
-        http_auth_limiter_record(refreshed.data(), false, 100 + i);
+        http_auth_limiter_record(newcomer.data(), false, i);
     }
-    // Evicted: its lockout would otherwise still be running
-    EXPECT_TRUE(http_auth_limiter_allowed(older.data(), 200, nullptr));
-    // Kept, and still locked out
-    EXPECT_FALSE(http_auth_limiter_allowed(refreshed.data(), 200, nullptr));
-    auto fresh = ip(200);
-    EXPECT_TRUE(http_auth_limiter_allowed(fresh.data(), 200, nullptr));
+    int64_t retry = 0;
+    EXPECT_FALSE(http_auth_limiter_allowed(quiet.data(), 100, &retry));
+    EXPECT_EQ(retry, HTTP_AUTH_LOCKOUT_BASE_MS - 100);  // its own lockout, still running
+}
+
+// Each new address gets its free failures, so guessing from many addresses is
+// held by the budget shared by all of them.
+TEST_F(HttpAuthLimiter, RotatingAddressesHitTheGlobalBudget)
+{
+    for (uint8_t i = 1; i <= HTTP_AUTH_GLOBAL_FREE_FAILURES; i++) {
+        auto a = ip(i);
+        http_auth_limiter_record(a.data(), false, i);
+    }
+    auto next = ip(100);
+    EXPECT_TRUE(http_auth_limiter_allowed(next.data(), 50, nullptr));
+
+    http_auth_limiter_record(next.data(), false, 50);  // one past the budget
+    auto unseen = ip(101);
+    int64_t retry = 0;
+    EXPECT_FALSE(http_auth_limiter_allowed(unseen.data(), 50, &retry));
+    EXPECT_EQ(retry, HTTP_AUTH_LOCKOUT_BASE_MS);
+    EXPECT_TRUE(http_auth_limiter_allowed(unseen.data(), 50 + HTTP_AUTH_LOCKOUT_BASE_MS, nullptr));
+
+    // Each further failure doubles it, as for one client
+    http_auth_limiter_record(unseen.data(), false, 60);
+    EXPECT_FALSE(http_auth_limiter_allowed(ip(102).data(), 60, &retry));
+    EXPECT_EQ(retry, 2 * HTTP_AUTH_LOCKOUT_BASE_MS);
+}
+
+// The owner's clients, which signed in recently, keep working through an
+// attack that has locked everyone else out; their own limit still applies.
+TEST_F(HttpAuthLimiter, RecentlySignedInClientsSkipTheGlobalLockout)
+{
+    auto owner = ip(10);
+    http_auth_limiter_record(owner.data(), true, 0);
+    for (uint8_t i = 100; i < 100 + HTTP_AUTH_GLOBAL_FREE_FAILURES + 1; i++) {
+        http_auth_limiter_record(ip(i).data(), false, 1);
+    }
+    EXPECT_FALSE(http_auth_limiter_allowed(ip(200).data(), 2, nullptr));
+    EXPECT_TRUE(http_auth_limiter_allowed(owner.data(), 2, nullptr));
+
+    fail(owner, HTTP_AUTH_FREE_FAILURES + 1, 3);
+    EXPECT_FALSE(http_auth_limiter_allowed(owner.data(), 3, nullptr));
+
+    // Trust lapses a day after the last sign-in
+    auto phone = ip(11);
+    http_auth_limiter_record(phone.data(), true, 4);
+    for (uint8_t i = 150; i < 150 + HTTP_AUTH_GLOBAL_FREE_FAILURES + 1; i++) {
+        http_auth_limiter_record(ip(i).data(), false, HTTP_AUTH_TRUSTED_MS + 4);
+    }
+    EXPECT_FALSE(http_auth_limiter_allowed(phone.data(), HTTP_AUTH_TRUSTED_MS + 4, nullptr));
+}
+
+// The budget is per window: wrong passwords spread over time never add up.
+TEST_F(HttpAuthLimiter, GlobalBudgetStartsOverEachWindow)
+{
+    for (uint8_t i = 1; i <= HTTP_AUTH_GLOBAL_FREE_FAILURES; i++) {
+        http_auth_limiter_record(ip(i).data(), false, 0);
+    }
+    http_auth_limiter_record(ip(50).data(), false, HTTP_AUTH_GLOBAL_WINDOW_MS);
+    EXPECT_TRUE(http_auth_limiter_allowed(ip(51).data(), HTTP_AUTH_GLOBAL_WINDOW_MS, nullptr));
 }

@@ -30,7 +30,14 @@ password doubles the lockout up to 15 minutes. While locked out the client gets
 `429 Too Many Requests` with a `Retry-After` header (seconds) and the body
 `{"error":"too many wrong passwords, try again later"}` — its password is not
 even checked until the lockout expires. A correct password clears the client's
-record, and changing the device password resets every lockout. A request with
+record, and changing the device password resets every lockout.
+
+Wrong passwords are also counted across all clients, since a client on the
+network can take as many addresses as it likes: more than 20 within 10 minutes
+lock out every client the same way (30 s, doubling up to 15 minutes), except
+clients that gave the right password in the last 24 hours — the image server,
+Home Assistant, your phone — which keep only their own limit. A locked-out
+client is never dropped from the table to make room for a new one. A request with
 no `Authorization` header at all (a browser's first request before it shows its
 prompt) answers `401` without counting as a wrong password.
 

@@ -28,14 +28,24 @@ bool http_auth_header_matches(const char *auth_header, const char *expected);
  * even being checked, so it cannot keep guessing.
  *
  * Only a handful of clients are tracked; when the table is full the one seen
- * least recently is forgotten. Not thread-safe: the HTTP server calls it from
- * its single worker task.
+ * least recently is forgotten, but never one still locked out.
+ *
+ * Addresses are cheap on a LAN (IPv6 especially), so wrong passwords are also
+ * counted across all clients: more than HTTP_AUTH_GLOBAL_FREE_FAILURES within
+ * HTTP_AUTH_GLOBAL_WINDOW_MS lock out every client that hasn't recently
+ * signed in, with the same doubling lockout. Clients that gave the right
+ * password within HTTP_AUTH_TRUSTED_MS (the owner's server, Home Assistant,
+ * phone) keep their own per-client limit only, so an attack doesn't lock them
+ * out. Not thread-safe: the HTTP server calls it from its single worker task.
  */
 
 #define HTTP_AUTH_ADDR_LEN 16  // big enough for IPv6; IPv4 is stored mapped
 #define HTTP_AUTH_FREE_FAILURES 5
 #define HTTP_AUTH_LOCKOUT_BASE_MS 30000
 #define HTTP_AUTH_LOCKOUT_MAX_MS (15 * 60 * 1000)
+#define HTTP_AUTH_GLOBAL_FREE_FAILURES 20
+#define HTTP_AUTH_GLOBAL_WINDOW_MS (10 * 60 * 1000)
+#define HTTP_AUTH_TRUSTED_MS (24LL * 60 * 60 * 1000)
 
 /**
  * @brief Whether a client may attempt authentication now.
