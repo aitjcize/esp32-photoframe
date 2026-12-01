@@ -464,7 +464,9 @@ UBYTE GUI_ReadBmp_RGB_4Color(const char *path, UWORD Xstart, UWORD Ystart)
     }
     return 0;
 }
-#if 1
+// Largest width or height accepted, px: well past the largest panel (1872)
+#define BMP_MAX_DIMENSION 4096
+
 static UBYTE read_bmp24_mapped(const char *path, UWORD Xstart, UWORD Ystart, GUI_RGBMapFn map_rgb)
 {
     FILE *fp;                     // Define a file pointer
@@ -479,8 +481,12 @@ static UBYTE read_bmp24_mapped(const char *path, UWORD Xstart, UWORD Ystart, GUI
 
     // Set the file pointer from the beginning
     fseek(fp, 0, SEEK_SET);
-    fread(&bmpFileHeader, sizeof(BMPFILEHEADER), 1, fp);  // sizeof(BMPFILEHEADER) must be 14
-    fread(&bmpInfoHeader, sizeof(BMPINFOHEADER), 1, fp);  // sizeof(BMPFILEHEADER) must be 50
+    if (fread(&bmpFileHeader, sizeof(BMPFILEHEADER), 1, fp) != 1 ||
+        fread(&bmpInfoHeader, sizeof(BMPINFOHEADER), 1, fp) != 1) {
+        ESP_LOGE(TAG, "BMP header truncated");
+        fclose(fp);
+        return 1;
+    }
     ESP_LOGI(TAG, "BMP: width=%ld, height=%ld, bitCount=%d", bmpInfoHeader.biWidth,
              bmpInfoHeader.biHeight, bmpInfoHeader.biBitCount);
 
@@ -490,11 +496,24 @@ static UBYTE read_bmp24_mapped(const char *path, UWORD Xstart, UWORD Ystart, GUI
         return 1;
     }
 
+    // The header's size is the file's word: a huge width overflowed the row
+    // size below into a tiny buffer that each row was then read far past. A
+    // top-down BMP (negative height, which reads as huge here) isn't
+    // supported, and used to draw nothing yet report success.
+    if (bmpInfoHeader.biWidth < 1 || bmpInfoHeader.biWidth > BMP_MAX_DIMENSION ||
+        bmpInfoHeader.biHeight < 1 || bmpInfoHeader.biHeight > BMP_MAX_DIMENSION) {
+        ESP_LOGE(TAG, "BMP size %ld x %ld not supported (1..%d, bottom-up)",
+                 (long) (int32_t) bmpInfoHeader.biWidth, (long) (int32_t) bmpInfoHeader.biHeight,
+                 BMP_MAX_DIMENSION);
+        fclose(fp);
+        return 1;
+    }
+
     // Allocate buffer for one row (3 bytes per pixel)
     // Row size in BMP is padded to 4 bytes
-    int width = bmpInfoHeader.biWidth;
-    int height = bmpInfoHeader.biHeight;
-    int row_padded = (width * 3 + 3) & (~3);
+    int width = (int) bmpInfoHeader.biWidth;
+    int height = (int) bmpInfoHeader.biHeight;
+    size_t row_padded = ((size_t) width * 3 + 3) & ~(size_t) 3;
 
     UBYTE *row_data = (UBYTE *) heap_caps_malloc(row_padded, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!row_data) {
@@ -563,127 +582,6 @@ UBYTE GUI_ReadBmp_RGB_Gray16(const char *path, UWORD Xstart, UWORD Ystart)
 {
     return read_bmp24_mapped(path, Xstart, Ystart, GUI_RGBToGray16);
 }
-#else
-
-UBYTE GUI_ReadBmp_RGB_6Color(const char *path, UWORD Xstart, UWORD Ystart)
-{
-    FILE *fp;
-    BMPFILEHEADER bmpFileHeader;
-    BMPINFOHEADER bmpInfoHeader;
-
-    fp = fopen(path, "rb");
-    if (!fp) {
-        ESP_LOGE(TAG, "Can't open file: %s", path);
-        return 0;
-    }
-
-    // 读取头
-    if (fread(&bmpFileHeader, sizeof(BMPFILEHEADER), 1, fp) != 1 ||
-        fread(&bmpInfoHeader, sizeof(BMPINFOHEADER), 1, fp) != 1) {
-        ESP_LOGE(TAG, "Failed to read BMP header");
-        fclose(fp);
-        return 0;
-    }
-    printf("pixel = %ld * %ld\r\n", bmpInfoHeader.biWidth, bmpInfoHeader.biHeight);
-
-    if (bmpInfoHeader.biBitCount != 24) {
-        ESP_LOGE(TAG, "Bmp image is not 24-bit!");
-        fclose(fp);
-        return 0;
-    }
-
-    UWORD width = (UWORD) bmpInfoHeader.biWidth;
-    UWORD height = (UWORD) bmpInfoHeader.biHeight;
-    int rowSize = ((width * 3 + 3) & ~3);  // 每行4字节对齐
-
-    // 行缓冲与颜色索引缓冲（每像素1字节）
-    UBYTE *rowBuf = (UBYTE *) heap_caps_malloc(rowSize, MALLOC_CAP_SPIRAM);
-    UBYTE *Image = (UBYTE *) heap_caps_malloc(width * height, MALLOC_CAP_SPIRAM);
-
-    if (!rowBuf || !Image) {
-        ESP_LOGE(TAG, "Memory allocation failed!");
-        if (rowBuf)
-            heap_caps_free(rowBuf);
-        if (Image)
-            heap_caps_free(Image);
-        fclose(fp);
-        return 0;
-    }
-
-    // 移动到像素数据区
-    if (fseek(fp, bmpFileHeader.bOffset, SEEK_SET) != 0) {
-        ESP_LOGE(TAG, "fseek failed");
-        heap_caps_free(rowBuf);
-        heap_caps_free(Image);
-        fclose(fp);
-        return 0;
-    }
-
-    // 逐行读取（BMP 底行优先）
-    for (UWORD y = 0; y < height; y++) {
-        size_t got = fread(rowBuf, 1, rowSize, fp);
-        if (got != rowSize) {
-            // 如果是最后一行因文件短缺导致读取不足，也可以选择 break 或继续处理已读字节
-            ESP_LOGE(TAG, "BMP read error at line %u (got %zu, want %u)", (unsigned) y, got,
-                     (unsigned) rowSize);
-            break;
-        }
-
-        UBYTE *p = rowBuf;
-        for (UWORD x = 0; x < width; x++) {
-            /*
-             * 重要：保持和你原始代码等效的字节序与比较方式
-             * 原代码读三次 fread 到 Rdata[0],Rdata[1],Rdata[2]
-             * 这里 p[0] 对应原来的 Rdata[0]，p[1] -> Rdata[1]，p[2] -> Rdata[2]
-             */
-            UBYTE d0 = *p++;  // 原 Rdata[0]
-            UBYTE d1 = *p++;  // 原 Rdata[1]
-            UBYTE d2 = *p++;  // 原 Rdata[2]
-
-            UBYTE color;
-            if (d0 == 0 && d1 == 0 && d2 == 0) {
-                color = 0;  // Black
-            } else if (d0 == 255 && d1 == 255 && d2 == 255) {
-                color = 1;  // White
-            } else if (d0 == 0 && d1 == 255 && d2 == 255) {
-                color = 2;  // Yellow  (按你原始判断)
-            } else if (d0 == 0 && d1 == 0 && d2 == 255) {
-                color = 3;  // Red
-                // } else if (d0 == 0 && d1 == 128 && d2 == 255) {
-                //     color = 4; // Orange (保留注释)
-            } else if (d0 == 255 && d1 == 0 && d2 == 0) {
-                color = 5;  // Blue
-            } else if (d0 == 0 && d1 == 255 && d2 == 0) {
-                color = 6;  // Green
-            } else {
-                color = 1;  // 默认白
-            }
-
-            // 存储时保持原来“反转”的索引逻辑：BMP 从底到顶，所以把读取的第 y 行放到 Image 的
-            // (height-1-y)
-            Image[(int) (height - 1 - y) * width + x] = color;
-        }
-    }
-
-    fclose(fp);
-
-    // 刷新显示（保留你原来的绘制边界限制）
-    for (UWORD y = 0; y < height; y++) {
-        if (Ystart + y >= Paint.Height)
-            break;
-        for (UWORD x = 0; x < width; x++) {
-            if (Xstart + x >= Paint.Width)
-                break;
-            Paint_SetPixel(Xstart + x, Ystart + y, Image[(int) y * width + x]);
-        }
-    }
-
-    heap_caps_free(rowBuf);
-    heap_caps_free(Image);
-    return 0;
-}
-
-#endif
 
 uint8_t GUI_RGB888_6Color(uint8_t *buffer, int Height, int Width)
 {
