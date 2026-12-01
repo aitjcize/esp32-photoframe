@@ -20,4 +20,12 @@ esp_err_t splash_screen_display(void);
  */
 esp_err_t splash_screen_display_setup_complete(const char *hostname);
 
+/**
+ * @brief Show that the Wi-Fi network keeps rejecting the saved password: the
+ * frame keeps it and tries again, and holding the wake key opens Wi-Fi setup
+ *
+ * @return ESP_OK on success
+ */
+esp_err_t splash_screen_display_wifi_rejected(void);
+
 #endif

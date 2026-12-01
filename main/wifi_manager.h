@@ -34,9 +34,10 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password);
 // and WiFi is stopped. For callers that will not use the network this wake.
 void wifi_manager_stop_connecting(void);
 // Reconnect without limit whenever the link drops, until sleep stops WiFi.
-// For callers that stay awake and want the network whenever it appears. The
-// one exception is an AP that keeps rejecting the credentials: after as many
-// rejections as a connect allows, WIFI_FAIL_BIT is set and the retries stop.
+// For callers that stay awake and want the network whenever it appears. An AP
+// that keeps rejecting the credentials sets WIFI_FAIL_BIT after as many
+// rejections as a connect allows, and is tried again a minute later; the
+// credentials are never dropped.
 // Not after wifi_manager_stop_connecting().
 void wifi_manager_keep_reconnecting(void);
 esp_err_t wifi_manager_disconnect(void);

@@ -76,3 +76,4 @@ idf_component_register(
 # Embed splash screen EPDGZ files (generated at build time by generate_splash.py)
 target_add_binary_data(${COMPONENT_LIB} "splash_data/splash.epdgz" BINARY)
 target_add_binary_data(${COMPONENT_LIB} "splash_data/setup_complete.epdgz" BINARY)
+target_add_binary_data(${COMPONENT_LIB} "splash_data/wifi_rejected.epdgz" BINARY)

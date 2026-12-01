@@ -130,6 +130,9 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 // General
 #define NVS_NAMESPACE "photoframe"
 #define NVS_SETUP_COMPLETE_KEY "setup_complete"
+// Set once the "Wi-Fi password rejected" screen is on the panel, so scheduled
+// wakes don't redraw it; cleared when WiFi connects again
+#define NVS_WIFI_REJECTED_SHOWN_KEY "wifi_rej_shown"
 #define NVS_DEVICE_NAME_KEY "device_name"
 #define NVS_TIMEZONE_KEY "timezone"
 #define NVS_DISPLAY_ORIENTATION_KEY "disp_orient"

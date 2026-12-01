@@ -233,7 +233,7 @@ The device supports two methods for WiFi provisioning:
 3. Device automatically reads credentials, saves to memory, and connects
 4. The `wifi.txt` file is automatically deleted after reading (to prevent issues with invalid credentials)
 
-**Note**: If credentials are invalid, the device will clear them and fall back to captive portal mode.
+**Note**: If the network rejects the password, the frame shows a "Wi-Fi password rejected" screen, keeps the password and tries again every minute. Hold the wake key for 5 seconds to open the captive portal instead (see **Change WiFi** below).
 
 #### Option 2: Captive Portal
 
@@ -250,7 +250,9 @@ The device supports two methods for WiFi provisioning:
 2. Tap the "+" button on the home screen
 3. The app scans for PhotoFrame setup hotspots, connects automatically, and guides you through WiFi configuration
 
-**Re-provision:** Delete credentials with `idf.py erase-flash` or place new `wifi.txt` on SD card after clearing stored credentials
+**Change WiFi** (new network, or a changed password): while the frame is awake (press the wake key once if it is sleeping), hold the wake key for 5 seconds — the Refresh button on the reTerminal, Button 3 on the XIAO boards, BOOT on the PhotoPainter, the centre button on the M5Paper. The frame forgets only its WiFi network and password and restarts into the setup hotspot above; the captive portal and the app fill in its current name and network settings, and every other setting is kept.
+
+The frame never does this by itself: when the network rejects the password it keeps trying, since a look-alike access point can reject it on purpose to push the frame into its open setup hotspot.
 
 ## Usage
 
@@ -265,6 +267,7 @@ The device supports two methods for WiFi provisioning:
 ## Troubleshooting
 
 - **WiFi issues**: Ensure 2.4GHz network, check serial monitor for IP
+- **"Wi-Fi password rejected" on the screen**: the network turned the saved password down; the frame keeps retrying it. If the password changed, hold the wake key for 5 seconds to set up WiFi again
 - **SD card not detected**: Format as FAT32, try different card
 - **Upload fails**: Check file is valid JPEG, monitor serial output
 - **Device not detected for flash**: Hold BOOT + press PWR for download mode

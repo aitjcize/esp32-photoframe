@@ -19,6 +19,8 @@ extern const uint8_t splash_epdgz_start[] asm("_binary_splash_epdgz_start");
 extern const uint8_t splash_epdgz_end[] asm("_binary_splash_epdgz_end");
 extern const uint8_t setup_complete_epdgz_start[] asm("_binary_setup_complete_epdgz_start");
 extern const uint8_t setup_complete_epdgz_end[] asm("_binary_setup_complete_epdgz_end");
+extern const uint8_t wifi_rejected_epdgz_start[] asm("_binary_wifi_rejected_epdgz_start");
+extern const uint8_t wifi_rejected_epdgz_end[] asm("_binary_wifi_rejected_epdgz_end");
 
 // E-paper palette indices
 #define EPD_BLACK 0
@@ -289,4 +291,30 @@ esp_err_t splash_screen_display_setup_complete(const char *hostname)
     heap_caps_free(epd_buffer);
     ESP_LOGI(TAG, "Setup complete screen displayed successfully");
     return ESP_OK;
+}
+
+esp_err_t splash_screen_display_wifi_rejected(void)
+{
+    int width = BOARD_HAL_DISPLAY_WIDTH;
+    int height = BOARD_HAL_DISPLAY_HEIGHT;
+    int buf_size = ((width + 1) / 2) * height;
+
+    uint8_t *epd_buffer = heap_caps_malloc(buf_size, MALLOC_CAP_SPIRAM);
+    if (!epd_buffer) {
+        ESP_LOGE(TAG, "Failed to allocate display buffer");
+        return ESP_ERR_NO_MEM;
+    }
+    memset(epd_buffer, splash_white_nibble() * 0x11, buf_size);
+
+    esp_err_t ret =
+        decompress_gzip(wifi_rejected_epdgz_start,
+                        wifi_rejected_epdgz_end - wifi_rejected_epdgz_start, epd_buffer, buf_size);
+    if (ret == ESP_OK) {
+        ESP_LOGI(TAG, "Showing the Wi-Fi password rejected screen");
+        epaper_display(epd_buffer);
+    } else {
+        ESP_LOGE(TAG, "Failed to decompress wifi_rejected EPDGZ");
+    }
+    heap_caps_free(epd_buffer);
+    return ret;
 }

@@ -2,6 +2,7 @@
   {
     "id": "waveshare_photopainter_73",
     "label": "Waveshare ESP32-S3-PhotoPainter",
+    "wake_key": "BOOT button",
     "display": "7.3\" 6-color",
     "resolution": [800, 480],
     "storage": "SD card (SDIO)",
@@ -10,6 +11,7 @@
   {
     "id": "seeedstudio_xiao_ee02",
     "label": "Seeed Studio XIAO EE02",
+    "wake_key": "Button 3",
     "display": "13.3\" 6-color",
     "resolution": [1200, 1600],
     "storage": "Internal flash",
@@ -18,6 +20,7 @@
   {
     "id": "seeedstudio_xiao_ee04",
     "label": "Seeed Studio XIAO EE04",
+    "wake_key": "Button 3",
     "display": "7.3\" 6-color",
     "resolution": [800, 480],
     "storage": "Internal flash",
@@ -26,6 +29,7 @@
   {
     "id": "seeedstudio_xiao_ee03",
     "label": "Seeed Studio XIAO EE03",
+    "wake_key": "Button 3",
     "display": "10.3\" 16-level grayscale",
     "resolution": [1872, 1404],
     "display_type": "gc16",
@@ -35,6 +39,7 @@
   {
     "id": "seeedstudio_reterminal_e1002",
     "label": "Seeed Studio reTerminal E1002",
+    "wake_key": "Green Refresh Button",
     "display": "7.3\" 6-color",
     "resolution": [800, 480],
     "storage": "SD (SPI) + Internal flash",
@@ -43,6 +48,7 @@
   {
     "id": "seeedstudio_reterminal_e1003",
     "label": "Seeed Studio reTerminal E1003",
+    "wake_key": "Refresh Button",
     "display": "10.3\" 16-level grayscale",
     "resolution": [1872, 1404],
     "display_type": "gc16",
@@ -52,6 +58,7 @@
   {
     "id": "seeedstudio_reterminal_e1004",
     "label": "Seeed Studio reTerminal E1004",
+    "wake_key": "Refresh Button",
     "display": "13.3\" 6-color",
     "resolution": [1200, 1600],
     "storage": "SD (SPI) + Internal flash",
@@ -60,6 +67,7 @@
   {
     "id": "m5stack_m5paper_v11",
     "label": "M5Stack M5Paper v1.1",
+    "wake_key": "Centre Button",
     "display": "4.7\" 16-level grayscale",
     "resolution": [960, 540],
     "display_type": "gc16",

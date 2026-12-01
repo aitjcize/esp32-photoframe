@@ -147,6 +147,46 @@ static esp_err_t sntp_sync_periodic_callback(void)
 // credentials; ESP_ERR_TIMEOUT that it could not be reached, and the caller
 // must follow up with wifi_manager_keep_reconnecting() or
 // wifi_manager_stop_connecting().
+// Whether the "Wi-Fi password rejected" screen is still on the panel (see
+// NVS_WIFI_REJECTED_SHOWN_KEY)
+static bool wifi_rejected_screen_shown(void)
+{
+    nvs_handle_t nvs_handle;
+    uint8_t shown = 0;
+    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs_handle) == ESP_OK) {
+        nvs_get_u8(nvs_handle, NVS_WIFI_REJECTED_SHOWN_KEY, &shown);
+        nvs_close(nvs_handle);
+    }
+    return shown == 1;
+}
+
+static void set_wifi_rejected_screen_shown(bool shown)
+{
+    if (wifi_rejected_screen_shown() == shown) {
+        return;  // no flash write on every wake
+    }
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        if (shown) {
+            nvs_set_u8(nvs_handle, NVS_WIFI_REJECTED_SHOWN_KEY, 1);
+        } else {
+            nvs_erase_key(nvs_handle, NVS_WIFI_REJECTED_SHOWN_KEY);
+        }
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+    }
+}
+
+// Put the "Wi-Fi password rejected" screen on the panel. It replaces the
+// picture, so the stored ETag goes too: the next fetch once WiFi is back must
+// redraw the picture, not get a 304 that leaves this screen up.
+static void display_wifi_rejected_screen(void)
+{
+    splash_screen_display_wifi_rejected();
+    set_wifi_rejected_screen_shown(true);
+    config_manager_set_image_etag("");
+}
+
 static esp_err_t connect_to_wifi(void)
 {
     char wifi_ssid[WIFI_SSID_MAX_LEN] = {0};
@@ -160,17 +200,23 @@ static esp_err_t connect_to_wifi(void)
 
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "WiFi connected after %d ms", elapsed_ms);
+        set_wifi_rejected_screen_shown(false);
     } else {
         ESP_LOGE(TAG, "WiFi connection failed after %d ms (%s)", elapsed_ms, esp_err_to_name(err));
     }
     return err;
 }
 
-// The saved network can't be joined: drop its credentials and restart into
-// captive-portal provisioning. Does not return.
+// How long the wake key is held to open Wi-Fi setup
+#define WIFI_SETUP_HOLD_MS 5000
+
+// The owner held the wake key: drop the Wi-Fi credentials (nothing else) and
+// restart into captive-portal provisioning. Never done on the frame's own: an
+// access point posing under the network's name can reject the password on
+// purpose, and the setup AP is open. Does not return.
 static void forget_wifi_and_reprovision(void)
 {
-    ESP_LOGW(TAG, "Failed to connect to WiFi - clearing credentials");
+    ESP_LOGW(TAG, "Wake key held - clearing WiFi credentials");
     nvs_handle_t nvs_handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
         nvs_erase_key(nvs_handle, NVS_WIFI_SSID_KEY);
@@ -233,6 +279,21 @@ static void startup_online_work(void)
     }
 }
 
+// The network keeps rejecting the saved password: say so on the panel, once a
+// boot. The credentials stay, and wifi_manager tries them again every minute.
+static void show_wifi_rejected(void)
+{
+    static bool shown = false;
+    ESP_LOGW(TAG,
+             "WiFi password rejected; keeping it and retrying. Hold the %s for %d s to set "
+             "up WiFi again",
+             BOARD_HAL_WAKEUP_KEY_NAME, WIFI_SETUP_HOLD_MS / 1000);
+    if (!shown) {
+        shown = true;
+        display_wifi_rejected_screen();
+    }
+}
+
 // Interactive boot whose connect timed out (see app_main): wait for the
 // network, then run the startup work the on-time path runs inline.
 static void late_wifi_task(void *arg)
@@ -245,15 +306,17 @@ static void late_wifi_task(void *arg)
             xEventGroupWaitBits(wifi_manager_get_event_group(), WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,
                                 pdFALSE, pdFALSE, portMAX_DELAY);
         if ((bits & WIFI_FAIL_BIT) && !wifi_manager_is_connected()) {
-            // The background retries only give up when the AP keeps refusing
-            // the password -- the same verdict app_main acts on at boot.
-            forget_wifi_and_reprovision();
+            // The background retries only pause when the AP keeps refusing
+            // the password; wifi_manager resumes them a minute later
+            xEventGroupClearBits(wifi_manager_get_event_group(), WIFI_FAIL_BIT);
+            show_wifi_rejected();
         }
         if (!wifi_manager_is_connected()) {
             vTaskDelay(pdMS_TO_TICKS(100));
         }
     } while (!wifi_manager_is_connected());
     ESP_LOGI(TAG, "WiFi came up late - running startup network tasks");
+    set_wifi_rejected_screen_shown(false);
     periodic_tasks_check_and_run();
     startup_online_work();
     vTaskDelete(NULL);
@@ -282,6 +345,11 @@ static void button_task(void *arg)
             // Handle BOOT button
             if (current_boot_state == 0 && last_boot_state == 1) {
                 boot_press_time = xTaskGetTickCount();
+            } else if (current_boot_state == 0 && last_boot_state == 0 &&
+                       (xTaskGetTickCount() - boot_press_time) * portTICK_PERIOD_MS >=
+                           WIFI_SETUP_HOLD_MS) {
+                // Held: open Wi-Fi setup now, without waiting for the release
+                forget_wifi_and_reprovision();
             } else if (current_boot_state == 1 && last_boot_state == 0) {
                 uint32_t duration = (xTaskGetTickCount() - boot_press_time) * portTICK_PERIOD_MS;
 
@@ -415,7 +483,8 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
                                                     : "firmware update check");
         ESP_ERROR_CHECK(wifi_manager_init());
 
-        if (connect_to_wifi() == ESP_OK) {
+        esp_err_t wifi_err = connect_to_wifi();
+        if (wifi_err == ESP_OK) {
             wifi_connected = true;
             ESP_LOGI(TAG, "WiFi connected");
         } else {
@@ -423,6 +492,13 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
             // retrying through the rotation and until sleep (#121).
             wifi_manager_stop_connecting();
             ESP_LOGW(TAG, "WiFi unavailable");
+            // The password was rejected: say so on the panel, once, so a frame
+            // that stopped updating explains why. Later wakes keep trying
+            // without redrawing it, until WiFi connects again.
+            if (wifi_err == ESP_FAIL && !wifi_rejected_screen_shown()) {
+                ESP_LOGW(TAG, "WiFi password rejected; showing it on the panel");
+                display_wifi_rejected_screen();
+            }
         }
     }
 
@@ -851,8 +927,8 @@ void app_main(void)
 
     esp_err_t wifi_err = connect_to_wifi();
     if (wifi_err != ESP_OK && wifi_err != ESP_ERR_TIMEOUT) {
-        // Only an AP that kept rejecting the credentials gets here.
-        forget_wifi_and_reprovision();
+        // Only an AP that kept rejecting the credentials gets here
+        show_wifi_rejected();
     }
 
     // An interactive boot stays up -- a USB-powered frame indefinitely -- so
@@ -890,7 +966,8 @@ void app_main(void)
     if (wifi_err == ESP_OK) {
         startup_online_work();
     } else {
-        // ESP_ERR_TIMEOUT: late_wifi_task takes over once the network is up.
+        // Not connected yet (timed out, or the password was rejected and is
+        // retried): late_wifi_task takes over once the network is up.
         xTaskCreate(late_wifi_task, "late_wifi", 8192, NULL, 5, NULL);
     }
 }

@@ -8,6 +8,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -42,6 +43,31 @@ static SemaphoreHandle_t s_policy_lock = NULL;
 static wifi_retry_state_t s_retry;
 static esp_netif_t *s_sta_netif = NULL;
 
+// How long a frame that stays up waits before trying credentials the AP
+// rejected again. They are never dropped: an access point posing under the
+// same name can reject them on purpose, and the real one may come back.
+#define WIFI_REJECTED_RETRY_MS (60 * 1000)
+static esp_timer_handle_t s_rejected_retry_timer = NULL;
+
+// Under s_policy_lock
+static void arm_rejected_retry(void)
+{
+    if (s_rejected_retry_timer && !esp_timer_is_active(s_rejected_retry_timer)) {
+        esp_timer_start_once(s_rejected_retry_timer, (uint64_t) WIFI_REJECTED_RETRY_MS * 1000);
+    }
+}
+
+static void rejected_retry_cb(void *arg)
+{
+    xSemaphoreTake(s_policy_lock, portMAX_DELAY);
+    if (wifi_retry_resume(&s_retry)) {
+        ESP_LOGI(TAG, "Trying the saved network again after it rejected the credentials");
+        xEventGroupClearBits(s_wifi_event_group, WIFI_FAIL_BIT);
+        esp_wifi_connect();
+    }
+    xSemaphoreGive(s_policy_lock);
+}
+
 static const char *verdict_name(wifi_retry_verdict_t verdict)
 {
     switch (verdict) {
@@ -58,11 +84,16 @@ static const char *verdict_name(wifi_retry_verdict_t verdict)
 
 static void apply_dns_override(void);
 
+// Set while wifi_manager_scan() runs the station only to scan from AP mode
+static volatile bool s_station_for_scan = false;
+
 static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_id,
                           void *event_data)
 {
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
+        if (!s_station_for_scan) {
+            esp_wifi_connect();
+        }
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_CONNECTED) {
         // Bring up an IPv6 link-local address so mDNS can answer AAAA queries.
         // Without one the responder stays silent on AAAA, and clients resolving
@@ -83,6 +114,11 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
             esp_wifi_connect();
         } else if (verdict != WIFI_RETRY_STOPPED) {
             xEventGroupSetBits(s_wifi_event_group, WIFI_FAIL_BIT);
+            // A frame that stays up tries rejected credentials again later; a
+            // bounded connect (a scheduled wake) leaves that to its next wake
+            if (verdict == WIFI_RETRY_REJECTED && s_retry.unbounded) {
+                arm_rejected_retry();
+            }
         }
         xSemaphoreGive(s_policy_lock);
         ESP_LOGI(TAG, "disconnected from the AP (reason %u, RSSI %d dBm): %s", reason, rssi,
@@ -155,6 +191,9 @@ esp_err_t wifi_manager_init(void)
     if (!s_wifi_event_group || !s_policy_lock) {
         return ESP_ERR_NO_MEM;
     }
+    const esp_timer_create_args_t retry_timer_args = {.callback = rejected_retry_cb,
+                                                      .name = "wifi_rejected_retry"};
+    ESP_ERROR_CHECK(esp_timer_create(&retry_timer_args, &s_rejected_retry_timer));
 
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
@@ -287,12 +326,12 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
     xSemaphoreTake(s_policy_lock, portMAX_DELAY);
     wifi_retry_verdict_t verdict = s_retry.verdict;
     int attempts = s_retry.attempts + 1;
+    int rejects = s_retry.auth_rejects;
     xSemaphoreGive(s_policy_lock);
 
     if (bits & WIFI_FAIL_BIT) {
         if (verdict == WIFI_RETRY_REJECTED) {
-            ESP_LOGW(TAG, "SSID:%s rejected the credentials %d times in a row", ssid,
-                     WIFI_MAX_RETRY + 1);
+            ESP_LOGW(TAG, "SSID:%s rejected the credentials %d times in a row", ssid, rejects);
             return ESP_FAIL;
         }
         // Out of attempts without the AP ever answering (absent, still
@@ -320,6 +359,7 @@ void wifi_manager_stop_connecting(void)
     // call simply fails.
     xSemaphoreTake(s_policy_lock, portMAX_DELAY);
     wifi_retry_stop(&s_retry);
+    esp_timer_stop(s_rejected_retry_timer);
     xSemaphoreGive(s_policy_lock);
     esp_wifi_stop();
     s_is_connected = false;
@@ -333,6 +373,9 @@ void wifi_manager_keep_reconnecting(void)
     if (wifi_retry_set_unbounded(&s_retry)) {
         xEventGroupClearBits(s_wifi_event_group, WIFI_FAIL_BIT);
         esp_wifi_connect();
+    } else if (s_retry.verdict == WIFI_RETRY_REJECTED) {
+        // The boot connect ended rejected: try again in a while
+        arm_rejected_retry();
     }
     xSemaphoreGive(s_policy_lock);
 }
@@ -442,9 +485,16 @@ int wifi_manager_scan(wifi_ap_record_t *results, int max_results)
 
     // Switch to APSTA mode if currently in AP-only mode
     if (original_mode == WIFI_MODE_AP) {
+        // Starting the station fires WIFI_EVENT_STA_START, which would connect
+        // to whatever station config the driver still holds (it keeps the
+        // last one in flash: a reprovisioned frame's old network, or a
+        // password the setup form just failed with). A station that is
+        // connecting can't scan, so the station starts idle.
+        s_station_for_scan = true;
         err = esp_wifi_set_mode(WIFI_MODE_APSTA);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Failed to set APSTA mode: %s", esp_err_to_name(err));
+            s_station_for_scan = false;
             return 0;
         }
     }
@@ -456,6 +506,7 @@ int wifi_manager_scan(wifi_ap_record_t *results, int max_results)
         ESP_LOGE(TAG, "WiFi scan failed: %s", esp_err_to_name(err));
         if (original_mode == WIFI_MODE_AP) {
             esp_wifi_set_mode(original_mode);
+            s_station_for_scan = false;
         }
         return 0;
     }
@@ -468,6 +519,7 @@ int wifi_manager_scan(wifi_ap_record_t *results, int max_results)
         ESP_LOGI(TAG, "No APs found");
         if (original_mode == WIFI_MODE_AP) {
             esp_wifi_set_mode(original_mode);
+            s_station_for_scan = false;
         }
         return 0;
     }
@@ -479,6 +531,7 @@ int wifi_manager_scan(wifi_ap_record_t *results, int max_results)
         ESP_LOGE(TAG, "Failed to get scan results: %s", esp_err_to_name(err));
         if (original_mode == WIFI_MODE_AP) {
             esp_wifi_set_mode(original_mode);
+            s_station_for_scan = false;
         }
         return 0;
     }
@@ -486,6 +539,7 @@ int wifi_manager_scan(wifi_ap_record_t *results, int max_results)
     // Restore original WiFi mode
     if (original_mode == WIFI_MODE_AP) {
         esp_wifi_set_mode(original_mode);
+        s_station_for_scan = false;
     }
 
     ESP_LOGI(TAG, "WiFi scan found %d APs (returning %d)", ap_count, fetch_count);

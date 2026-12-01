@@ -312,6 +312,36 @@ static bool get_form_field(const char *buf, const char *key, char *out, size_t o
     return true;
 }
 
+// What setup should start from when it is reopened (the wake key held): the
+// frame's name and network settings, kept across it. The Wi-Fi password is
+// not included.
+static esp_err_t provision_info_handler(httpd_req_t *req)
+{
+    cJSON *info = cJSON_CreateObject();
+    if (!info) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+        return ESP_FAIL;
+    }
+    const char *name = config_manager_get_device_name();
+    cJSON_AddStringToObject(info, "device_name", name && name[0] ? name : DEFAULT_DEVICE_NAME);
+    cJSON_AddStringToObject(info, "ip_mode",
+                            config_manager_get_ip_mode() == IP_MODE_STATIC ? "static" : "dhcp");
+    cJSON_AddStringToObject(info, "static_ip", config_manager_get_static_ip());
+    cJSON_AddStringToObject(info, "static_netmask", config_manager_get_static_netmask());
+    cJSON_AddStringToObject(info, "static_gateway", config_manager_get_static_gateway());
+    cJSON_AddStringToObject(info, "dns_server", config_manager_get_dns_server());
+    char *json = cJSON_PrintUnformatted(info);
+    cJSON_Delete(info);
+    if (!json) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+        return ESP_FAIL;
+    }
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, json);
+    free(json);
+    return ESP_OK;
+}
+
 static esp_err_t provision_save_handler(httpd_req_t *req)
 {
     char buf[512];
@@ -338,9 +368,13 @@ static esp_err_t provision_save_handler(httpd_req_t *req)
     get_form_field(buf, "password", password, sizeof(password));
     get_form_field(buf, "deviceName", device_name, sizeof(device_name));
 
-    // Use default if device name is empty
+    // Without a name, keep the current one: Wi-Fi setup reopened with the wake
+    // key must not rename the frame (and so change its .local name). On a
+    // first setup the current name is the default.
     if (strlen(device_name) == 0) {
-        strncpy(device_name, DEFAULT_DEVICE_NAME, DEVICE_NAME_MAX_LEN - 1);
+        const char *current = config_manager_get_device_name();
+        strncpy(device_name, current && current[0] ? current : DEFAULT_DEVICE_NAME,
+                DEVICE_NAME_MAX_LEN - 1);
         device_name[DEVICE_NAME_MAX_LEN - 1] = '\0';
     }
 
@@ -528,7 +562,7 @@ esp_err_t wifi_provisioning_start_ap(void)
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
-    config.max_uri_handlers = 16;
+    config.max_uri_handlers = 20;
 
     if (httpd_start(&provisioning_server, &config) == ESP_OK) {
         // Serve main webapp - Vue router will handle /provision route
@@ -598,6 +632,13 @@ esp_err_t wifi_provisioning_start_ap(void)
                                 .handler = provision_scan_handler,
                                 .user_ctx = NULL};
         httpd_register_uri_handler(provisioning_server, &scan_uri);
+
+        // Current name and network settings, to prefill the form
+        httpd_uri_t info_uri = {.uri = "/api/provision/info",
+                                .method = HTTP_GET,
+                                .handler = provision_info_handler,
+                                .user_ctx = NULL};
+        httpd_register_uri_handler(provisioning_server, &info_uri);
 
         // Keep-alive handler
         httpd_uri_t keep_alive_uri = {.uri = "/api/keep_alive",

@@ -102,7 +102,7 @@ TEST(WifiRetry, WrongPasswordIsRejectedAfterMaxRetryInBothModes)
     }
 }
 
-// Only an unbroken run of rejections counts: any other failure in between
+// Only an unbroken run of rejections counts: a failure after reaching an AP
 // starts the count over.
 TEST(WifiRetry, RejectionsMustBeConsecutive)
 {
@@ -110,10 +110,55 @@ TEST(WifiRetry, RejectionsMustBeConsecutive)
     for (int round = 0; round < 10; round++) {
         EXPECT_EQ(feed(&st, WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT, kGoodRssi, WIFI_MAX_RETRY),
                   WIFI_RETRY_RECONNECT);
-        EXPECT_EQ(wifi_retry_on_disconnect(&st, WIFI_REASON_NO_AP_FOUND, kUnknownRssi),
+        EXPECT_EQ(wifi_retry_on_disconnect(&st, WIFI_REASON_ASSOC_FAIL, kGoodRssi),
                   WIFI_RETRY_RECONNECT);
     }
     EXPECT_EQ(st.auth_rejects, 0);
+}
+
+TEST(WifiRetry, ClassifiesAttemptsThatReachedNoAp)
+{
+    EXPECT_TRUE(wifi_retry_reached_no_ap(WIFI_REASON_NO_AP_FOUND));
+    EXPECT_TRUE(wifi_retry_reached_no_ap(WIFI_REASON_CONNECTION_FAIL));
+    EXPECT_TRUE(wifi_retry_reached_no_ap(WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD));
+    EXPECT_FALSE(wifi_retry_reached_no_ap(WIFI_REASON_AUTH_FAIL));
+    EXPECT_FALSE(wifi_retry_reached_no_ap(WIFI_REASON_ASSOC_FAIL));
+    EXPECT_FALSE(wifi_retry_reached_no_ap(WIFI_REASON_BEACON_TIMEOUT));
+}
+
+// Seen on a two-AP mesh with a wrong password: the attempts alternate between
+// the APs' AUTH_FAIL and a CONNECTION_FAIL that reached neither. The
+// CONNECTION_FAILs must not break the run, and a bounded connect that runs out
+// of attempts reports the rejection rather than an unreachable AP.
+TEST(WifiRetry, MeshRejectionsInterleavedWithNoApAreRejected)
+{
+    const uint8_t pattern[] = {WIFI_REASON_AUTH_FAIL, WIFI_REASON_AUTH_FAIL,
+                               WIFI_REASON_CONNECTION_FAIL};
+    wifi_retry_state_t st = fresh();
+    wifi_retry_verdict_t v = WIFI_RETRY_RECONNECT;
+    int i = 0;
+    for (; v == WIFI_RETRY_RECONNECT && i < 100; i++) {
+        v = wifi_retry_on_disconnect(&st, pattern[i % 3], kGoodRssi);
+    }
+    EXPECT_EQ(v, WIFI_RETRY_REJECTED);
+    EXPECT_EQ(i, WIFI_MAX_RETRY + 1);
+
+    wifi_retry_state_t bg = fresh(true);
+    v = WIFI_RETRY_RECONNECT;
+    for (i = 0; v == WIFI_RETRY_RECONNECT && i < 100; i++) {
+        v = wifi_retry_on_disconnect(&bg, pattern[i % 3], kGoodRssi);
+    }
+    EXPECT_EQ(v, WIFI_RETRY_REJECTED);
+}
+
+// Too few rejections among the attempts: the AP may just be flaky.
+TEST(WifiRetry, FewRejectionsInABoundedConnectEndUnreachable)
+{
+    wifi_retry_state_t st = fresh();
+    feed(&st, WIFI_REASON_NO_AP_FOUND, kUnknownRssi, WIFI_MAX_RETRY + 1 - (WIFI_MIN_REJECTS - 1));
+    EXPECT_EQ(st.verdict, WIFI_RETRY_RECONNECT);
+    EXPECT_EQ(feed(&st, WIFI_REASON_AUTH_FAIL, kGoodRssi, WIFI_MIN_REJECTS - 1),
+              WIFI_RETRY_UNREACHABLE);
 }
 
 // A bounded connect on a weak link: handshake timeouts count as attempts,
@@ -181,6 +226,37 @@ TEST(WifiRetry, SetUnboundedRestartsOnlyAfterUnreachable)
     feed(&rejected, WIFI_REASON_AUTH_FAIL, kGoodRssi, WIFI_MAX_RETRY + 1);
     EXPECT_EQ(rejected.verdict, WIFI_RETRY_REJECTED);
     EXPECT_FALSE(wifi_retry_set_unbounded(&rejected));
+}
+
+// Rejected credentials are tried again later, never given up: the counts start
+// over, and the AP has to reject them WIFI_MAX_RETRY + 1 times again.
+TEST(WifiRetry, ResumeStartsOverOnlyAfterRejected)
+{
+    for (bool unbounded : {false, true}) {
+        wifi_retry_state_t st = fresh(unbounded);
+        feed(&st, WIFI_REASON_AUTH_FAIL, kGoodRssi, WIFI_MAX_RETRY + 1);
+        ASSERT_EQ(st.verdict, WIFI_RETRY_REJECTED);
+        EXPECT_TRUE(wifi_retry_resume(&st));
+        EXPECT_EQ(st.verdict, WIFI_RETRY_RECONNECT);
+        EXPECT_EQ(feed(&st, WIFI_REASON_AUTH_FAIL, kGoodRssi, WIFI_MAX_RETRY),
+                  WIFI_RETRY_RECONNECT);
+        EXPECT_EQ(wifi_retry_on_disconnect(&st, WIFI_REASON_AUTH_FAIL, kGoodRssi),
+                  WIFI_RETRY_REJECTED);
+        EXPECT_EQ(st.unbounded, unbounded);
+    }
+
+    // Nothing to resume otherwise: still trying, unreachable, connected or stopped
+    wifi_retry_state_t trying = fresh();
+    EXPECT_FALSE(wifi_retry_resume(&trying));
+    wifi_retry_state_t unreachable = fresh();
+    feed(&unreachable, WIFI_REASON_NO_AP_FOUND, kUnknownRssi, WIFI_MAX_RETRY + 1);
+    EXPECT_FALSE(wifi_retry_resume(&unreachable));
+    EXPECT_EQ(unreachable.verdict, WIFI_RETRY_UNREACHABLE);
+    wifi_retry_state_t stopped = fresh();
+    feed(&stopped, WIFI_REASON_AUTH_FAIL, kGoodRssi, WIFI_MAX_RETRY + 1);
+    wifi_retry_stop(&stopped);
+    EXPECT_FALSE(wifi_retry_resume(&stopped));
+    EXPECT_EQ(stopped.verdict, WIFI_RETRY_STOPPED);
 }
 
 // A connect started later in the same session (credentials changed from the

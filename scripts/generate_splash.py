@@ -12,6 +12,7 @@ Dependencies:
 """
 
 import argparse
+import html
 import os
 import shutil
 import subprocess
@@ -25,7 +26,7 @@ except ImportError:
     sys.exit(1)
 
 # boards.py lives alongside this script (scripts/ is sys.path[0] when run directly).
-from boards import BOARD_DIMENSIONS, BOARD_DISPLAY_TYPE
+from boards import BOARD_DIMENSIONS, BOARD_DISPLAY_TYPE, BOARD_WAKE_KEY
 
 # App download URL
 APP_URL = "https://aitjcize.github.io/esp32-photoframe/#companion-app"
@@ -330,6 +331,57 @@ def generate_setup_complete_svg(width: int, height: int) -> tuple:
     return svg, qr_x, qr_y_pos, qr_size
 
 
+def generate_wifi_rejected_svg(width: int, height: int, wake_key: str) -> tuple:
+    """Generate the screen shown when the Wi-Fi network keeps rejecting the saved
+    password: the frame keeps the password and keeps trying, and holding the
+    wake key opens Wi-Fi setup. No QR code. Returns (svg_content, 0, 0, 0)."""
+    is_landscape = width > height
+    L = LAYOUT["landscape" if is_landscape else "portrait"]
+
+    icon_scale = min(width, height) * L["icon_size"]
+    icon_x = width / 2
+    icon_y = height * L["icon_y"]
+
+    title_y = icon_y + icon_scale * 0.55 + height * L["title_size"] * 1.2
+    title_size = max(18, height * L["title_size"])
+    line_size = max(12, height * L["subtitle_size"] * 1.15)
+    line_gap = line_size * 1.6
+    key = html.escape(wake_key)
+    key = key if wake_key.lower().startswith("button") else f"the {key}"
+    lines = [
+        "The frame keeps your Wi-Fi password and tries again every minute.",
+        f"To set up Wi-Fi again, hold {key} for 5 seconds.",
+    ]
+    text = "\n".join(
+        f'  <text x="{width / 2}" y="{title_y + line_gap * (i + 1.4)}" text-anchor="middle"\n'
+        f'        font-family="sans-serif" font-size="{line_size}" fill="#f0e4d0">{line}</text>'
+        for i, line in enumerate(lines)
+    )
+
+    svg = f"""<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">
+  <!-- Background -->
+  <rect x="0" y="0" width="{width}" height="{height}" fill="#5a3a20"/>
+
+  <!-- Wi-Fi icon with a cross -->
+  <g transform="translate({icon_x - icon_scale * 0.5}, {icon_y - icon_scale * 0.5}) scale({icon_scale / 512})"
+     fill="none" stroke="#f0e4d0" stroke-width="36" stroke-linecap="round">
+    <path d="M 76 210 A 260 260 0 0 1 436 210"/>
+    <path d="M 146 280 A 160 160 0 0 1 366 280"/>
+    <path d="M 214 350 A 64 64 0 0 1 298 350"/>
+    <circle cx="256" cy="420" r="10" fill="#f0e4d0"/>
+    <path d="M 340 330 L 440 430 M 440 330 L 340 430" stroke="#f4c896"/>
+  </g>
+
+  <!-- Title -->
+  <text x="{width / 2}" y="{title_y}" text-anchor="middle"
+        font-family="sans-serif" font-size="{title_size}" font-weight="600"
+        fill="#f0e4d0">Wi-Fi password rejected</text>
+{text}
+</svg>"""
+    return svg, 0, 0, 0
+
+
 def generate_meta_header(
     qr_x: int,
     qr_y: int,
@@ -386,9 +438,11 @@ def main():
     os.makedirs(args.output_dir, exist_ok=True)
 
     # Generate both splash screens
+    wake_key = BOARD_WAKE_KEY[args.board]
     screens = [
         ("splash", generate_splash_svg),
         ("setup_complete", generate_setup_complete_svg),
+        ("wifi_rejected", lambda w, h: generate_wifi_rejected_svg(w, h, wake_key)),
     ]
 
     all_meta = {}

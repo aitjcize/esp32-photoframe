@@ -66,9 +66,31 @@ async function scanNetworks() {
   }
 }
 
+// Start from the frame's current name and network settings: setup reopened
+// with the wake key keeps them unless they are changed here.
+async function loadCurrentSettings() {
+  try {
+    const response = await fetch("/api/provision/info");
+    if (!response.ok) return;
+    const info = await response.json();
+    if (info.device_name) deviceName.value = info.device_name;
+    if (info.ip_mode === "static") {
+      ipMode.value = "static";
+      staticIp.value = info.static_ip || "";
+      staticNetmask.value = info.static_netmask || "255.255.255.0";
+      staticGateway.value = info.static_gateway || "";
+    }
+    dnsServer.value = info.dns_server || "";
+    showAdvanced.value = ipMode.value === "static" || !!dnsServer.value;
+  } catch (e) {
+    console.error("Loading current settings failed:", e);
+  }
+}
+
 let keepAliveInterval = null;
 
 onMounted(() => {
+  loadCurrentSettings();
   scanNetworks();
   keepAliveInterval = setInterval(() => {
     fetch("/api/keep_alive").catch(() => {});

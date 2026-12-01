@@ -23,11 +23,25 @@ bool wifi_retry_is_auth_rejection(uint8_t reason, int8_t rssi)
     }
 }
 
+bool wifi_retry_reached_no_ap(uint8_t reason)
+{
+    switch (reason) {
+    case WIFI_REASON_NO_AP_FOUND:
+    case WIFI_REASON_CONNECTION_FAIL:
+    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
+    case WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD:
+        return true;
+    default:
+        return false;
+    }
+}
+
 wifi_retry_verdict_t wifi_retry_on_disconnect(wifi_retry_state_t *st, uint8_t reason, int8_t rssi)
 {
     if (wifi_retry_is_auth_rejection(reason, rssi)) {
         st->auth_rejects++;
-    } else {
+    } else if (!wifi_retry_reached_no_ap(reason)) {
         st->auth_rejects = 0;
     }
 
@@ -37,7 +51,8 @@ wifi_retry_verdict_t wifi_retry_on_disconnect(wifi_retry_state_t *st, uint8_t re
     } else if (st->auth_rejects > WIFI_MAX_RETRY) {
         verdict = WIFI_RETRY_REJECTED;
     } else if (!st->unbounded && st->attempts >= WIFI_MAX_RETRY) {
-        verdict = WIFI_RETRY_UNREACHABLE;
+        verdict =
+            st->auth_rejects >= WIFI_MIN_REJECTS ? WIFI_RETRY_REJECTED : WIFI_RETRY_UNREACHABLE;
     } else {
         st->attempts++;
         verdict = WIFI_RETRY_RECONNECT;
@@ -67,4 +82,15 @@ void wifi_retry_stop(wifi_retry_state_t *st)
 {
     st->stopped = true;
     st->verdict = WIFI_RETRY_STOPPED;
+}
+
+bool wifi_retry_resume(wifi_retry_state_t *st)
+{
+    if (st->verdict != WIFI_RETRY_REJECTED) {
+        return false;
+    }
+    st->attempts = 0;
+    st->auth_rejects = 0;
+    st->verdict = WIFI_RETRY_RECONNECT;
+    return true;
 }
