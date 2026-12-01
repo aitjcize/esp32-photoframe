@@ -64,6 +64,11 @@ static bool system_ready = false;
  *
  * @return true if the path is safe, false otherwise.
  */
+// Receive timeouts in a row (each the server's recv_wait_timeout, 5 s) an
+// upload may sit through before it is abandoned: a client that stops sending
+// would otherwise hold the HTTP server's only worker indefinitely
+#define UPLOAD_MAX_IDLE_TIMEOUTS 6
+
 static bool is_path_safe(const char *path)
 {
     if (!path || path[0] == '/') {
@@ -417,6 +422,7 @@ static esp_err_t parse_multipart_upload(httpd_req_t *req, const char *base_dir,
     char current_field[64] = {0};
     bool header_parsed = false;
     FILE *fp = NULL;
+    int idle_timeouts = 0;
 
     while (remaining > 0 || buf_len > 0) {
         // Part headers are read until the buffer is full; file data a half
@@ -425,15 +431,21 @@ static esp_err_t parse_multipart_upload(httpd_req_t *req, const char *base_dir,
             int to_read = MIN(remaining, MULTIPART_BUF_SIZE - buf_len);
             int received = httpd_req_recv(req, buf + buf_len, to_read);
 
+            if (received == HTTPD_SOCK_ERR_TIMEOUT && ++idle_timeouts < UPLOAD_MAX_IDLE_TIMEOUTS) {
+                continue;
+            }
             if (received <= 0) {
-                if (received == HTTPD_SOCK_ERR_TIMEOUT)
-                    continue;
                 if (fp)
                     fclose(fp);
+                if (result->has_image)
+                    unlink(result->image_path);
+                if (result->has_thumbnail)
+                    unlink(result->thumbnail_path);
                 free(buf);
                 httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to receive file");
                 return ESP_FAIL;
             }
+            idle_timeouts = 0;
 
             buf_len += received;
             remaining -= received;
@@ -441,72 +453,78 @@ static esp_err_t parse_multipart_upload(httpd_req_t *req, const char *base_dir,
         }
 
         if (!header_parsed) {
-            char *name_start = strstr(buf, "name=\"");
-            if (name_start && name_start < buf + buf_len) {
-                name_start += 6;
-                char *name_end = strchr(name_start, '"');
-                if (name_end && name_end < buf + buf_len) {
-                    int name_len = name_end - name_start;
-                    strncpy(current_field, name_start, MIN(name_len, sizeof(current_field) - 1));
-                    current_field[MIN(name_len, sizeof(current_field) - 1)] = '\0';
-                }
-            }
-
-            char *filename_start = strstr(buf, "filename=\"");
-            if (filename_start && filename_start < buf + buf_len) {
-                filename_start += 10;
-                char *filename_end = strchr(filename_start, '"');
-                if (filename_end && filename_end < buf + buf_len) {
-                    int name_len = filename_end - filename_start;
-
-                    if (strcmp(current_field, "image") == 0) {
-                        // Capture original filename
-                        strncpy(result->original_filename, filename_start,
-                                MIN(name_len, sizeof(result->original_filename) - 1));
-                        result->original_filename[MIN(
-                            name_len, sizeof(result->original_filename) - 1)] = '\0';
-
-                        if (require_png) {
-                            // Check PNG extension for image field
-                            char *ext = strrchr(result->original_filename, '.');
-                            if (!ext ||
-                                (strcasecmp(ext, ".png") != 0 && strcasecmp(ext, ".epdgz") != 0)) {
-                                if (fp)
-                                    fclose(fp);
-                                free(buf);
-                                httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                                                    "Only PNG and EPDGZ files are allowed");
-                                return ESP_FAIL;
-                            }
-                        }
-
-                        snprintf(result->image_path, sizeof(result->image_path), "%s/%s", base_dir,
-                                 image_filename);
-                        fp = fopen(result->image_path, "wb");
-                        if (!fp) {
-                            free(buf);
-                            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-                                                "Failed to create file");
-                            return ESP_FAIL;
-                        }
-                        result->has_image = true;
-                    } else if (strcmp(current_field, "thumbnail") == 0) {
-                        snprintf(result->thumbnail_path, sizeof(result->thumbnail_path), "%s/%s",
-                                 base_dir, thumb_filename);
-                        fp = fopen(result->thumbnail_path, "wb");
-                        if (!fp) {
-                            free(buf);
-                            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-                                                "Failed to create file");
-                            return ESP_FAIL;
-                        }
-                        result->has_thumbnail = true;
-                    }
-                }
-            }
-
+            // The part's headers are parsed once they have all arrived:
+            // parsed early, each further read would open the file again and
+            // leak the handle. Searched only up to their end, not into data.
             char *data_start = strstr(buf, "\r\n\r\n");
             if (data_start && data_start < buf + buf_len) {
+                *data_start = '\0';
+                char *name_start = strstr(buf, "name=\"");
+                if (name_start && name_start < buf + buf_len) {
+                    name_start += 6;
+                    char *name_end = strchr(name_start, '"');
+                    if (name_end && name_end < buf + buf_len) {
+                        int name_len = name_end - name_start;
+                        strncpy(current_field, name_start,
+                                MIN(name_len, sizeof(current_field) - 1));
+                        current_field[MIN(name_len, sizeof(current_field) - 1)] = '\0';
+                    }
+                }
+
+                char *filename_start = strstr(buf, "filename=\"");
+                if (filename_start && filename_start < buf + buf_len) {
+                    filename_start += 10;
+                    char *filename_end = strchr(filename_start, '"');
+                    if (filename_end && filename_end < buf + buf_len) {
+                        int name_len = filename_end - filename_start;
+
+                        if (strcmp(current_field, "image") == 0) {
+                            // Capture original filename
+                            strncpy(result->original_filename, filename_start,
+                                    MIN(name_len, sizeof(result->original_filename) - 1));
+                            result->original_filename[MIN(
+                                name_len, sizeof(result->original_filename) - 1)] = '\0';
+
+                            if (require_png) {
+                                // Check PNG extension for image field
+                                char *ext = strrchr(result->original_filename, '.');
+                                if (!ext || (strcasecmp(ext, ".png") != 0 &&
+                                             strcasecmp(ext, ".epdgz") != 0)) {
+                                    if (fp)
+                                        fclose(fp);
+                                    free(buf);
+                                    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                                        "Only PNG and EPDGZ files are allowed");
+                                    return ESP_FAIL;
+                                }
+                            }
+
+                            snprintf(result->image_path, sizeof(result->image_path), "%s/%s",
+                                     base_dir, image_filename);
+                            fp = fopen(result->image_path, "wb");
+                            if (!fp) {
+                                free(buf);
+                                httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                                    "Failed to create file");
+                                return ESP_FAIL;
+                            }
+                            result->has_image = true;
+                        } else if (strcmp(current_field, "thumbnail") == 0) {
+                            snprintf(result->thumbnail_path, sizeof(result->thumbnail_path),
+                                     "%s/%s", base_dir, thumb_filename);
+                            fp = fopen(result->thumbnail_path, "wb");
+                            if (!fp) {
+                                free(buf);
+                                httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                                    "Failed to create file");
+                                return ESP_FAIL;
+                            }
+                            result->has_thumbnail = true;
+                        }
+                    }
+                }
+
+                *data_start = '\r';
                 data_start += 4;
                 int header_len = data_start - buf;
                 header_parsed = true;
@@ -746,13 +764,15 @@ static esp_err_t receive_raw_body(httpd_req_t *req, const char *dest_path)
     }
 
     size_t received = 0;
+    int idle_timeouts = 0;
     while (received < content_len) {
         size_t to_read = MIN(4096, content_len - received);
         int ret = httpd_req_recv(req, buf, to_read);
+        if (ret == HTTPD_SOCK_ERR_TIMEOUT && ++idle_timeouts < UPLOAD_MAX_IDLE_TIMEOUTS) {
+            continue;
+        }
+        idle_timeouts = 0;
         if (ret <= 0) {
-            if (ret == HTTPD_SOCK_ERR_TIMEOUT) {
-                continue;
-            }
             ESP_LOGE(TAG, "Failed to receive data");
             free(buf);
             fclose(fp);
