@@ -86,9 +86,10 @@ TEST_F(ConfigManagerTest, EmptyNamespaceLoadsDefaults)
     EXPECT_STREQ(config_manager_get_device_name(), DEFAULT_DEVICE_NAME);
     EXPECT_STREQ(config_manager_get_timezone(), DEFAULT_TIMEZONE);
     EXPECT_STREQ(config_manager_get_ntp_server(), DEFAULT_NTP_SERVER);
-    EXPECT_STREQ(config_manager_get_wifi_ssid(), DEFAULT_WIFI_SSID);
-    EXPECT_STREQ(config_manager_get_wifi_password(), DEFAULT_WIFI_PASSWORD);
-    EXPECT_STREQ(config_manager_get_image_url(), DEFAULT_IMAGE_URL);
+    // No WiFi network or image URL is made up
+    EXPECT_STREQ(config_manager_get_wifi_ssid(), "");
+    EXPECT_STREQ(config_manager_get_wifi_password(), "");
+    EXPECT_STREQ(config_manager_get_image_url(), "");
     EXPECT_STREQ(config_manager_get_ha_url(), "");
     EXPECT_STREQ(config_manager_get_http_password(), "");
     EXPECT_EQ(CronRules(), std::vector<std::string>{DEFAULT_ROTATE_CRON});
@@ -132,6 +133,8 @@ TEST_F(ConfigManagerTest, MissingNamespaceStillSeedsScheduleAndFallbacks)
     Init();
     EXPECT_STREQ(config_manager_get_ntp_server(), DEFAULT_NTP_SERVER);
     EXPECT_EQ(CronRules(), std::vector<std::string>{DEFAULT_ROTATE_CRON});
+    EXPECT_STREQ(config_manager_get_wifi_ssid(), "");
+    EXPECT_STREQ(config_manager_get_image_url(), "");
 }
 
 TEST_F(ConfigManagerTest, InitFailsWithoutAMutex)
@@ -665,7 +668,7 @@ TEST_F(ConfigManagerTest, ChangingImageUrlForgetsTheEtag)
     EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_IMAGE_ETAG_KEY));
 }
 
-TEST_F(ConfigManagerTest, EmptyImageUrlIsErasedAndBootRestoresTheDefault)
+TEST_F(ConfigManagerTest, EmptyImageUrlIsErasedAndStaysEmptyAfterBoot)
 {
     SeedNamespace();
     Init();
@@ -674,7 +677,7 @@ TEST_F(ConfigManagerTest, EmptyImageUrlIsErasedAndBootRestoresTheDefault)
     EXPECT_STREQ(config_manager_get_image_url(), "");
     EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_IMAGE_URL_KEY));
     Init();
-    EXPECT_STREQ(config_manager_get_image_url(), DEFAULT_IMAGE_URL);
+    EXPECT_STREQ(config_manager_get_image_url(), "");
 }
 
 TEST_F(ConfigManagerTest, EtagSetterSkipsUnchangedValues)

@@ -23,7 +23,7 @@ const CONFIG = {
   rotate_cron: ["0 */12 *"],
   rotation_mode: "storage",
   sd_rotation_mode: "random",
-  image_url: "https://loremflickr.com/800/480",
+  image_url: "https://images.example/photo",
   ca_cert_set: false,
   access_token: "",
   http_auth_enabled: false,
@@ -112,7 +112,7 @@ describe("loadDeviceSettings", () => {
       timezone: "UTC0",
       ipMode: "dhcp",
       staticNetmask: "255.255.255.0",
-      imageUrl: "https://loremflickr.com/800/480",
+      imageUrl: "",
     });
   });
 

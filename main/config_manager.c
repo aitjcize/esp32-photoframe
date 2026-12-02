@@ -277,22 +277,16 @@ esp_err_t config_manager_init(void)
         // has been drawn yet
         epaper_set_mirror(display_mirror);
 
+        // No WiFi network or image URL is made up when none is saved: they
+        // stay empty until the owner sets them
         size_t wifi_ssid_len = WIFI_SSID_MAX_LEN;
         if (nvs_get_str(nvs_handle, NVS_WIFI_SSID_KEY, wifi_ssid, &wifi_ssid_len) == ESP_OK) {
             ESP_LOGI(TAG, "Loaded WiFi SSID from NVS: %s", wifi_ssid);
-        } else {
-            strncpy(wifi_ssid, DEFAULT_WIFI_SSID, WIFI_SSID_MAX_LEN - 1);
-            wifi_ssid[WIFI_SSID_MAX_LEN - 1] = '\0';
-            ESP_LOGI(TAG, "No WiFi SSID in NVS, using default: %s", wifi_ssid);
         }
 
         size_t wifi_pass_len = WIFI_PASS_MAX_LEN;
         if (nvs_get_str(nvs_handle, NVS_WIFI_PASS_KEY, wifi_password, &wifi_pass_len) == ESP_OK) {
             ESP_LOGI(TAG, "Loaded WiFi password from NVS (length: %zu)", wifi_pass_len);
-        } else {
-            strncpy(wifi_password, DEFAULT_WIFI_PASSWORD, WIFI_PASS_MAX_LEN - 1);
-            wifi_password[WIFI_PASS_MAX_LEN - 1] = '\0';
-            ESP_LOGI(TAG, "No WiFi password in NVS, using default");
         }
 
         // Auto Rotate
@@ -345,10 +339,6 @@ esp_err_t config_manager_init(void)
         size_t url_len = IMAGE_URL_MAX_LEN;
         if (nvs_get_str(nvs_handle, NVS_IMAGE_URL_KEY, image_url, &url_len) == ESP_OK) {
             ESP_LOGI(TAG, "Loaded image URL from NVS: %s", image_url);
-        } else {
-            strncpy(image_url, DEFAULT_IMAGE_URL, IMAGE_URL_MAX_LEN - 1);
-            image_url[IMAGE_URL_MAX_LEN - 1] = '\0';
-            ESP_LOGI(TAG, "No image URL in NVS, using default: %s", image_url);
         }
 
         // CA Certificate DER blob (heap-allocated)

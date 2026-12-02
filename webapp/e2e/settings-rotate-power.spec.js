@@ -131,7 +131,7 @@ test.describe("settings: Auto Rotate", () => {
     // every other field of the same save still applies, as on the frame
     expect((await mock.state()).config).toMatchObject({
       rotation_mode: "url",
-      image_url: "https://loremflickr.com/800/480",
+      image_url: "",
     });
   });
 });

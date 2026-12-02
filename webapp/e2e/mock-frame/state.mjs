@@ -118,7 +118,7 @@ export function defaultConfig() {
     rotate_cron: ["0 */12 *"],
     rotation_mode: "storage",
     sd_rotation_mode: "random",
-    image_url: "https://loremflickr.com/800/480",
+    image_url: "",
     ca_cert_set: false,
     last_fetch_error: "",
     access_token: "",

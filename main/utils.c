@@ -1018,11 +1018,15 @@ static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_
 esp_err_t fetch_and_display_image_from_url(const char *url, rotation_trigger_t trigger,
                                            bool *not_modified)
 {
-    ESP_LOGI(TAG, "Fetching image from URL: %s", url);
-
     if (not_modified) {
         *not_modified = false;
     }
+    if (!url || !url[0]) {
+        ESP_LOGW(TAG, "URL rotation mode, but no image URL is set");
+        utils_set_last_fetch_error("No image URL set");
+        return ESP_ERR_INVALID_STATE;
+    }
+    ESP_LOGI(TAG, "Fetching image from URL: %s", url);
 
     // The URL this ETag will belong to. `url` is normally the configured
     // one, which the server's config push below may replace in place.

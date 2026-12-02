@@ -44,9 +44,6 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 #define HTTP_ETAG_MAX_LEN 128
 
 #define DEFAULT_DEVICE_NAME "PhotoFrame"
-#define DEFAULT_WIFI_SSID "PhotoFrame"
-#define DEFAULT_WIFI_PASSWORD "photoframe123"
-#define DEFAULT_IMAGE_URL "https://loremflickr.com/800/480"
 #define DEFAULT_HA_URL ""
 #define DEFAULT_TIMEZONE "UTC0"
 #define DEFAULT_NTP_SERVER "pool.ntp.org"

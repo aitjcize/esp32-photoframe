@@ -44,7 +44,7 @@ export const useSettingsStore = defineStore("settings", () => {
     // Auto Rotate - SDCARD
     sdRotationMode: "random",
     // Auto Rotate - URL
-    imageUrl: "https://loremflickr.com/800/480",
+    imageUrl: "",
     caCertSet: false,
     lastFetchError: "",
     accessToken: "",
@@ -210,7 +210,7 @@ export const useSettingsStore = defineStore("settings", () => {
 
       deviceSettings.value.displayRotationDeg = data.display_rotation_deg ?? 180;
       deviceSettings.value.displayMirror = data.display_mirror === true;
-      deviceSettings.value.imageUrl = data.image_url || "https://loremflickr.com/800/480";
+      deviceSettings.value.imageUrl = data.image_url || "";
       deviceSettings.value.caCertSet = data.ca_cert_set || false;
       deviceSettings.value.lastFetchError = data.last_fetch_error || "";
       deviceSettings.value.deepSleepEnabled = data.deep_sleep_enabled !== false;
