@@ -1075,9 +1075,10 @@ static esp_err_t decode_png_buffer(const uint8_t *png_data, size_t png_size, uin
     }
 
     png_set_read_fn(png_ptr, &mem, png_mem_read_callback);
+    // The same RGB888 normalization as the streamed path, gray included
     png_read_png(png_ptr, info_ptr,
                  PNG_TRANSFORM_STRIP_16 | PNG_TRANSFORM_PACKING | PNG_TRANSFORM_EXPAND |
-                     PNG_TRANSFORM_STRIP_ALPHA,
+                     PNG_TRANSFORM_STRIP_ALPHA | PNG_TRANSFORM_GRAY_TO_RGB,
                  NULL);
 
     *width = png_get_image_width(png_ptr, info_ptr);
@@ -1208,7 +1209,7 @@ static esp_err_t png_stream_open(png_stream_src_t *src, const uint8_t *png_data,
         return ESP_OK;
     }
 
-    // Normalize to RGB888, mirroring decode_png_buffer's transforms
+    // Normalize to RGB888, as decode_png_buffer's transforms do
     png_byte color_type = png_get_color_type(src->png_ptr, src->info_ptr);
     png_byte bit_depth = png_get_bit_depth(src->png_ptr, src->info_ptr);
     if (color_type == PNG_COLOR_TYPE_PALETTE)

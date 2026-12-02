@@ -411,13 +411,34 @@ TEST_F(ImageFormatsTest, InterlacedPngTakesTheBufferedDecode)
     EXPECT_GT(DisplayedFraction(kBlue[0], kBlue[1], kBlue[2]), 0.9);
 }
 
-// Characterizes current behavior: the buffered decode expands but doesn't
-// convert gray to RGB, so an interlaced grayscale PNG is refused
-TEST_F(ImageFormatsTest, InterlacedGrayscalePngIsRefused)
+// The buffered decode converts gray to RGB like the streamed one
+TEST_F(ImageFormatsTest, InterlacedGrayscalePngsDecode)
 {
-    Bytes png = EncodeRaw(64, 40, PNG_COLOR_TYPE_GRAY, 8, true, [](int) { return Bytes(64, 9); });
-    EXPECT_EQ(Display(png, IMAGE_FORMAT_PNG), ESP_FAIL);
-    EXPECT_STREQ(image_processor_get_last_error(), "Unsupported PNG pixel format");
+    static const uint8_t kBlack[3] = {0, 0, 0};
+    struct Case {
+        const char *name;
+        Bytes png;
+        const uint8_t *expect;
+    } cases[] = {
+        {"gray8 white",
+         EncodeRaw(64, 40, PNG_COLOR_TYPE_GRAY, 8, true, [](int) { return Bytes(64, 255); }),
+         kWhite},
+        {"gray8 black",
+         EncodeRaw(64, 40, PNG_COLOR_TYPE_GRAY, 8, true, [](int) { return Bytes(64, 0); }), kBlack},
+        {"gray1",
+         EncodeRaw(64, 40, PNG_COLOR_TYPE_GRAY, 1, true, [](int) { return Bytes(8, 0xFF); }),
+         kWhite},
+        {"gray_alpha",
+         EncodeRaw(64, 40, PNG_COLOR_TYPE_GRAY_ALPHA, 8, true, [](int) { return Bytes(128, 255); }),
+         kWhite},
+    };
+    for (const Case &c : cases) {
+        SCOPED_TRACE(c.name);
+        ASSERT_FALSE(c.png.empty());
+        fake_display_reset();
+        ASSERT_EQ(Display(c.png, IMAGE_FORMAT_PNG), ESP_OK) << image_processor_get_last_error();
+        EXPECT_GT(DisplayedFraction(c.expect[0], c.expect[1], c.expect[2]), 0.9);
+    }
 }
 
 TEST_F(ImageFormatsTest, OversizedPngsAreRefused)
