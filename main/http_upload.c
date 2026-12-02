@@ -1,5 +1,6 @@
 #include "http_upload.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -323,8 +324,9 @@ void http_upload_url_decode(char *dst, const char *src, size_t dst_size)
 {
     size_t i = 0, j = 0;
     while (src[i] && j < dst_size - 1) {
-        if (src[i] == '%' && src[i + 1] && src[i + 2]) {
-            // Convert hex to char
+        if (src[i] == '%' && isxdigit((unsigned char) src[i + 1]) &&
+            isxdigit((unsigned char) src[i + 2])) {
+            // Convert hex to char; an invalid or cut-short escape is kept as text
             char hex[3] = {src[i + 1], src[i + 2], '\0'};
             dst[j++] = (char) strtol(hex, NULL, 16);
             i += 3;

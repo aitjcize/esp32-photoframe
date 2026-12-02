@@ -556,8 +556,10 @@ TEST(HttpUploadUrlDecode, DecodesEscapesAndPlus)
         // An escape cut short by the end of the string is kept as text
         {"100%", "100%"},
         {"a%4", "a%4"},
-        // A non-hex escape decodes to NUL, which ends the decoded string
-        {"a%zzb", "a"},
+        // So is an escape that isn't two hex digits
+        {"a%zzb", "a%zzb"},
+        {"a%4zb", "a%4zb"},
+        {"%%41", "%A"},
     };
     for (const Case &c : cases) {
         char out[64];
