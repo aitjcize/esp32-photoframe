@@ -1,0 +1,16 @@
+# Agent instructions
+
+## Tests come with every change
+
+- Every change to code adds or updates tests in the same change, whenever the code can be tested at all. A bug fix comes with a test that fails without the fix; new or changed behavior comes with tests that pin it down.
+- If the code can't run in a test as written (it needs hardware, the network or a platform SDK), move the logic that decides things into a function that can (plain inputs, injected dependencies) and test that.
+- Tests never call real third-party services; use fakes and local test servers.
+- Run the tests below, and the format check, before committing.
+
+## Commands
+
+- `make test-host`: firmware host tests (gtest, in `host_tests/`; no ESP-IDF needed). Pure logic lives in ESP-IDF-free files such as `main/ota_policy.c` so it can be tested here; `make coverage-host` reports coverage.
+- `make test-webapp`: the web UI unit tests (vitest).
+- `cd webapp && npm run test:e2e`: Playwright against the mock frame. Against a real frame: `E2E_MODE=device FRAME_HOST=<ip> npm run test:e2e`; the destructive tests (factory reset, format storage) run only with `E2E_DESTRUCTIVE=1`.
+- `make test-process-cli`: the process-cli tests.
+- `make format-check`: CI uses clang-format 18.1.8.
