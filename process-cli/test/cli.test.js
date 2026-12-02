@@ -832,12 +832,7 @@ describe("--upload and --direct against a fake device", () => {
     );
   });
 
-  // KNOWN BUG: uploadToDeviceOnce() attaches no "error" listener to the
-  // form.submit() request (displayDirectlyOnce() does), so on a refused
-  // connection the CLI sometimes dies on an unhandled 'error' event instead of
-  // retrying and printing "Upload failed: ...". Both ways it exits 1 naming
-  // ECONNREFUSED, which is all this asserts until the listener is added.
-  test("exits 1 when the upload target refuses the connection", async () => {
+  test("retries an upload to a target that refuses the connection, then fails", async () => {
     const r = await cli([
       "photo.png",
       "--upload",
@@ -848,7 +843,14 @@ describe("--upload and --direct against a fake device", () => {
     ]);
     expect(r.status).toBe(1);
     expect(r.stdout).toContain("Uploading to device: 127.0.0.1:1");
-    expect(r.stderr).toContain("ECONNREFUSED");
+    expect(r.stdout).toMatch(
+      /Upload failed: Failed to submit form: connect ECONNREFUSED/,
+    );
+    expect(r.stdout).toContain("Retry attempt 3/3");
+    expect(r.stderr).toMatch(
+      /Upload failed: Failed to submit form: connect ECONNREFUSED/,
+    );
+    expect(r.stderr).not.toContain("Unhandled 'error' event");
   });
 
   test("removes its temp dir when processing fails mid-upload", async () => {

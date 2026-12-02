@@ -432,8 +432,16 @@ function uploadToDeviceOnce(
       uploadPath += `?album=${encodeURIComponent(album)}`;
     }
 
+    // form.submit() only listens for the request's errors once it has
+    // measured the form, so a connection refused before that would be an
+    // unhandled 'error' event: listen from the start (and for the form's own
+    // stream errors), and let the retry loop see the failure
+    const fail = (err) =>
+      reject(new Error(`Failed to submit form: ${err.message}`));
+    form.on("error", fail);
+
     // Use form.submit() which properly handles Content-Length
-    form.submit(
+    const request = form.submit(
       {
         protocol: "http:",
         ...deviceAddress(host),
@@ -442,7 +450,7 @@ function uploadToDeviceOnce(
       },
       (err, res) => {
         if (err) {
-          reject(new Error(`Failed to submit form: ${err.message}`));
+          fail(err);
           return;
         }
 
@@ -475,6 +483,7 @@ function uploadToDeviceOnce(
         });
       },
     );
+    request.on("error", fail);
   });
 }
 
