@@ -1,4 +1,4 @@
-import { expect, openApp, test } from "./support/fixtures.js";
+import { expect, nextConfigPatch, openApp, test } from "./support/fixtures.js";
 
 const otaCard = (page) => page.locator(".v-card", { hasText: "Firmware Update (OTA)" });
 const version = (card, label) =>
@@ -75,8 +75,12 @@ test.describe("firmware update card", () => {
       route.request().method() === "PATCH" ? route.fulfill({ status: 500 }) : route.fallback()
     );
     const toggle = page.getByLabel("Update firmware automatically");
-    await toggle.check();
+    // Not check(): that asserts the switch stayed on, and it may already be
+    // back off by the time it looks
+    const patch = nextConfigPatch(page);
+    await toggle.click();
 
+    expect(await patch).toEqual({ auto_update: true });
     await expect(page.getByText("Failed to save the auto update setting: HTTP 500")).toBeVisible();
     await expect(toggle).not.toBeChecked();
   });
