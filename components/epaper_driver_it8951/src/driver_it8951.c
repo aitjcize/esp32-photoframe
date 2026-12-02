@@ -537,15 +537,7 @@ void epaper_display(uint8_t *image)
     spi_write16(IT8951_PRE_WR_DATA);
     for (uint16_t y = 0; y < h; y++) {
         const uint8_t *src = image + (size_t) y * row_bytes;
-        if (s_scan_right_to_left && mirror) {
-            epaper_row_reverse_pixels_in_words(s_dma_buf, src, row_bytes);
-        } else if (s_scan_right_to_left) {
-            epaper_row_reverse_words(s_dma_buf, src, row_bytes);
-        } else if (mirror) {
-            epaper_row_reverse_pixels(s_dma_buf, src, row_bytes);
-        } else {
-            memcpy(s_dma_buf, src, row_bytes);
-        }
+        epaper_row_for_scan(s_dma_buf, src, row_bytes, s_scan_right_to_left, mirror);
         spi_tx(s_dma_buf, row_bytes);
         // The polling transmits busy-spin the CPU for the whole multi-second
         // frame push, starving the IDLE task and tripping its watchdog on

@@ -1,5 +1,5 @@
-// Host-test stub for esp_jpeg's jpeg_decoder.h — JPEG decoding is not
-// exercised on host; the stubs report failure so PNG paths stay testable.
+// Host-test stub for esp_jpeg's jpeg_decoder.h. The decoder (esp_stubs.c)
+// fails unless a test gives it a frame size: see test_jpeg_* there.
 #pragma once
 
 #include <stddef.h>

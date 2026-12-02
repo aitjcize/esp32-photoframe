@@ -56,19 +56,12 @@ Row reversePixelsInWords(const Row &src)
     return dst;
 }
 
-// The IT8951 driver's row copy, as in driver_it8951.c
+// The IT8951 driver's row copy (driver_it8951.c sends each row through it)
 Row it8951Send(const Row &row, bool scan_right_to_left, bool mirror)
 {
-    if (scan_right_to_left && mirror) {
-        return reversePixelsInWords(row);
-    }
-    if (scan_right_to_left) {
-        return reverseWords(row);
-    }
-    if (mirror) {
-        return reversePixels(row);
-    }
-    return row;
+    Row dst(row.size(), 0xEE);
+    epaper_row_for_scan(dst.data(), row.data(), row.size(), scan_right_to_left, mirror);
+    return dst;
 }
 
 // What the glass shows, left to right: the IT8951 unpacks each 16-bit word's

@@ -17,7 +17,11 @@ extern "C" {
 #include "display_flow.h"
 
 extern bool test_storage_persistent;
+extern int test_jpeg_width;
+extern int test_jpeg_height;
 }
+
+#include "fake_display_manager.h"
 
 namespace
 {
@@ -86,6 +90,9 @@ class DisplayFlowTest : public ::testing::Test
         RemoveTree(kStorageDir);
         ASSERT_EQ(mkdir(kStorageDir, 0755), 0);
         test_storage_persistent = true;
+        // The fake JPEG decoder fails unless a test gives it a frame size
+        test_jpeg_width = 0;
+        test_jpeg_height = 0;
     }
 
     void TearDown() override
@@ -411,6 +418,109 @@ TEST_F(DisplayFlowTest, EpdgzFileDisplayWithoutThumbnailHasNoServableImage)
     display_flow_drop_stale_current(staged, false);
 
     EXPECT_FALSE(ServeCurrent().ok);
+}
+
+// --- display_flow_read_file / display_flow_stream_file ------------------------
+
+TEST_F(DisplayFlowTest, ReadFileReturnsTheWholeFile)
+{
+    std::string path = Upload(std::string(10000, 'q') + "end");
+    uint8_t *buf = nullptr;
+    size_t size = 0;
+    ASSERT_EQ(display_flow_read_file(path.c_str(), &buf, &size), ESP_OK);
+    EXPECT_EQ(std::string(reinterpret_cast<char *>(buf), size), std::string(10000, 'q') + "end");
+    free(buf);
+}
+
+TEST_F(DisplayFlowTest, ReadFileFailsOnMissingOrEmptyFiles)
+{
+    uint8_t *buf = nullptr;
+    size_t size = 0;
+    EXPECT_EQ(display_flow_read_file(CURRENT_PNG_PATH, &buf, &size), ESP_FAIL);
+    EXPECT_EQ(display_flow_read_file(Upload("").c_str(), &buf, &size), ESP_FAIL);
+    EXPECT_EQ(buf, nullptr);
+}
+
+// A minimal JPEG frame header; the host's fake esp_jpeg supplies the pixels
+std::string MinimalJpeg(int w, int h)
+{
+    const unsigned char head[] = {0xFF,
+                                  0xD8,
+                                  0xFF,
+                                  0xC0,
+                                  0x00,
+                                  0x11,
+                                  0x08,
+                                  (unsigned char) (h >> 8),
+                                  (unsigned char) h,
+                                  (unsigned char) (w >> 8),
+                                  (unsigned char) w,
+                                  0x03,
+                                  0x01,
+                                  0x22,
+                                  0x00,
+                                  0x02,
+                                  0x11,
+                                  0x01,
+                                  0x03,
+                                  0x11,
+                                  0x01,
+                                  0xFF,
+                                  0xDA,
+                                  0x00,
+                                  0x0C,
+                                  0x03,
+                                  0x01,
+                                  0x00,
+                                  0x02,
+                                  0x11,
+                                  0x03,
+                                  0x11,
+                                  0x00,
+                                  0x3F,
+                                  0x00};
+    return std::string(reinterpret_cast<const char *>(head), sizeof(head));
+}
+
+// Non-PNG sources are read into RAM and processed; release_source drops the
+// file once that copy exists (MemFS keeps it in PSRAM)
+TEST_F(DisplayFlowTest, StreamFileDisplaysJpegAndReleasesTheSource)
+{
+    test_jpeg_width = 160;
+    test_jpeg_height = 96;
+    fake_display_reset();
+    std::string kept = Upload(MinimalJpeg(160, 96));
+    display_publish_t pub = {.display_name = CURRENT_JPG_PATH};
+    ASSERT_EQ(display_flow_stream_file(kept.c_str(), IMAGE_FORMAT_JPG, DITHER_FLOYD_STEINBERG, &pub,
+                                       false),
+              ESP_OK);
+    EXPECT_TRUE(fake_display_was_shown());
+    EXPECT_STREQ(fake_display_pub_display_name(), CURRENT_JPG_PATH);
+    EXPECT_TRUE(Exists(kept));
+
+    ASSERT_EQ(display_flow_stream_file(kept.c_str(), IMAGE_FORMAT_JPG, DITHER_FLOYD_STEINBERG, &pub,
+                                       true),
+              ESP_OK);
+    EXPECT_FALSE(Exists(kept));
+    test_jpeg_width = 0;
+    test_jpeg_height = 0;
+}
+
+TEST_F(DisplayFlowTest, StreamFileReportsUnreadableSources)
+{
+    EXPECT_EQ(display_flow_stream_file(CURRENT_UPLOAD_PATH, IMAGE_FORMAT_JPG,
+                                       DITHER_FLOYD_STEINBERG, nullptr, true),
+              ESP_FAIL);
+    // PNGs go through the file-backed path
+    EXPECT_EQ(display_flow_stream_file(CURRENT_UPLOAD_PATH, IMAGE_FORMAT_PNG,
+                                       DITHER_FLOYD_STEINBERG, nullptr, false),
+              ESP_FAIL);
+    // An undecodable JPEG is still released, and the failure reported
+    std::string path = Upload("not a jpeg");
+    EXPECT_NE(display_flow_stream_file(path.c_str(), IMAGE_FORMAT_JPG, DITHER_FLOYD_STEINBERG,
+                                       nullptr, true),
+              ESP_OK);
+    EXPECT_FALSE(Exists(path));
 }
 
 }  // namespace

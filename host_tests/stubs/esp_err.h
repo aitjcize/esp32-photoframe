@@ -22,6 +22,11 @@ typedef int esp_err_t;
 
 const char *esp_err_to_name(esp_err_t code);
 
+#define ESP_ERROR_CHECK(x) \
+    do {                   \
+        (void) (x);        \
+    } while (0)
+
 #ifdef __cplusplus
 }
 #endif

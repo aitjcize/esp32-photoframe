@@ -26,6 +26,7 @@
 #include "periodic_tasks.h"
 #include "storage.h"
 #include "utils.h"
+#include "wake_policy.h"
 #include "wifi_manager.h"
 
 // RTC memory to store expected wakeup time (persists across deep sleep)
@@ -78,19 +79,8 @@ static const char *TAG = "power_manager";
 // can't distinguish, are left out.
 static uint64_t ext1_button_mask(void)
 {
-    uint64_t mask = 0;
-    if (!WAKEUP_KEY_ON_EXT0 && BOARD_HAL_WAKEUP_KEY != GPIO_NUM_NC) {
-        mask |= (1ULL << BOARD_HAL_WAKEUP_KEY);
-    }
-    if (BOARD_HAL_ROTATE_KEY != GPIO_NUM_NC) {
-        mask |= (1ULL << BOARD_HAL_ROTATE_KEY);
-    }
-    if (CLEAR_KEY_CAN_WAKE && BOARD_HAL_CLEAR_KEY != GPIO_NUM_NC) {
-        // The ternary keeps the shift well-defined when the board defines no
-        // clear key (GPIO_NUM_NC is -1); the runtime guard above skips it.
-        mask |= (1ULL << (BOARD_HAL_CLEAR_KEY < 0 ? 0 : BOARD_HAL_CLEAR_KEY));
-    }
-    return mask;
+    return wake_policy_ext1_mask(BOARD_HAL_WAKEUP_KEY, BOARD_HAL_ROTATE_KEY, BOARD_HAL_CLEAR_KEY,
+                                 WAKEUP_KEY_ON_EXT0, CLEAR_KEY_CAN_WAKE);
 }
 
 static TaskHandle_t sleep_timer_task_handle = NULL;
@@ -168,13 +158,8 @@ static void sleep_timer_task(void *arg)
         // always-on-battery operation keep power save: nobody is browsing, and
         // full RX costs ~60-70mA extra.
         bool usb_powered = board_hal_is_usb_connected();
-        bool interactive_wake =
-            (wakeup_source == WAKEUP_SOURCE_BOOT_BUTTON || wakeup_source == WAKEUP_SOURCE_NONE);
-        if (config_manager_get_deep_sleep_enabled()) {
-            wifi_manager_set_performance_mode(interactive_wake || usb_powered);
-        } else {
-            wifi_manager_set_performance_mode(usb_powered);
-        }
+        wifi_manager_set_performance_mode(wake_policy_wifi_performance(
+            config_manager_get_deep_sleep_enabled(), wakeup_source, usb_powered));
 
 #ifndef DEBUG_DEEP_SLEEP_WAKE
         // Skip auto-sleep when USB is connected
@@ -282,8 +267,19 @@ esp_err_t power_manager_init(void)
     ext1_wakeup_pin_mask = 0;
 
     // Determine wakeup source
-    if (wakeup_causes & (1 << ESP_SLEEP_WAKEUP_TIMER)) {
-        wakeup_source = WAKEUP_SOURCE_TIMER;
+    const bool timer_wake = wakeup_causes & (1 << ESP_SLEEP_WAKEUP_TIMER);
+    const bool ext0_wake = wakeup_causes & (1 << ESP_SLEEP_WAKEUP_EXT0);
+    const bool ext1_wake = wakeup_causes & (1 << ESP_SLEEP_WAKEUP_EXT1);
+    if (!timer_wake && !ext0_wake && ext1_wake) {
+        // Check which GPIO in the EXT1 mask triggered the wake
+        ext1_wakeup_pin_mask = esp_sleep_get_ext1_wakeup_status();
+    }
+    wakeup_source =
+        wake_policy_source(timer_wake, ext0_wake, ext1_wake, ext1_wakeup_pin_mask,
+                           BOARD_HAL_WAKEUP_KEY, BOARD_HAL_ROTATE_KEY, BOARD_HAL_CLEAR_KEY);
+
+    switch (wakeup_source) {
+    case WAKEUP_SOURCE_TIMER:
         ESP_LOGI(TAG, "Wakeup caused by timer (auto-rotate)");
 
         // Check time drift and force NTP sync if needed
@@ -299,41 +295,33 @@ esp_err_t power_manager_init(void)
                      (long) expected_wakeup_time, (long) now);
 
             // If drift exceeds 30 seconds, force NTP sync
-            if (drift > 30 || drift < -30) {
+            if (wake_policy_drift_needs_sync(expected_wakeup_time, now)) {
                 ESP_LOGW(TAG, "Time drift exceeds 30s, will force NTP sync");
                 periodic_tasks_force_run(SNTP_TASK_NAME);
             }
             expected_wakeup_time = 0;  // Reset after checking
         }
-    } else if (wakeup_causes & (1 << ESP_SLEEP_WAKEUP_EXT0)) {
-        // Only boards that route the wake key to EXT0 (see the routing notes at
-        // the top of this file) can report this cause, and EXT0 is a single pin,
-        // so there is nothing to disambiguate.
-        wakeup_source = WAKEUP_SOURCE_BOOT_BUTTON;
-        ESP_LOGI(TAG, "Wakeup caused by wake button (EXT0, GPIO %d)", BOARD_HAL_WAKEUP_KEY);
-    } else if (wakeup_causes & (1 << ESP_SLEEP_WAKEUP_EXT1)) {
-        // Check which GPIO in the EXT1 mask triggered the wake
-        ext1_wakeup_pin_mask = esp_sleep_get_ext1_wakeup_status();
-
-        if (BOARD_HAL_WAKEUP_KEY != GPIO_NUM_NC &&
-            (ext1_wakeup_pin_mask & (1ULL << BOARD_HAL_WAKEUP_KEY))) {
-            wakeup_source = WAKEUP_SOURCE_BOOT_BUTTON;
-            ESP_LOGI(TAG, "Wakeup caused by BOOT button (GPIO %d)", BOARD_HAL_WAKEUP_KEY);
-        } else if (BOARD_HAL_ROTATE_KEY != GPIO_NUM_NC &&
-                   (ext1_wakeup_pin_mask & (1ULL << BOARD_HAL_ROTATE_KEY))) {
-            wakeup_source = WAKEUP_SOURCE_ROTATE_BUTTON;
-            ESP_LOGI(TAG, "Wakeup caused by ROTATE button (GPIO %d)", BOARD_HAL_ROTATE_KEY);
-        } else if (BOARD_HAL_CLEAR_KEY != GPIO_NUM_NC &&
-                   (ext1_wakeup_pin_mask & (1ULL << BOARD_HAL_CLEAR_KEY))) {
-            wakeup_source = WAKEUP_SOURCE_CLEAR_BUTTON;
-            ESP_LOGI(TAG, "Wakeup caused by CLEAR button (GPIO %d)", BOARD_HAL_CLEAR_KEY);
+        break;
+    case WAKEUP_SOURCE_BOOT_BUTTON:
+        if (ext0_wake) {
+            // See the routing notes at the top of this file
+            ESP_LOGI(TAG, "Wakeup caused by wake button (EXT0, GPIO %d)", BOARD_HAL_WAKEUP_KEY);
         } else {
-            wakeup_source = WAKEUP_SOURCE_EXT1_UNKNOWN;
-            ESP_LOGI(TAG, "Wakeup caused by EXT1 (unknown GPIO: 0x%llx)", ext1_wakeup_pin_mask);
+            ESP_LOGI(TAG, "Wakeup caused by BOOT button (GPIO %d)", BOARD_HAL_WAKEUP_KEY);
         }
-    } else {
-        wakeup_source = WAKEUP_SOURCE_NONE;
+        break;
+    case WAKEUP_SOURCE_ROTATE_BUTTON:
+        ESP_LOGI(TAG, "Wakeup caused by ROTATE button (GPIO %d)", BOARD_HAL_ROTATE_KEY);
+        break;
+    case WAKEUP_SOURCE_CLEAR_BUTTON:
+        ESP_LOGI(TAG, "Wakeup caused by CLEAR button (GPIO %d)", BOARD_HAL_CLEAR_KEY);
+        break;
+    case WAKEUP_SOURCE_EXT1_UNKNOWN:
+        ESP_LOGI(TAG, "Wakeup caused by EXT1 (unknown GPIO: 0x%llx)", ext1_wakeup_pin_mask);
+        break;
+    case WAKEUP_SOURCE_NONE:
         ESP_LOGI(TAG, "Not a deep sleep wakeup");
+        break;
     }
 
     // The backoff is for unattended wakes. Any other wake -- a button, a
@@ -341,7 +329,7 @@ esp_err_t power_manager_init(void)
     // network; a hold left over from earlier failed timer wakes would
     // otherwise still skip slots after they walk away. If the server is
     // still down the next timer wake fails once and re-arms it from 5 min.
-    if (wakeup_source != WAKEUP_SOURCE_TIMER && network_failures > 0) {
+    if (wake_policy_clears_backoff(wakeup_source, network_failures)) {
         ESP_LOGI(TAG, "Interactive wake; clearing network backoff (%lu failed wakes)",
                  (unsigned long) network_failures);
         network_failures = 0;
@@ -401,8 +389,7 @@ esp_err_t power_manager_init(void)
     board_hal_led_set(BOARD_HAL_LED_ACTIVITY, false);
 
     // Skip auto-sleep timer if woken by ROTATE button or timer (image generation can take >120s)
-    if (wakeup_source == WAKEUP_SOURCE_ROTATE_BUTTON ||
-        wakeup_source == WAKEUP_SOURCE_CLEAR_BUTTON || wakeup_source == WAKEUP_SOURCE_TIMER) {
+    if (!wake_policy_starts_sleep_timer(wakeup_source)) {
         ESP_LOGI(TAG, "Woken by ROTATE button, KEY button or timer, disabling auto-sleep timer");
     } else {
         xTaskCreate(sleep_timer_task, "sleep_timer", 4096, NULL, 5, &sleep_timer_task_handle);
@@ -459,34 +446,12 @@ void power_manager_enter_sleep(void)
         time_t now;
         time(&now);
 
-        // The hold was anchored with the clock as it read at the failure. If
-        // the clock has since been set back -- an NTP correction, or an
-        // external RTC that was ahead -- the anchor is off by that amount, so
-        // never hold longer than the delay this failure count earns, measured
-        // from now. (A clock set forward just ends the hold early: one attempt
-        // at the next slot, and the count carries on from there.)
-        time_t hold_limit = now + network_backoff_delay_sec(network_failures);
-        if (network_retry_after > hold_limit) {
-            ESP_LOGW(TAG, "Network backoff hold %lld s ahead of the clock; capping at %d s",
-                     (long long) (network_retry_after - now),
-                     network_backoff_delay_sec(network_failures));
-            network_retry_after = hold_limit;
-        }
-
-        // Under network backoff, skip slots until the hold has passed. The
-        // hold only ever lengthens the wait; the schedule is never brought
-        // forward.
-        if (network_retry_after > now) {
-            cron_rule_t rules[MAX_CRON_RULES];
-            int n = config_manager_get_compiled_cron_rules(rules, MAX_CRON_RULES);
-            int held = network_backoff_seconds_until_slot(now, network_retry_after, rules, n,
-                                                          CRON_FALLBACK_SEC);
-            if (held > wake_seconds) {
-                ESP_LOGW(TAG, "Network backoff (%lu failed wakes): next attempt in %d s, not %d s",
-                         (unsigned long) network_failures, held, wake_seconds);
-                wake_seconds = held;
-            }
-        }
+        // Under network backoff (#121) the wait only ever grows: see
+        // wake_policy_sleep_seconds
+        cron_rule_t rules[MAX_CRON_RULES];
+        int n = config_manager_get_compiled_cron_rules(rules, MAX_CRON_RULES);
+        wake_seconds = wake_policy_sleep_seconds(now, wake_seconds, network_failures,
+                                                 &network_retry_after, rules, n);
 
         ESP_LOGI(TAG, "Auto-rotate enabled, setting timer wake-up for %d seconds (%s)",
                  wake_seconds, "cron");
@@ -578,37 +543,16 @@ void power_manager_record_network_wake(bool succeeded)
         return;
     }
 
-    if (succeeded) {
-        if (network_failures > 0) {
-            ESP_LOGI(TAG, "Network back after %lu failed wake(s); backoff cleared",
-                     (unsigned long) network_failures);
-        }
-        network_failures = 0;
-        network_retry_after = 0;
-        return;
-    }
-
-    network_failures++;
-    int delay = network_backoff_delay_sec(network_failures);
     time_t now;
     time(&now);
-    network_retry_after = now + delay;
-    ESP_LOGW(TAG, "Network failed on %lu consecutive wake(s); holding off for at least %d s",
-             (unsigned long) network_failures, delay);
+    wake_policy_record_network(succeeded, now, &network_failures, &network_retry_after);
 }
 
 int power_manager_get_seconds_until_wake_target(void)
 {
-    if (wakeup_source != WAKEUP_SOURCE_TIMER || wake_target_boundary == 0) {
-        return 0;
-    }
-
     time_t now;
     time(&now);
-    if (wake_target_boundary <= now) {
-        return 0;
-    }
-    return (int) (wake_target_boundary - now);
+    return wake_policy_seconds_until_target(wakeup_source, wake_target_boundary, now);
 }
 
 wakeup_source_t power_manager_get_wakeup_source(void)

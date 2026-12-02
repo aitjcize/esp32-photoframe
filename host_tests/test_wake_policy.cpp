@@ -1,0 +1,229 @@
+// Wake and sleep decisions (wake_policy.c): what woke the frame, which pins
+// can wake it, the WiFi power-save choice, and how the network backoff
+// (#121) stretches a timer sleep, against the real cron engine.
+
+#include <gtest/gtest.h>
+
+#include <ctime>
+
+extern "C" {
+#include "cron.h"
+#include "network_backoff.h"
+#include "wake_policy.h"
+}
+
+namespace
+{
+
+// reTerminal-style keys: wake on GPIO 3, rotate on 4, clear on 5
+const int kWake = 3, kRotate = 4, kClear = 5, kNone = -1;
+
+wakeup_source_t Source(bool timer, bool ext0, bool ext1, uint64_t pins, int wake = kWake,
+                       int rotate = kRotate, int clear = kClear)
+{
+    return wake_policy_source(timer, ext0, ext1, pins, wake, rotate, clear);
+}
+
+TEST(WakeSource, TimerWinsOverButtons)
+{
+    EXPECT_EQ(Source(true, true, true, 1ULL << kRotate), WAKEUP_SOURCE_TIMER);
+    EXPECT_EQ(Source(true, false, false, 0), WAKEUP_SOURCE_TIMER);
+}
+
+TEST(WakeSource, Ext0IsTheWakeKey)
+{
+    EXPECT_EQ(Source(false, true, true, 1ULL << kRotate), WAKEUP_SOURCE_BOOT_BUTTON);
+}
+
+TEST(WakeSource, Ext1PinsNameTheButton)
+{
+    EXPECT_EQ(Source(false, false, true, 1ULL << kWake), WAKEUP_SOURCE_BOOT_BUTTON);
+    EXPECT_EQ(Source(false, false, true, 1ULL << kRotate), WAKEUP_SOURCE_ROTATE_BUTTON);
+    EXPECT_EQ(Source(false, false, true, 1ULL << kClear), WAKEUP_SOURCE_CLEAR_BUTTON);
+    // Two at once: wake, then rotate, then clear
+    EXPECT_EQ(Source(false, false, true, (1ULL << kRotate) | (1ULL << kWake)),
+              WAKEUP_SOURCE_BOOT_BUTTON);
+    EXPECT_EQ(Source(false, false, true, (1ULL << kClear) | (1ULL << kRotate)),
+              WAKEUP_SOURCE_ROTATE_BUTTON);
+    EXPECT_EQ(Source(false, false, true, 1ULL << 9), WAKEUP_SOURCE_EXT1_UNKNOWN);
+    EXPECT_EQ(Source(false, false, true, 0), WAKEUP_SOURCE_EXT1_UNKNOWN);
+}
+
+// A board without some key never attributes a wake to it, whatever pin 0 does
+TEST(WakeSource, MissingKeysAreSkipped)
+{
+    EXPECT_EQ(Source(false, false, true, 1ULL << kRotate, kNone, kRotate, kNone),
+              WAKEUP_SOURCE_ROTATE_BUTTON);
+    EXPECT_EQ(Source(false, false, true, ~0ULL, kNone, kNone, kNone), WAKEUP_SOURCE_EXT1_UNKNOWN);
+}
+
+TEST(WakeSource, NoCauseIsAColdBoot)
+{
+    EXPECT_EQ(Source(false, false, false, 1ULL << kWake), WAKEUP_SOURCE_NONE);
+}
+
+TEST(WakeExt1Mask, AnyLowChipsWakeOnEveryKey)
+{
+    EXPECT_EQ(wake_policy_ext1_mask(kWake, kRotate, kClear, false, true),
+              (1ULL << kWake) | (1ULL << kRotate) | (1ULL << kClear));
+}
+
+// The original ESP32 (M5Paper): wake key on EXT0, EXT1 carries only rotate
+TEST(WakeExt1Mask, AllLowChipsLeaveWakeAndClearKeysOut)
+{
+    EXPECT_EQ(wake_policy_ext1_mask(kWake, kRotate, kClear, true, false), 1ULL << kRotate);
+}
+
+TEST(WakeExt1Mask, MissingKeysAddNoPins)
+{
+    EXPECT_EQ(wake_policy_ext1_mask(kNone, kRotate, kNone, false, true), 1ULL << kRotate);
+    EXPECT_EQ(wake_policy_ext1_mask(kNone, kNone, kNone, false, true), 0ULL);
+    EXPECT_EQ(wake_policy_ext1_mask(39, kNone, kNone, false, true), 1ULL << 39);
+}
+
+TEST(WakeWifiPerformance, FullSpeedOnlyWhileSomeoneMayBeLooking)
+{
+    struct Case {
+        bool deep_sleep;
+        wakeup_source_t source;
+        bool usb;
+        bool full_speed;
+    } cases[] = {
+        {true, WAKEUP_SOURCE_BOOT_BUTTON, false, true},
+        {true, WAKEUP_SOURCE_NONE, false, true},
+        {true, WAKEUP_SOURCE_TIMER, false, false},
+        {true, WAKEUP_SOURCE_ROTATE_BUTTON, false, false},
+        {true, WAKEUP_SOURCE_CLEAR_BUTTON, false, false},
+        {true, WAKEUP_SOURCE_EXT1_UNKNOWN, false, false},
+        {true, WAKEUP_SOURCE_TIMER, true, true},
+        // Always on battery: power save even for a button wake
+        {false, WAKEUP_SOURCE_BOOT_BUTTON, false, false},
+        {false, WAKEUP_SOURCE_NONE, true, true},
+    };
+    for (const Case &c : cases) {
+        EXPECT_EQ(wake_policy_wifi_performance(c.deep_sleep, c.source, c.usb), c.full_speed)
+            << c.deep_sleep << " " << c.source << " " << c.usb;
+    }
+}
+
+TEST(WakeSleepTimer, UnattendedWakesSkipTheCountdown)
+{
+    EXPECT_TRUE(wake_policy_starts_sleep_timer(WAKEUP_SOURCE_NONE));
+    EXPECT_TRUE(wake_policy_starts_sleep_timer(WAKEUP_SOURCE_BOOT_BUTTON));
+    EXPECT_TRUE(wake_policy_starts_sleep_timer(WAKEUP_SOURCE_EXT1_UNKNOWN));
+    EXPECT_FALSE(wake_policy_starts_sleep_timer(WAKEUP_SOURCE_TIMER));
+    EXPECT_FALSE(wake_policy_starts_sleep_timer(WAKEUP_SOURCE_ROTATE_BUTTON));
+    EXPECT_FALSE(wake_policy_starts_sleep_timer(WAKEUP_SOURCE_CLEAR_BUTTON));
+}
+
+TEST(WakeDrift, MoreThanThirtySecondsEitherWayResyncs)
+{
+    const time_t expected = 1700000000;
+    EXPECT_FALSE(wake_policy_drift_needs_sync(expected, expected));
+    EXPECT_FALSE(wake_policy_drift_needs_sync(expected, expected + 30));
+    EXPECT_FALSE(wake_policy_drift_needs_sync(expected, expected - 30));
+    EXPECT_TRUE(wake_policy_drift_needs_sync(expected, expected + 31));
+    EXPECT_TRUE(wake_policy_drift_needs_sync(expected, expected - 31));
+}
+
+TEST(WakeTarget, OnlyAFutureBoundaryOfATimerWake)
+{
+    const time_t now = 1700000000;
+    EXPECT_EQ(wake_policy_seconds_until_target(WAKEUP_SOURCE_TIMER, now + 42, now), 42);
+    EXPECT_EQ(wake_policy_seconds_until_target(WAKEUP_SOURCE_TIMER, now, now), 0);
+    EXPECT_EQ(wake_policy_seconds_until_target(WAKEUP_SOURCE_TIMER, now - 5, now), 0);
+    EXPECT_EQ(wake_policy_seconds_until_target(WAKEUP_SOURCE_TIMER, 0, now), 0);
+    EXPECT_EQ(wake_policy_seconds_until_target(WAKEUP_SOURCE_ROTATE_BUTTON, now + 42, now), 0);
+}
+
+// --- network backoff ------------------------------------------------------------
+
+TEST(WakeBackoff, InteractiveWakesClearIt)
+{
+    EXPECT_FALSE(wake_policy_clears_backoff(WAKEUP_SOURCE_TIMER, 3));
+    EXPECT_TRUE(wake_policy_clears_backoff(WAKEUP_SOURCE_BOOT_BUTTON, 3));
+    EXPECT_TRUE(wake_policy_clears_backoff(WAKEUP_SOURCE_ROTATE_BUTTON, 1));
+    EXPECT_TRUE(wake_policy_clears_backoff(WAKEUP_SOURCE_NONE, 1));
+    EXPECT_FALSE(wake_policy_clears_backoff(WAKEUP_SOURCE_NONE, 0));
+}
+
+TEST(WakeBackoff, FailuresDoubleTheHoldAndSuccessClearsIt)
+{
+    const time_t now = 1700000000;
+    uint32_t failures = 0;
+    time_t retry_after = 0;
+    wake_policy_record_network(false, now, &failures, &retry_after);
+    EXPECT_EQ(failures, 1u);
+    EXPECT_EQ(retry_after, now + NETWORK_BACKOFF_BASE_SEC);
+    wake_policy_record_network(false, now, &failures, &retry_after);
+    EXPECT_EQ(retry_after, now + 2 * NETWORK_BACKOFF_BASE_SEC);
+    for (int i = 0; i < 20; i++) {
+        wake_policy_record_network(false, now, &failures, &retry_after);
+    }
+    EXPECT_EQ(retry_after, now + NETWORK_BACKOFF_MAX_SEC);
+
+    wake_policy_record_network(true, now, &failures, &retry_after);
+    EXPECT_EQ(failures, 0u);
+    EXPECT_EQ(retry_after, 0);
+    wake_policy_record_network(true, now, &failures, &retry_after);  // nothing to clear
+    EXPECT_EQ(failures, 0u);
+}
+
+cron_rule_t Rule(const char *expr)
+{
+    cron_rule_t r;
+    EXPECT_TRUE(cron_parse(expr, &r)) << expr;
+    return r;
+}
+
+// 2023-11-14 22:13:20 UTC, a Tuesday
+const time_t kNow = 1700000000;
+
+TEST(WakeSleepSeconds, NoBackoffKeepsTheScheduledWait)
+{
+    time_t retry_after = 0;
+    cron_rule_t every5 = Rule("*/5 * *");
+    EXPECT_EQ(wake_policy_sleep_seconds(kNow, 100, 0, &retry_after, &every5, 1), 100);
+    // A hold already passed changes nothing
+    retry_after = kNow - 10;
+    EXPECT_EQ(wake_policy_sleep_seconds(kNow, 100, 1, &retry_after, &every5, 1), 100);
+}
+
+// With a slot every 5 minutes, a 20-minute hold skips to the first slot at
+// or after it
+TEST(WakeSleepSeconds, HoldSkipsSlotsUntilItHasPassed)
+{
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    cron_rule_t every5 = Rule("*/5 * *");
+    uint32_t failures = 3;  // 20 minutes
+    time_t retry_after = kNow + 20 * 60;
+    int wait = wake_policy_sleep_seconds(kNow, 100, failures, &retry_after, &every5, 1);
+    EXPECT_GE(wait, 20 * 60);
+    EXPECT_LT(wait, 20 * 60 + 5 * 60);
+    EXPECT_EQ((kNow + wait) % 300, 0);
+    EXPECT_EQ(retry_after, kNow + 20 * 60);
+}
+
+// The hold only lengthens the wait: a scheduled wake already past it stays.
+// (5-minute slots fall on the same instants in every time zone.)
+TEST(WakeSleepSeconds, HoldNeverBringsTheScheduleForward)
+{
+    cron_rule_t every5 = Rule("*/5 * *");
+    time_t retry_after = kNow + 5 * 60;
+    // The first slot after the hold is at most 10 minutes out
+    EXPECT_EQ(wake_policy_sleep_seconds(kNow, 3600, 1, &retry_after, &every5, 1), 3600);
+}
+
+// The clock was set back since the failure: the anchor is capped at the
+// delay the failure count earns, measured from now
+TEST(WakeSleepSeconds, HoldAheadOfTheClockIsCapped)
+{
+    time_t retry_after = kNow + 10 * 3600;
+    int wait = wake_policy_sleep_seconds(kNow, 10, 1, &retry_after, nullptr, 0);
+    EXPECT_EQ(retry_after, kNow + NETWORK_BACKOFF_BASE_SEC);
+    // Without rules the plain delay, but never under the fallback interval
+    EXPECT_EQ(wait, CRON_FALLBACK_SEC);
+}
+
+}  // namespace

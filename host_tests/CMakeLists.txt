@@ -16,8 +16,49 @@ FetchContent_Declare(
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
+# cJSON as the firmware links it (the espressif__cjson managed component is
+# the same upstream project, at this version). managed_components/ is not in
+# the repository, so the host build fetches the source; SOURCE_SUBDIR points
+# at a directory that doesn't exist so only the sources are populated, and
+# cJSON.c is built into a library here.
+FetchContent_Declare(
+  cjson
+  GIT_REPOSITORY https://github.com/DaveGamble/cJSON.git
+  GIT_TAG v1.7.19
+  SOURCE_SUBDIR cmake-not-used
+)
+FetchContent_MakeAvailable(cjson)
+add_library(cjson STATIC ${cjson_SOURCE_DIR}/cJSON.c)
+target_include_directories(cjson PUBLIC ${cjson_SOURCE_DIR})
+
 # Enable testing
 enable_testing()
+include(GoogleTest)
+
+# A firmware module built against the ESP-IDF stubs in stubs/, with cJSON and
+# the platform fakes (error names, mutexes, esp_timer) linked in.
+function(firmware_test name)
+  cmake_parse_arguments(T "" "" "SOURCES;DEFINES;LIBS;PROPERTIES" ${ARGN})
+  add_executable(${name} ${T_SOURCES} stubs/fake_platform.c)
+  target_include_directories(
+    ${name}
+    PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+    ${CMAKE_CURRENT_SOURCE_DIR}/../main
+    ${CMAKE_CURRENT_SOURCE_DIR}/../components/epaper/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../components/memfs/include
+  )
+  if(T_DEFINES)
+    target_compile_definitions(${name} PRIVATE ${T_DEFINES})
+  endif()
+  target_link_libraries(${name} GTest::gtest_main cjson ${T_LIBS})
+  if(T_PROPERTIES)
+    gtest_discover_tests(${name} PROPERTIES ${T_PROPERTIES})
+  else()
+    gtest_discover_tests(${name})
+  endif()
+endfunction()
 
 # Cron engine tests
 add_executable(
@@ -209,7 +250,6 @@ target_include_directories(
 )
 
 # Discover tests
-include(GoogleTest)
 gtest_discover_tests(cron_test)
 gtest_discover_tests(wake_schedule_test)
 gtest_discover_tests(http_auth_test)
@@ -231,6 +271,7 @@ add_executable(
   ../main/image_processor.c
   ../main/jpeg_header.c
   stubs/esp_stubs.c
+  stubs/fake_platform.c
   stubs/fake_display_manager.c
   stubs/fake_config_manager.c
   stubs/fake_processing_settings.c
@@ -246,6 +287,7 @@ target_include_directories(
 target_link_libraries(
   image_pipeline_test
   GTest::gtest_main
+  cjson
   PNG::PNG
   m
 )
@@ -262,6 +304,7 @@ add_executable(
   ../main/image_processor.c
   ../main/jpeg_header.c
   stubs/esp_stubs.c
+  stubs/fake_platform.c
   stubs/fake_display_manager.c
   stubs/fake_config_manager.c
   stubs/fake_processing_settings.c
@@ -284,11 +327,13 @@ target_include_directories(
 target_link_libraries(
   display_flow_test
   GTest::gtest_main
+  cjson
   PNG::PNG
   m
 )
 
-gtest_discover_tests(display_flow_test)
+# Every test shares pf_storage/ in the build dir; never run two at once
+gtest_discover_tests(display_flow_test PROPERTIES RESOURCE_LOCK pf_storage)
 
 # Host/Origin guard against DNS rebinding and cross-site writes
 add_executable(
@@ -352,3 +397,82 @@ target_include_directories(
   ${CMAKE_CURRENT_SOURCE_DIR}/../main
 )
 gtest_discover_tests(small_helpers_test)
+
+# Upload request bodies: multipart parser, raw body, names and paths
+firmware_test(
+  http_upload_test
+  SOURCES test_http_upload.cpp ../main/http_upload.c ../main/album_name.c
+)
+
+# Settings: what a boot loads from NVS, defaults, migrations, setters
+firmware_test(
+  config_manager_test
+  SOURCES test_config_manager.cpp ../main/config_manager.c ../main/cron.c stubs/fake_nvs.cpp
+          stubs/fake_storage.c
+)
+
+# NVS-backed settings outside config_manager and their JSON round trips
+firmware_test(
+  settings_store_test
+  SOURCES test_settings_store.cpp ../main/processing_settings.c ../main/color_palette.c
+          ../main/periodic_tasks.c stubs/fake_nvs.cpp
+)
+
+# Album directories and the enabled-album list; each test runs in its own
+# temporary directory, so the relative mount point never collides
+firmware_test(
+  album_manager_test
+  SOURCES test_album_manager.cpp ../main/album_manager.c ../main/album_name.c stubs/fake_nvs.cpp
+          stubs/fake_storage.c
+  DEFINES FS_MOUNT_POINT="album_root"
+)
+
+# Applying a config object (device API and image-server push) against the
+# real config_manager, with the modules it drives faked in the test
+firmware_test(
+  config_apply_test
+  SOURCES test_config_apply.cpp ../main/config_apply.c ../main/config_manager.c ../main/cron.c
+          ../main/remote_config.c stubs/fake_nvs.cpp stubs/fake_storage.c
+)
+
+# Firmware update decisions: release asset, automatic install, trial/rollback
+firmware_test(
+  ota_policy_test
+  SOURCES test_ota_policy.cpp ../main/ota_policy.c ../main/version.c
+)
+
+# Wake source, wake pins, WiFi power save and the backoff-stretched sleep
+firmware_test(
+  wake_policy_test
+  SOURCES test_wake_policy.cpp ../main/wake_policy.c ../main/network_backoff.c ../main/cron.c
+)
+
+# RAM filesystem for boards without persistent storage, through its VFS
+# callbacks
+firmware_test(
+  memfs_test
+  SOURCES test_memfs.cpp ../components/memfs/src/memfs.c
+)
+
+# Host names derived from the device name (mDNS and DHCP)
+firmware_test(
+  hostname_test
+  SOURCES test_hostname.cpp ../main/hostname.c
+)
+
+# Image processor entry points: format detection, JPEG decode (fake esp_jpeg),
+# PNG layouts, size limits and file-to-file processing
+firmware_test(
+  image_formats_test
+  SOURCES test_image_formats.cpp ../main/image_processor.c ../main/jpeg_header.c
+          stubs/esp_stubs.c stubs/fake_display_manager.c stubs/fake_config_manager.c
+          stubs/fake_processing_settings.c
+  LIBS PNG::PNG m
+)
+
+# Album image routes: serving with fallbacks, thumbnail names, request body
+# check and the album listing
+firmware_test(
+  image_routes_test
+  SOURCES test_image_routes.cpp ../main/image_routes.c ../main/http_upload.c ../main/album_name.c
+)

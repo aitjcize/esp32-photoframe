@@ -74,17 +74,8 @@ struct cJSON *create_battery_json(void);
 // quiet-hours mask. Returns CRON_FALLBACK_SEC when no rules are configured.
 int get_seconds_until_next_wakeup(void);
 
-// Sanitize device name to create a valid mDNS hostname
-// Converts to lowercase, replaces spaces and special chars with hyphens
-// Example: "Living Room PhotoFrame" -> "living-room-photoframe"
-// hostname buffer must be at least max_len bytes
-void sanitize_hostname(const char *device_name, char *hostname, size_t max_len);
-
-// Sanitize device name to create a DHCP hostname (shown in router device lists)
-// Preserves case, drops spaces and special chars (CamelCase)
-// Example: "Living Room PhotoFrame" -> "LivingRoomPhotoFrame"
-// hostname buffer must be at least max_len bytes
-void sanitize_dhcp_hostname(const char *device_name, char *hostname, size_t max_len);
+// sanitize_hostname() and sanitize_dhcp_hostname()
+#include "hostname.h"
 
 // Get unique device ID (MAC address in hex)
 // Returns pointer to static buffer containing ID

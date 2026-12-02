@@ -25,6 +25,14 @@ void epaper_row_reverse_words(uint8_t *dst, const uint8_t *src, size_t n);
 // epaper_row_reverse_words, in one pass.
 void epaper_row_reverse_pixels_in_words(uint8_t *dst, const uint8_t *src, size_t n);
 
+// Copy one row of n bytes (even) for an IT8951 load: right_to_left panels
+// (the ED103TC2) get the row's 16-bit words in reverse order, which the
+// controller's little-endian load then completes to a full reversal; the
+// user's mirror reverses every pixel on top of that. With both set, only
+// each word's pixels are reversed back.
+void epaper_row_for_scan(uint8_t *dst, const uint8_t *src, size_t n, bool right_to_left,
+                         bool mirror);
+
 // Split a row of `width` pixels (a multiple of 8) into the two 1-bit planes a
 // UC8179 takes in its 4-gray mode. Each 4-bit pixel is rounded to one of four
 // levels, 0 = black .. 3 = white; old_plane gets the inverted low bit of the

@@ -1,5 +1,7 @@
 #include "epaper_row.h"
 
+#include <string.h>
+
 static inline uint8_t swap_nibbles(uint8_t b)
 {
     return (uint8_t) ((b << 4) | (b >> 4));
@@ -25,6 +27,20 @@ void epaper_row_reverse_pixels_in_words(uint8_t *dst, const uint8_t *src, size_t
     for (size_t i = 0; i + 1 < n; i += 2) {
         dst[i] = swap_nibbles(src[i + 1]);
         dst[i + 1] = swap_nibbles(src[i]);
+    }
+}
+
+void epaper_row_for_scan(uint8_t *dst, const uint8_t *src, size_t n, bool right_to_left,
+                         bool mirror)
+{
+    if (right_to_left && mirror) {
+        epaper_row_reverse_pixels_in_words(dst, src, n);
+    } else if (right_to_left) {
+        epaper_row_reverse_words(dst, src, n);
+    } else if (mirror) {
+        epaper_row_reverse_pixels(dst, src, n);
+    } else {
+        memcpy(dst, src, n);
     }
 }
 

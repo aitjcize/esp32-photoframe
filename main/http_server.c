@@ -34,7 +34,9 @@
 #include "freertos/task.h"
 #include "ha_integration.h"
 #include "http_auth.h"
+#include "http_upload.h"
 #include "image_processor.h"
+#include "image_routes.h"
 #include "lwip/sockets.h"
 #include "nvs_flash.h"
 #include "ota_manager.h"
@@ -56,29 +58,6 @@ static httpd_handle_t server = NULL;
 static bool system_ready = false;
 
 #define HTTPD_503 "503 Service Unavailable"
-
-/**
- * @brief Validate a user-supplied path component to prevent directory traversal attacks.
- *
- * Rejects paths containing ".." sequences or starting with "/".
- *
- * @return true if the path is safe, false otherwise.
- */
-// Receive timeouts in a row (each the server's recv_wait_timeout, 5 s) an
-// upload may sit through before it is abandoned: a client that stops sending
-// would otherwise hold the HTTP server's only worker indefinitely
-#define UPLOAD_MAX_IDLE_TIMEOUTS 6
-
-static bool is_path_safe(const char *path)
-{
-    if (!path || path[0] == '/') {
-        return false;
-    }
-    if (strstr(path, "..") != NULL) {
-        return false;
-    }
-    return true;
-}
 
 extern const uint8_t index_html_start[] asm("_binary_index_html_gz_start");
 extern const uint8_t index_html_end[] asm("_binary_index_html_gz_end");
@@ -207,12 +186,9 @@ static bool refuse_foreign_request(httpd_req_t *req)
         // while it has the default name, which every frame shares.
         char mdns_name[64], dhcp_name[64];
         const char *device_name = config_manager_get_device_name();
-        sanitize_hostname(device_name ? device_name : "", mdns_name, sizeof(mdns_name));
-        sanitize_dhcp_hostname(device_name ? device_name : "", dhcp_name, sizeof(dhcp_name));
-        char default_name[64];
-        sanitize_hostname(DEFAULT_DEVICE_NAME, default_name, sizeof(default_name));
+        size_t own_count = hostname_own_names(device_name ? device_name : "", DEFAULT_DEVICE_NAME,
+                                              mdns_name, dhcp_name, sizeof(mdns_name));
         const char *own[] = {mdns_name, dhcp_name};
-        size_t own_count = strcmp(mdns_name, default_name) == 0 ? 0 : 2;
         if (!request_guard_host_allowed(host, own, own_count)) {
             ESP_LOGW(TAG, "Refused a request addressed to another host name");
             httpd_resp_set_status(req, "403 Forbidden");
@@ -361,237 +337,40 @@ static esp_err_t measurement_sample_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-// Shared multipart parsing helper
-typedef struct {
-    char image_path[512];
-    char thumbnail_path[512];
-    char original_filename[256];  // Original filename from upload
-    bool has_image;
-    bool has_thumbnail;
-} multipart_result_t;
+// The upload parsers read the body through this; httpd's own timeout code
+// passes through unchanged
+_Static_assert(HTTPD_SOCK_ERR_TIMEOUT == HTTP_UPLOAD_RECV_TIMEOUT,
+               "http_upload expects httpd's receive-timeout code");
 
+static int upload_recv(void *ctx, char *buf, size_t len)
+{
+    return httpd_req_recv((httpd_req_t *) ctx, buf, len);
+}
+
+static void send_upload_error(httpd_req_t *req, const http_upload_error_t *err)
+{
+    httpd_resp_send_err(req,
+                        err->status == HTTP_UPLOAD_BAD_REQUEST ? HTTPD_400_BAD_REQUEST
+                                                               : HTTPD_500_INTERNAL_SERVER_ERROR,
+                        err->message);
+}
+
+// Shared multipart parsing helper (see http_upload.h); the error response is
+// sent here on failure
 static esp_err_t parse_multipart_upload(httpd_req_t *req, const char *base_dir,
                                         const char *image_filename, const char *thumb_filename,
                                         multipart_result_t *result, bool require_png)
 {
-    result->has_image = false;
-    result->has_thumbnail = false;
-
-    // One byte past MULTIPART_BUF_SIZE keeps the data received NUL-terminated,
-    // so the header searches below (strstr, strchr) stop at its end
-    enum { MULTIPART_BUF_SIZE = 4096 };
-    char *buf = malloc(MULTIPART_BUF_SIZE + 1);
-    if (!buf) {
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Memory allocation failed");
+    char content_type[128] = {0};
+    bool has_content_type = httpd_req_get_hdr_value_str(req, "Content-Type", content_type,
+                                                        sizeof(content_type)) == ESP_OK;
+    http_upload_error_t err;
+    if (!http_upload_parse_multipart(upload_recv, req, req->content_len,
+                                     has_content_type ? content_type : NULL, base_dir,
+                                     image_filename, thumb_filename, result, require_png, &err)) {
+        send_upload_error(req, &err);
         return ESP_FAIL;
     }
-    buf[0] = '\0';
-
-    ESP_LOGI(TAG, "Processing multipart upload, content length: %d", req->content_len);
-
-    int buf_len = 0;
-    int remaining = req->content_len;
-
-    char boundary[128] = {0};
-    if (httpd_req_get_hdr_value_str(req, "Content-Type", boundary, sizeof(boundary)) != ESP_OK) {
-        free(buf);
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No Content-Type header");
-        return ESP_FAIL;
-    }
-
-    char *boundary_start = strstr(boundary, "boundary=");
-    if (!boundary_start) {
-        free(buf);
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No boundary found");
-        return ESP_FAIL;
-    }
-
-    boundary_start += 9;
-    char *boundary_end = strchr(boundary_start, '\r');
-    if (!boundary_end)
-        boundary_end = strchr(boundary_start, '\n');
-    if (!boundary_end)
-        boundary_end = strchr(boundary_start, ';');
-    if (!boundary_end)
-        boundary_end = boundary_start + strlen(boundary_start);
-
-    int boundary_value_len = boundary_end - boundary_start;
-    snprintf(boundary, sizeof(boundary), "--%.*s", boundary_value_len, boundary_start);
-    int full_boundary_len = strlen(boundary);
-
-    char current_field[64] = {0};
-    bool header_parsed = false;
-    FILE *fp = NULL;
-    int idle_timeouts = 0;
-
-    while (remaining > 0 || buf_len > 0) {
-        // Part headers are read until the buffer is full; file data a half
-        // buffer at a time, keeping room for a boundary split across reads
-        if (remaining > 0 && buf_len < (header_parsed ? 2048 : MULTIPART_BUF_SIZE)) {
-            int to_read = MIN(remaining, MULTIPART_BUF_SIZE - buf_len);
-            int received = httpd_req_recv(req, buf + buf_len, to_read);
-
-            if (received == HTTPD_SOCK_ERR_TIMEOUT && ++idle_timeouts < UPLOAD_MAX_IDLE_TIMEOUTS) {
-                continue;
-            }
-            if (received <= 0) {
-                if (fp)
-                    fclose(fp);
-                if (result->has_image)
-                    unlink(result->image_path);
-                if (result->has_thumbnail)
-                    unlink(result->thumbnail_path);
-                free(buf);
-                httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to receive file");
-                return ESP_FAIL;
-            }
-            idle_timeouts = 0;
-
-            buf_len += received;
-            remaining -= received;
-            buf[buf_len] = '\0';
-        }
-
-        if (!header_parsed) {
-            // The part's headers are parsed once they have all arrived:
-            // parsed early, each further read would open the file again and
-            // leak the handle. Searched only up to their end, not into data.
-            char *data_start = strstr(buf, "\r\n\r\n");
-            if (data_start && data_start < buf + buf_len) {
-                *data_start = '\0';
-                char *name_start = strstr(buf, "name=\"");
-                if (name_start && name_start < buf + buf_len) {
-                    name_start += 6;
-                    char *name_end = strchr(name_start, '"');
-                    if (name_end && name_end < buf + buf_len) {
-                        int name_len = name_end - name_start;
-                        strncpy(current_field, name_start,
-                                MIN(name_len, sizeof(current_field) - 1));
-                        current_field[MIN(name_len, sizeof(current_field) - 1)] = '\0';
-                    }
-                }
-
-                char *filename_start = strstr(buf, "filename=\"");
-                if (filename_start && filename_start < buf + buf_len) {
-                    filename_start += 10;
-                    char *filename_end = strchr(filename_start, '"');
-                    if (filename_end && filename_end < buf + buf_len) {
-                        int name_len = filename_end - filename_start;
-
-                        if (strcmp(current_field, "image") == 0) {
-                            // Capture original filename
-                            strncpy(result->original_filename, filename_start,
-                                    MIN(name_len, sizeof(result->original_filename) - 1));
-                            result->original_filename[MIN(
-                                name_len, sizeof(result->original_filename) - 1)] = '\0';
-
-                            if (require_png) {
-                                // Check PNG extension for image field
-                                char *ext = strrchr(result->original_filename, '.');
-                                if (!ext || (strcasecmp(ext, ".png") != 0 &&
-                                             strcasecmp(ext, ".epdgz") != 0)) {
-                                    if (fp)
-                                        fclose(fp);
-                                    free(buf);
-                                    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                                                        "Only PNG and EPDGZ files are allowed");
-                                    return ESP_FAIL;
-                                }
-                            }
-
-                            snprintf(result->image_path, sizeof(result->image_path), "%s/%s",
-                                     base_dir, image_filename);
-                            fp = fopen(result->image_path, "wb");
-                            if (!fp) {
-                                free(buf);
-                                httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-                                                    "Failed to create file");
-                                return ESP_FAIL;
-                            }
-                            result->has_image = true;
-                        } else if (strcmp(current_field, "thumbnail") == 0) {
-                            snprintf(result->thumbnail_path, sizeof(result->thumbnail_path),
-                                     "%s/%s", base_dir, thumb_filename);
-                            fp = fopen(result->thumbnail_path, "wb");
-                            if (!fp) {
-                                free(buf);
-                                httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-                                                    "Failed to create file");
-                                return ESP_FAIL;
-                            }
-                            result->has_thumbnail = true;
-                        }
-                    }
-                }
-
-                *data_start = '\r';
-                data_start += 4;
-                int header_len = data_start - buf;
-                header_parsed = true;
-                buf_len -= header_len;
-                memmove(buf, data_start, buf_len);
-                buf[buf_len] = '\0';
-            } else if (remaining == 0) {
-                break;
-            } else if (buf_len >= MULTIPART_BUF_SIZE) {
-                // No end of the part headers in a full buffer: no reading
-                // further can find it, and nothing legitimate sends this much
-                if (fp)
-                    fclose(fp);
-                free(buf);
-                httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Multipart part headers too large");
-                return ESP_FAIL;
-            }
-        } else {
-            char *boundary_pos = NULL;
-            for (int i = 0; i <= buf_len - full_boundary_len; i++) {
-                if (memcmp(buf + i, boundary, full_boundary_len) == 0) {
-                    boundary_pos = buf + i;
-                    break;
-                }
-            }
-
-            if (boundary_pos) {
-                int data_len = boundary_pos - buf;
-                if (fp && data_len > 0) {
-                    fwrite(buf, 1, data_len, fp);
-                }
-
-                if (fp) {
-                    fclose(fp);
-                    fp = NULL;
-                }
-
-                int consumed = (boundary_pos - buf) + full_boundary_len;
-                buf_len -= consumed;
-                memmove(buf, buf + consumed, buf_len);
-                buf[buf_len] = '\0';  // the next part's headers are searched as text
-                header_parsed = false;
-                current_field[0] = '\0';
-            } else {
-                int safe_write = buf_len - (full_boundary_len - 1);
-                if (safe_write > 0 && remaining > 0) {
-                    if (fp) {
-                        fwrite(buf, 1, safe_write, fp);
-                    }
-                    buf_len -= safe_write;
-                    memmove(buf, buf + safe_write, buf_len);
-                    buf[buf_len] = '\0';
-                } else if (remaining == 0 && buf_len > 0) {
-                    if (fp) {
-                        fwrite(buf, 1, buf_len, fp);
-                    }
-                    buf_len = 0;
-                }
-            }
-        }
-    }
-
-    if (fp) {
-        fclose(fp);
-    }
-    free(buf);
-
     return ESP_OK;
 }
 
@@ -722,73 +501,11 @@ static esp_err_t display_received_image(httpd_req_t *req, const char *image_path
 // here on failure)
 static esp_err_t receive_raw_body(httpd_req_t *req, const char *dest_path)
 {
-    size_t content_len = req->content_len;
-    const size_t MAX_UPLOAD_SIZE = 5 * 1024 * 1024;  // 5MB max
-
-    if (content_len == 0) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Empty request body");
+    http_upload_error_t err;
+    if (!http_upload_receive_raw(upload_recv, req, req->content_len, dest_path, &err)) {
+        send_upload_error(req, &err);
         return ESP_FAIL;
     }
-
-    if (content_len > MAX_UPLOAD_SIZE) {
-        ESP_LOGW(TAG, "Upload rejected: %zu bytes exceeds limit of %zu bytes", content_len,
-                 MAX_UPLOAD_SIZE);
-        char error_msg[128];
-        snprintf(error_msg, sizeof(error_msg),
-                 "File too large: %zu KB (max: %zu KB). Please compress or resize your image.",
-                 content_len / 1024, MAX_UPLOAD_SIZE / 1024);
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, error_msg);
-        return ESP_FAIL;
-    }
-
-    ESP_LOGI(TAG, "Receiving image for direct display, size: %zu bytes (%.1f KB)", content_len,
-             content_len / 1024.0);
-
-    // Only the upload temp is cleared up front; the current-image files are
-    // replaced on success so a failed upload can't break /api/current_image
-    unlink(dest_path);
-
-    FILE *fp = fopen(dest_path, "wb");
-    if (!fp) {
-        ESP_LOGE(TAG, "Failed to create temporary file");
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-                            "Failed to create temporary file");
-        return ESP_FAIL;
-    }
-
-    char *buf = malloc(4096);
-    if (!buf) {
-        fclose(fp);
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Memory allocation failed");
-        return ESP_FAIL;
-    }
-
-    size_t received = 0;
-    int idle_timeouts = 0;
-    while (received < content_len) {
-        size_t to_read = MIN(4096, content_len - received);
-        int ret = httpd_req_recv(req, buf, to_read);
-        if (ret == HTTPD_SOCK_ERR_TIMEOUT && ++idle_timeouts < UPLOAD_MAX_IDLE_TIMEOUTS) {
-            continue;
-        }
-        idle_timeouts = 0;
-        if (ret <= 0) {
-            ESP_LOGE(TAG, "Failed to receive data");
-            free(buf);
-            fclose(fp);
-            unlink(dest_path);
-            httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to receive data");
-            return ESP_FAIL;
-        }
-
-        fwrite(buf, 1, ret, fp);
-        received += ret;
-    }
-
-    free(buf);
-    fclose(fp);
-
-    ESP_LOGI(TAG, "Image received successfully");
     return ESP_OK;
 }
 
@@ -855,14 +572,7 @@ static esp_err_t display_image_direct_handler(httpd_req_t *req)
 
     // Raw body upload: the format comes from the content type, or from the
     // file magic when the header is missing/generic
-    image_format_t format = IMAGE_FORMAT_UNKNOWN;
-    if (strstr(content_type, "image/png")) {
-        format = IMAGE_FORMAT_PNG;
-    } else if (strstr(content_type, "image/bmp")) {
-        format = IMAGE_FORMAT_BMP;
-    } else if (strstr(content_type, "image/jpeg")) {
-        format = IMAGE_FORMAT_JPG;
-    }
+    image_format_t format = http_upload_format_from_content_type(content_type);
 
     if (receive_raw_body(req, CURRENT_UPLOAD_PATH) != ESP_OK) {
         return ESP_FAIL;
@@ -879,27 +589,6 @@ static esp_err_t display_image_direct_handler(httpd_req_t *req)
     }
 
     return display_received_image(req, CURRENT_UPLOAD_PATH, format, NULL);
-}
-
-// URL decode helper function to handle encoded characters like %20 for space
-static void url_decode(char *dst, const char *src, size_t dst_size)
-{
-    size_t i = 0, j = 0;
-    while (src[i] && j < dst_size - 1) {
-        if (src[i] == '%' && src[i + 1] && src[i + 2]) {
-            // Convert hex to char
-            char hex[3] = {src[i + 1], src[i + 2], '\0'};
-            dst[j++] = (char) strtol(hex, NULL, 16);
-            i += 3;
-        } else if (src[i] == '+') {
-            // '+' is also used for space in query strings
-            dst[j++] = ' ';
-            i++;
-        } else {
-            dst[j++] = src[i++];
-        }
-    }
-    dst[j] = '\0';
 }
 
 static esp_err_t upload_image_handler(httpd_req_t *req)
@@ -921,7 +610,7 @@ static esp_err_t upload_image_handler(httpd_req_t *req)
         char album_param[128];
         if (httpd_query_key_value(query, "album", album_param, sizeof(album_param)) == ESP_OK) {
             // URL decode the album name to handle special characters like '+'
-            url_decode(album_name, album_param, sizeof(album_name));
+            http_upload_url_decode(album_name, album_param, sizeof(album_name));
         }
     }
 
@@ -966,29 +655,13 @@ static esp_err_t upload_image_handler(httpd_req_t *req)
 
     // Use original filename from upload
     char filename_base[120];
-    char *ext = strrchr(result.original_filename, '.');
-    if (ext) {
-        int base_len = ext - result.original_filename;
-        int safe_len = MIN(base_len, (int) sizeof(filename_base) - 1);
-        snprintf(filename_base, sizeof(filename_base), "%.*s", safe_len, result.original_filename);
-    } else {
-        // Copy up to buffer size - 1 to ensure null termination
-        strncpy(filename_base, result.original_filename, sizeof(filename_base) - 1);
-        filename_base[sizeof(filename_base) - 1] = '\0';
-    }
-
-    // The uploaded name becomes a file in the album: it must be one plain
-    // name, or "../../x.png" would be written outside the images folder
-    if (strpbrk(result.original_filename, "/\\") != NULL || !album_name_is_valid(filename_base)) {
+    char file_ext[16];
+    if (!http_upload_album_file_name(result.original_filename, filename_base, sizeof(filename_base),
+                                     file_ext, sizeof(file_ext))) {
         unlink(result.image_path);
         unlink(result.thumbnail_path);
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid file name");
         return ESP_FAIL;
-    }
-
-    char file_ext[16] = ".png";
-    if (ext && strcasecmp(ext, ".epdgz") == 0) {
-        strcpy(file_ext, ".epdgz");
     }
 
     char dest_filename[256];
@@ -1063,66 +736,15 @@ static esp_err_t serve_image_handler(httpd_req_t *req)
 
     // URL decode the filename to handle spaces and special characters
     char decoded_filename[256];
-    url_decode(decoded_filename, param_value, sizeof(decoded_filename));
+    http_upload_url_decode(decoded_filename, param_value, sizeof(decoded_filename));
 
-    if (!is_path_safe(decoded_filename)) {
+    if (!http_upload_path_is_safe(decoded_filename)) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid filepath");
         return ESP_FAIL;
     }
 
-    char filepath[512];
-    const char *content_type = "image/jpeg";
-
-    // Filename can be "album/file.jpg" or just "file.jpg"
-    // Build full path
-    snprintf(filepath, sizeof(filepath), "%s/%s", IMAGE_DIRECTORY, decoded_filename);
-
-    // Detect content type from extension
-    char *ext = strrchr(decoded_filename, '.');
-    if (ext) {
-        if (strcasecmp(ext, ".png") == 0) {
-            content_type = "image/png";
-        } else if (strcasecmp(ext, ".bmp") == 0) {
-            content_type = "image/bmp";
-        }
-    }
-
-    FILE *fp = fopen(filepath, "rb");
-
-    // If JPG doesn't exist and request was for .jpg, try .png then .bmp fallback
-    if (!fp) {
-        if (ext && strcasecmp(ext, ".jpg") == 0) {
-            // Try .png fallback first
-            char png_filename[256];
-            strncpy(png_filename, decoded_filename, sizeof(png_filename) - 1);
-            char *png_ext = strrchr(png_filename, '.');
-            if (png_ext) {
-                strcpy(png_ext, ".png");
-            }
-
-            snprintf(filepath, sizeof(filepath), "%s/%s", IMAGE_DIRECTORY, png_filename);
-            fp = fopen(filepath, "rb");
-            if (fp) {
-                content_type = "image/png";
-                ESP_LOGW(TAG, "JPG thumbnail not found, serving PNG: %s", png_filename);
-            } else {
-                // Try .bmp fallback
-                char bmp_filename[256];
-                strncpy(bmp_filename, decoded_filename, sizeof(bmp_filename) - 1);
-                char *bmp_ext = strrchr(bmp_filename, '.');
-                if (bmp_ext) {
-                    strcpy(bmp_ext, ".bmp");
-                }
-
-                snprintf(filepath, sizeof(filepath), "%s/%s", IMAGE_DIRECTORY, bmp_filename);
-                fp = fopen(filepath, "rb");
-                if (fp) {
-                    content_type = "image/bmp";
-                    ESP_LOGW(TAG, "JPG thumbnail not found, serving BMP: %s", bmp_filename);
-                }
-            }
-        }
-    }
+    const char *content_type;
+    FILE *fp = image_routes_open(IMAGE_DIRECTORY, decoded_filename, &content_type);
 
     if (!fp) {
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Image not found");
@@ -1174,18 +796,11 @@ static esp_err_t delete_image_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    cJSON *filepath_obj = cJSON_GetObjectItem(root, "filepath");
-    if (!filepath_obj || !cJSON_IsString(filepath_obj)) {
+    const char *filepath_error = NULL;
+    const char *filepath_str = image_routes_request_filepath(root, &filepath_error);
+    if (!filepath_str) {
         cJSON_Delete(root);
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing filepath");
-        return ESP_FAIL;
-    }
-
-    const char *filepath_str = filepath_obj->valuestring;
-
-    if (!is_path_safe(filepath_str)) {
-        cJSON_Delete(root);
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid filepath");
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, filepath_error);
         return ESP_FAIL;
     }
 
@@ -1200,13 +815,7 @@ static esp_err_t delete_image_handler(httpd_req_t *req)
 
     // Also delete the corresponding JPEG thumbnail
     char jpg_filename[256];
-    strncpy(jpg_filename, filepath_copy, sizeof(jpg_filename) - 1);
-    jpg_filename[sizeof(jpg_filename) - 1] = '\0';
-    char *ext = strrchr(jpg_filename, '.');
-    if (ext && (strcasecmp(ext, ".bmp") == 0 || strcasecmp(ext, ".png") == 0 ||
-                strcasecmp(ext, ".epdgz") == 0)) {
-        strcpy(ext, ".jpg");
-    }
+    image_routes_thumbnail_name(filepath_copy, jpg_filename, sizeof(jpg_filename));
 
     char jpg_path[512];
     snprintf(jpg_path, sizeof(jpg_path), "%s/%s", IMAGE_DIRECTORY, jpg_filename);
@@ -1279,18 +888,11 @@ static esp_err_t display_image_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    cJSON *filepath_obj = cJSON_GetObjectItem(root, "filepath");
-    if (!filepath_obj || !cJSON_IsString(filepath_obj)) {
+    const char *filepath_error = NULL;
+    const char *filepath_str = image_routes_request_filepath(root, &filepath_error);
+    if (!filepath_str) {
         cJSON_Delete(root);
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing filepath");
-        return ESP_FAIL;
-    }
-
-    const char *filepath_str = filepath_obj->valuestring;
-
-    if (!is_path_safe(filepath_str)) {
-        cJSON_Delete(root);
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid filepath");
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, filepath_error);
         return ESP_FAIL;
     }
 
@@ -1976,7 +1578,7 @@ static esp_err_t album_delete_handler(httpd_req_t *req)
 
     // URL decode the album name to handle special characters like '+'
     char decoded_album_name[128];
-    url_decode(decoded_album_name, album_name, sizeof(decoded_album_name));
+    http_upload_url_decode(decoded_album_name, album_name, sizeof(decoded_album_name));
 
     esp_err_t err = album_manager_delete_album(decoded_album_name);
     if (err == ESP_ERR_INVALID_ARG) {
@@ -2026,7 +1628,7 @@ static esp_err_t album_enabled_handler(httpd_req_t *req)
 
     // URL decode the album name to handle special characters like '+'
     char decoded_album_name[128];
-    url_decode(decoded_album_name, album_name, sizeof(decoded_album_name));
+    http_upload_url_decode(decoded_album_name, album_name, sizeof(decoded_album_name));
 
     // Get enabled status from JSON body
     char buf[256];
@@ -2097,7 +1699,7 @@ static esp_err_t album_images_handler(httpd_req_t *req)
 
     // URL decode the album name to handle special characters like '+'
     char decoded_album_name[128];
-    url_decode(decoded_album_name, album_name, sizeof(decoded_album_name));
+    http_upload_url_decode(decoded_album_name, album_name, sizeof(decoded_album_name));
 
     char album_path[256];
     if (album_manager_get_album_path(decoded_album_name, album_path, sizeof(album_path)) !=
@@ -2106,91 +1708,16 @@ static esp_err_t album_images_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    DIR *dir = opendir(album_path);
-    if (!dir) {
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to open album directory");
-        return ESP_FAIL;
-    }
-
-    // The thumbnails are ordinary entries of the directory being listed, so the
-    // directory is walked once and the names are matched in memory. Before this,
-    // every image was followed by a stat() to test whether its thumbnail existed,
-    // and each stat() makes FAT walk the whole directory again: listing an album of
-    // N photos cost N directory walks. On our device a 353-photo album stopped
-    // answering within 180 s; the single pass below answers in 0.62 s.
-    cJSON *response = cJSON_CreateArray();
-    cJSON *thumbnails = cJSON_CreateArray();
-    bool out_of_memory = !response || !thumbnails;
-    struct dirent *entry;
-    while (!out_of_memory && (entry = readdir(dir)) != NULL) {
-        if (entry->d_type != DT_REG) {
-            continue;
-        }
-        if (entry->d_name[0] == '.' && entry->d_name[1] == '_') {
-            continue;
-        }
-        const char *ext = strrchr(entry->d_name, '.');
-        if (!ext) {
-            continue;
-        }
-        if (strcasecmp(ext, ".bmp") == 0 || strcasecmp(ext, ".png") == 0 ||
-            strcasecmp(ext, ".epdgz") == 0) {
-            // Filled before it joins the array, so a failure frees only this one
-            cJSON *image_obj = cJSON_CreateObject();
-            if (!image_obj || !cJSON_AddStringToObject(image_obj, "filename", entry->d_name) ||
-                !cJSON_AddStringToObject(image_obj, "album", decoded_album_name) ||
-                !cJSON_AddItemToArray(response, image_obj)) {
-                cJSON_Delete(image_obj);
-                out_of_memory = true;
-            }
-        } else if (strcasecmp(ext, ".jpg") == 0) {
-            // Thumbnails are only ever reported as belonging to an image, so
-            // collecting them all costs nothing when a stray .jpg is present.
-            cJSON *name = cJSON_CreateString(entry->d_name);
-            if (!name || !cJSON_AddItemToArray(thumbnails, name)) {
-                cJSON_Delete(name);
-                out_of_memory = true;
-            }
-        }
-    }
-    closedir(dir);
-
-    // Each image's JPG thumbnail, whatever its own type, matched against the
-    // names collected above instead of probed with one stat() per image. The
-    // match follows the filesystem the way stat() did: FAT on the SD card
-    // ignores case, LittleFS and memfs do not (Photo.png and photo.png can both
-    // be there, each with its own thumbnail)
-    const bool ignore_case = storage_get_type() == STORAGE_TYPE_SDCARD;
-    if (!out_of_memory) {
-        cJSON *image_obj;
-        cJSON_ArrayForEach(image_obj, response)
-        {
-            const char *filename = cJSON_GetStringValue(cJSON_GetObjectItem(image_obj, "filename"));
-            const char *ext = strrchr(filename, '.');
-            char thumbnail_name[256];
-            snprintf(thumbnail_name, sizeof(thumbnail_name), "%.*s.jpg", (int) (ext - filename),
-                     filename);
-            cJSON *thumbnail;
-            cJSON_ArrayForEach(thumbnail, thumbnails)
-            {
-                if ((ignore_case ? strcasecmp(thumbnail->valuestring, thumbnail_name)
-                                 : strcmp(thumbnail->valuestring, thumbnail_name)) == 0) {
-                    if (!cJSON_AddStringToObject(image_obj, "thumbnail", thumbnail->valuestring)) {
-                        out_of_memory = true;
-                    }
-                    break;
-                }
-            }
-            if (out_of_memory) {
-                break;
-            }
-        }
-    }
-    cJSON_Delete(thumbnails);
-
-    if (out_of_memory) {
-        cJSON_Delete(response);
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    // FAT on the SD card ignores case when matching thumbnails; LittleFS and
+    // memfs do not
+    image_listing_status_t listing_status;
+    cJSON *response = image_routes_album_listing(
+        album_path, decoded_album_name, storage_get_type() == STORAGE_TYPE_SDCARD, &listing_status);
+    if (!response) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                            listing_status == IMAGE_LISTING_NO_DIRECTORY
+                                ? "Failed to open album directory"
+                                : "Out of memory");
         return ESP_FAIL;
     }
 

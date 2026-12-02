@@ -13,6 +13,7 @@
 
 #include <gtest/gtest.h>
 #include <png.h>
+#include <unistd.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -220,7 +221,8 @@ Processed RunPipeline(const std::vector<uint8_t> &png)
 // File entry point used by the PNG display fast path.
 Processed RunPngFile(const std::vector<uint8_t> &png)
 {
-    std::string path = ::testing::TempDir() + "pipeline_test.png";
+    // Per process: ctest runs the tests of both image binaries in parallel
+    std::string path = ::testing::TempDir() + "pipeline_test_" + std::to_string(getpid()) + ".png";
     FILE *fp = fopen(path.c_str(), "wb");
     EXPECT_NE(fp, nullptr);
     fwrite(png.data(), 1, png.size(), fp);

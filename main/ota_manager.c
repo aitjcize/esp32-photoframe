@@ -24,6 +24,7 @@
 #include "freertos/task.h"
 #include "ha_integration.h"
 #include "nvs.h"
+#include "ota_policy.h"
 #include "periodic_tasks.h"
 #include "power_manager.h"
 #include "version.h"
@@ -258,70 +259,8 @@ static esp_err_t fetch_github_release_info(char *latest_version, size_t version_
     ESP_LOGI(TAG, "Release metadata: %d bytes%s", response_len,
              content_length == 0 ? " (chunked)" : "");
 
-    // Parse JSON response
-    cJSON *json = cJSON_Parse(response_buffer);
-    if (json == NULL) {
-        ESP_LOGE(TAG, "Failed to parse JSON response");
-        err = ESP_FAIL;
-        goto cleanup;
-    }
-
-    // Get tag_name (version)
-    cJSON *tag_name = cJSON_GetObjectItem(json, "tag_name");
-    if (tag_name == NULL || !cJSON_IsString(tag_name)) {
-        ESP_LOGE(TAG, "tag_name not found in response");
-        cJSON_Delete(json);
-        err = ESP_FAIL;
-        goto cleanup;
-    }
-
-    snprintf(latest_version, version_len, "%s", tag_name->valuestring);
-
-    // Get assets array and find .bin file
-    cJSON *assets = cJSON_GetObjectItem(json, "assets");
-    if (assets == NULL || !cJSON_IsArray(assets)) {
-        ESP_LOGE(TAG, "assets not found in response");
-        cJSON_Delete(json);
-        err = ESP_FAIL;
-        goto cleanup;
-    }
-
-    bool found_binary = false;
-    cJSON *asset = NULL;
-
-    const char *board_name = BOARD_HAL_NAME;
-
-    char target_binary[64];
-    snprintf(target_binary, sizeof(target_binary), "esp32-photoframe-%s.bin", board_name);
-    ESP_LOGI(TAG, "Searching for board-specific OTA binary: %s", target_binary);
-
-    cJSON_ArrayForEach(asset, assets)
-    {
-        cJSON *name = cJSON_GetObjectItem(asset, "name");
-        if (name && cJSON_IsString(name)) {
-            const char *asset_name = name->valuestring;
-            // Look for board-specific binary
-            if (strcmp(asset_name, target_binary) == 0) {
-                cJSON *browser_download_url = cJSON_GetObjectItem(asset, "browser_download_url");
-                // Only an https:// address that fits the buffer is followed: a download over
-                // plain http would carry the firmware without TLS, and a cut-off address would
-                // download nothing sensible.
-                if (browser_download_url && cJSON_IsString(browser_download_url) &&
-                    strncmp(browser_download_url->valuestring, "https://", 8) == 0 &&
-                    strlen(browser_download_url->valuestring) < url_len) {
-                    snprintf(download_url, url_len, "%s", browser_download_url->valuestring);
-                    found_binary = true;
-                    ESP_LOGI(TAG, "Found firmware binary: %s", asset_name);
-                    break;
-                }
-            }
-        }
-    }
-
-    cJSON_Delete(json);
-
-    if (!found_binary) {
-        ESP_LOGE(TAG, "No .bin file found in release assets");
+    if (!ota_release_parse(response_buffer, BOARD_HAL_NAME, latest_version, version_len,
+                           download_url, url_len)) {
         err = ESP_FAIL;
         goto cleanup;
     }
@@ -374,13 +313,7 @@ static bool battery_allows_auto_update(void)
     if (!board_hal_is_battery_connected() || board_hal_is_usb_connected()) {
         return true;
     }
-    int mv = board_hal_get_battery_voltage();
-    if (mv >= 0 && mv < OTA_AUTO_MIN_BATTERY_MV) {
-        ESP_LOGW(TAG, "Battery at %d mV, below %d mV: not updating automatically", mv,
-                 OTA_AUTO_MIN_BATTERY_MV);
-        return false;
-    }
-    return true;
+    return ota_battery_voltage_allows_auto_update(board_hal_get_battery_voltage());
 }
 
 static void ota_check_task(void *pvParameter)
@@ -415,16 +348,9 @@ static void ota_check_task(void *pvParameter)
     // Compare versions
     int cmp = version_compare(ota_status.current_version, latest_version);
 
-    // Automatic updates install what the daily (or boot) check finds, never
-    // what a user's "Check" finds -- that one offers Install instead.
-    bool auto_install =
-        (flags & OTA_CHECK_AUTOMATIC) && cmp < 0 && config_manager_get_auto_update();
-    if (auto_install && ota_status.rolled_back_version[0] &&
-        version_compare(latest_version, ota_status.rolled_back_version) == 0) {
-        ESP_LOGW(TAG, "Not installing %s automatically: this frame rolled back from it",
-                 latest_version);
-        auto_install = false;
-    }
+    bool auto_install = ota_should_auto_install((flags & OTA_CHECK_AUTOMATIC) != 0, cmp,
+                                                config_manager_get_auto_update(), latest_version,
+                                                ota_status.rolled_back_version);
     if (auto_install && s_wake_mode) {
         // Set before the state leaves CHECKING, which is what the wake waits
         // on; it installs after rotating (ota_wake_start_pending_update)
@@ -507,6 +433,11 @@ static bool reset_was_crash(void)
     }
 }
 
+static bool has_invalid_partition(void)
+{
+    return esp_ota_get_last_invalid_partition() != NULL;
+}
+
 // Software rollback, for frames whose bootloader can't roll back (one flashed
 // before CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE; OTA never replaces it), and for
 // firmware that gets past ota_manager_init() but then crashes: each crash of a
@@ -525,7 +456,7 @@ void ota_trial_on_boot(void)
     size_t len = sizeof(s_rolled_back_version);
     if (nvs_get_str(nvs_handle, OTA_NVS_ROLLED_BACK_KEY, s_rolled_back_version, &len) != ESP_OK) {
         s_rolled_back_version[0] = '\0';
-    } else if (version_compare(current, s_rolled_back_version) >= 0) {
+    } else if (ota_rolled_back_is_stale(current, s_rolled_back_version)) {
         // Since installed by hand, or passed by a newer release
         nvs_erase_key(nvs_handle, OTA_NVS_ROLLED_BACK_KEY);
         nvs_commit(nvs_handle);
@@ -545,13 +476,12 @@ void ota_trial_on_boot(void)
     len = sizeof(version);
     nvs_get_str(nvs_handle, OTA_NVS_TRIAL_VER_KEY, version, &len);
 
-    // Back where the update started. The software rollback below records
-    // itself and ends the trial before restarting, so this is the bootloader's
-    // rollback -- which marks the partition on trial invalid -- or the same
-    // firmware flashed by hand, which leaves no invalid partition.
     const esp_partition_t *running = esp_ota_get_running_partition();
-    if (strcmp(running->label, from) == 0 && strcmp(current, from_version) == 0 &&
-        esp_ota_get_last_invalid_partition() != NULL) {
+    uint8_t crashes = 0;
+    nvs_get_u8(nvs_handle, OTA_NVS_TRIAL_CRASHES_KEY, &crashes);
+    switch (ota_trial_decide(running->label, current, from, from_version, version,
+                             has_invalid_partition, reset_was_crash(), &crashes)) {
+    case OTA_TRIAL_ROLLED_BACK:
         ESP_LOGW(TAG, "Firmware %s was rolled back; not installing it automatically", version);
         if (version[0]) {
             record_rolled_back(nvs_handle, version);
@@ -560,24 +490,13 @@ void ota_trial_on_boot(void)
         nvs_commit(nvs_handle);
         nvs_close(nvs_handle);
         return;
-    }
-    if (strcmp(running->label, from) == 0 || version_compare(current, version) != 0) {
-        // Not the firmware on trial, and not rolled back from it: flashed by
-        // hand since, which ends the trial
+    case OTA_TRIAL_DROP:
         ESP_LOGI(TAG, "Dropping the trial of %s: running %s", version, current);
         end_trial(nvs_handle);
         nvs_commit(nvs_handle);
         nvs_close(nvs_handle);
         return;
-    }
-
-    uint8_t crashes = 0;
-    nvs_get_u8(nvs_handle, OTA_NVS_TRIAL_CRASHES_KEY, &crashes);
-    if (reset_was_crash() && crashes < UINT8_MAX) {
-        crashes++;
-    }
-
-    if (crashes < OTA_TRIAL_MAX_CRASHES) {
+    case OTA_TRIAL_CONTINUE:
         ESP_LOGI(TAG, "Firmware %s on trial: %u of %d crashes", current, crashes,
                  OTA_TRIAL_MAX_CRASHES);
         nvs_set_u8(nvs_handle, OTA_NVS_TRIAL_CRASHES_KEY, crashes);
@@ -585,6 +504,8 @@ void ota_trial_on_boot(void)
         nvs_close(nvs_handle);
         s_trial_active = true;
         return;
+    case OTA_TRIAL_ROLL_BACK:
+        break;
     }
 
     const esp_partition_t *previous =
