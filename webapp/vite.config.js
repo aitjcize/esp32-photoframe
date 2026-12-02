@@ -22,8 +22,33 @@ function gzipOutput(outDir) {
           writeFileSync(`${path}.gz`, gzipSync(readFileSync(path), { level: 9 }));
         }
       }
+      checkEmbeddedFiles(outDir);
     },
   };
+}
+
+// The firmware embeds and serves the build output by name, so a chunk that
+// appears, disappears or is renamed (a dependency's module renamed, say)
+// breaks the firmware build or leaves the UI requesting a file the frame
+// doesn't have. Fail here, naming the difference, instead.
+function checkEmbeddedFiles(outDir) {
+  const cmake = readFileSync(resolve(__dirname, "../main/CMakeLists.txt"), "utf8");
+  const embedded = [...cmake.matchAll(/"webapp\/([^"]+\.gz)"/g)].map((m) => m[1]);
+  const built = [
+    ...readdirSync(outDir).filter((n) => n.endsWith(".gz")),
+    ...readdirSync(resolve(outDir, "assets"))
+      .filter((n) => n.endsWith(".gz"))
+      .map((n) => `assets/${n}`),
+  ];
+  const missing = embedded.filter((n) => !built.includes(n));
+  const extra = built.filter((n) => !embedded.includes(n));
+  if (missing.length || extra.length) {
+    throw new Error(
+      "The build output no longer matches the files the firmware embeds " +
+        "(main/CMakeLists.txt EMBED_FILES, and their routes in http_server.c): " +
+        `missing ${JSON.stringify(missing)}, not embedded ${JSON.stringify(extra)}`
+    );
+  }
 }
 
 // The frame the dev server proxies /api to: FRAME_HOST=192.168.0.125 (or
@@ -67,7 +92,12 @@ export default defineConfig({
       external: ["/measurement_sample.jpg"],
       output: {
         entryFileNames: "assets/[name].js",
-        chunkFileNames: "assets/[name].js",
+        // Named after the library, not the module that imports it, which
+        // the firmware would otherwise have to follow (EMBED_FILES)
+        chunkFileNames: (chunk) =>
+          chunk.moduleIds.some((id) => id.includes("/node_modules/exifreader/"))
+            ? "assets/exif-reader.js"
+            : "assets/[name].js",
         assetFileNames: "assets/[name].[ext]",
       },
     },
