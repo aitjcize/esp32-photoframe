@@ -309,23 +309,53 @@ TEST_F(ProcessingSettingsTest, ToJsonFromJsonRoundTrips)
     EXPECT_STREQ(back.background_color, "black");
 }
 
-// Characterizes current behavior: an over-long string is cut to the field's
-// size - 1 bytes and its last byte is never written, so whether it ends in a
-// NUL depends on what the struct held before. The callers (the settings
-// handler, the config push) start from processing_settings_get_defaults() on
-// an uninitialized stack struct, which doesn't clear those last bytes either.
-TEST_F(ProcessingSettingsTest, FromJsonOverlongStringsLeaveTheLastByteUnwritten)
+// The callers (the settings handler, the config push) start from
+// processing_settings_get_defaults() on an uninitialized stack struct, so the
+// defaults must terminate every field, and an over-long string (which can't
+// be a valid name) is ignored rather than stored without its NUL.
+TEST_F(ProcessingSettingsTest, DefaultsTerminateEveryStringOnADirtyStruct)
 {
     processing_settings_t s;
     memset(&s, 0xAA, sizeof(s));
     processing_settings_get_defaults(&s);
-    EXPECT_EQ(static_cast<unsigned char>(s.tone_mode[sizeof(s.tone_mode) - 1]), 0xAA);
+    EXPECT_STREQ(s.tone_mode, "contrast");
+    EXPECT_STREQ(s.dither_algorithm, "floyd-steinberg");
+    EXPECT_STREQ(s.scale_mode, "cover");
+    EXPECT_STREQ(s.background_color, "white");
+    EXPECT_NE(memchr(s.color_method, '\0', sizeof(s.color_method)), nullptr);
+}
 
-    cJSON *json = Parse(R"({"toneMode":"abcdefghijklmnopqrstuvwxyz"})");
+TEST_F(ProcessingSettingsTest, FromJsonIgnoresOverlongStrings)
+{
+    processing_settings_t s;
+    memset(&s, 0xAA, sizeof(s));
+    processing_settings_get_defaults(&s);
+
+    cJSON *json =
+        Parse(R"({"toneMode":"abcdefghijklmnopqrstuvwxyz","colorMethod":"abcdefghij",)"
+              R"("ditherAlgorithm":"abcdefghijklmnopqrstuvwxyz","scaleMode":"abcdefghij",)"
+              R"("backgroundColor":"abcdefghijklmnop"})");
     processing_settings_from_json(json, &s);
     cJSON_Delete(json);
-    EXPECT_EQ(memcmp(s.tone_mode, "abcdefghijklmno", sizeof(s.tone_mode) - 1), 0);
-    EXPECT_EQ(static_cast<unsigned char>(s.tone_mode[sizeof(s.tone_mode) - 1]), 0xAA);
+    EXPECT_STREQ(s.tone_mode, "contrast");
+    EXPECT_STREQ(s.dither_algorithm, "floyd-steinberg");
+    EXPECT_STREQ(s.scale_mode, "cover");
+    EXPECT_STREQ(s.background_color, "white");
+    EXPECT_NE(memchr(s.color_method, '\0', sizeof(s.color_method)), nullptr);
+    EXPECT_LT(strlen(s.color_method), 4u);
+}
+
+TEST_F(ProcessingSettingsTest, FromJsonTakesAStringThatExactlyFills)
+{
+    processing_settings_t s;
+    memset(&s, 0xAA, sizeof(s));
+    processing_settings_get_defaults(&s);
+
+    cJSON *json = Parse(R"({"toneMode":"abcdefghijklmno","colorMethod":"abcdefg"})");
+    processing_settings_from_json(json, &s);
+    cJSON_Delete(json);
+    EXPECT_STREQ(s.tone_mode, "abcdefghijklmno");
+    EXPECT_STREQ(s.color_method, "abcdefg");
 }
 
 // --- color palette --------------------------------------------------------------

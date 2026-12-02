@@ -35,17 +35,19 @@ void processing_settings_get_defaults(processing_settings_t *settings)
     bool grayscale = strncmp(BOARD_HAL_DISPLAY_TYPE, "gc", 2) == 0;
     settings->exposure = 1.0f;
     settings->saturation = grayscale ? 0.0f : 1.0f;
-    strncpy(settings->tone_mode, "contrast", sizeof(settings->tone_mode) - 1);
+    snprintf(settings->tone_mode, sizeof(settings->tone_mode), "%s", "contrast");
     settings->contrast = grayscale ? 1.1f : 1.0f;
     settings->strength = 0.9f;
     settings->shadow_boost = 0.0f;
     settings->highlight_compress = 1.5f;
     settings->midpoint = 0.5f;
-    strncpy(settings->color_method, grayscale ? "lab" : "rgb", sizeof(settings->color_method) - 1);
-    strncpy(settings->dither_algorithm, "floyd-steinberg", sizeof(settings->dither_algorithm) - 1);
+    snprintf(settings->color_method, sizeof(settings->color_method), "%s",
+             grayscale ? "lab" : "rgb");
+    snprintf(settings->dither_algorithm, sizeof(settings->dither_algorithm), "%s",
+             "floyd-steinberg");
     settings->compress_dynamic_range = true;
-    strncpy(settings->scale_mode, "cover", sizeof(settings->scale_mode) - 1);
-    strncpy(settings->background_color, "white", sizeof(settings->background_color) - 1);
+    snprintf(settings->scale_mode, sizeof(settings->scale_mode), "%s", "cover");
+    snprintf(settings->background_color, sizeof(settings->background_color), "%s", "white");
 }
 
 dither_algorithm_t processing_settings_get_dithering_algorithm(void)
@@ -203,6 +205,15 @@ esp_err_t processing_settings_load(processing_settings_t *settings)
     return ESP_OK;
 }
 
+// A value that doesn't fit its field can't be one of the names it holds, so
+// it is ignored rather than cut short; what's stored always ends in a NUL
+static void copy_setting_string(char *dst, size_t size, const char *src)
+{
+    if (strlen(src) < size) {
+        memcpy(dst, src, strlen(src) + 1);
+    }
+}
+
 void processing_settings_from_json(cJSON *json, processing_settings_t *settings)
 {
     cJSON *item;
@@ -211,7 +222,7 @@ void processing_settings_from_json(cJSON *json, processing_settings_t *settings)
     if ((item = cJSON_GetObjectItem(json, "saturation")) && cJSON_IsNumber(item))
         settings->saturation = (float) item->valuedouble;
     if ((item = cJSON_GetObjectItem(json, "toneMode")) && cJSON_IsString(item))
-        strncpy(settings->tone_mode, item->valuestring, sizeof(settings->tone_mode) - 1);
+        copy_setting_string(settings->tone_mode, sizeof(settings->tone_mode), item->valuestring);
     if ((item = cJSON_GetObjectItem(json, "contrast")) && cJSON_IsNumber(item))
         settings->contrast = (float) item->valuedouble;
     if ((item = cJSON_GetObjectItem(json, "strength")) && cJSON_IsNumber(item))
@@ -223,15 +234,16 @@ void processing_settings_from_json(cJSON *json, processing_settings_t *settings)
     if ((item = cJSON_GetObjectItem(json, "midpoint")) && cJSON_IsNumber(item))
         settings->midpoint = (float) item->valuedouble;
     if ((item = cJSON_GetObjectItem(json, "colorMethod")) && cJSON_IsString(item))
-        strncpy(settings->color_method, item->valuestring, sizeof(settings->color_method) - 1);
+        copy_setting_string(settings->color_method, sizeof(settings->color_method),
+                            item->valuestring);
     if ((item = cJSON_GetObjectItem(json, "compressDynamicRange")) && cJSON_IsBool(item))
         settings->compress_dynamic_range = cJSON_IsTrue(item);
     if ((item = cJSON_GetObjectItem(json, "ditherAlgorithm")) && cJSON_IsString(item))
-        strncpy(settings->dither_algorithm, item->valuestring,
-                sizeof(settings->dither_algorithm) - 1);
+        copy_setting_string(settings->dither_algorithm, sizeof(settings->dither_algorithm),
+                            item->valuestring);
     if ((item = cJSON_GetObjectItem(json, "scaleMode")) && cJSON_IsString(item) &&
         (strcmp(item->valuestring, "cover") == 0 || strcmp(item->valuestring, "fit") == 0))
-        strncpy(settings->scale_mode, item->valuestring, sizeof(settings->scale_mode) - 1);
+        snprintf(settings->scale_mode, sizeof(settings->scale_mode), "%s", item->valuestring);
     if ((item = cJSON_GetObjectItem(json, "backgroundColor")) && cJSON_IsString(item)) {
         // Allowlist: guarantees termination and rejects unsupported names
         // (the letterbox background is white or black only)
