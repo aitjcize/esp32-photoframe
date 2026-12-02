@@ -5,7 +5,7 @@
 
 import fs from "fs";
 import { loadImage, createCanvas } from "canvas";
-import exifParser from "exif-parser";
+import ExifReader from "exifreader";
 import heicConvert from "heic-convert";
 import {
   processImage,
@@ -60,35 +60,81 @@ export function buildPalette(devicePalette, grayscale, grayLevels = 16) {
 }
 
 /**
- * Load image with HEIC support
- * @param {string} imagePath - Path to image file
- * @returns {Promise<Image>} Loaded image
+ * A JPEG with its EXIF (APP1 "Exif") segments removed, so the decoder can't
+ * apply the orientation itself; any other buffer is returned as is.
+ *
+ * node-canvas's loadImage() applies a JPEG's EXIF orientation only for some
+ * metadata layouts (it gives up when, say, an APP2 ICC profile comes first)
+ * and never for PNG's eXIf or WebP. Decoding without the tag and applying
+ * the orientation read with ExifReader keeps it applied exactly once.
+ * (epaper-image-convert's withoutJpegExif, until a release has it.)
+ *
+ * @param {Buffer} buffer - The encoded image
+ * @returns {Buffer}
  */
-async function loadImageWithHeicSupport(imagePath) {
-  const ext = imagePath.toLowerCase();
-  if (ext.endsWith(".heic") || ext.endsWith(".heif")) {
-    const inputBuffer = fs.readFileSync(imagePath);
-    const outputBuffer = await heicConvert({
-      buffer: inputBuffer,
-      format: "JPEG",
-      quality: 1,
-    });
-    return await loadImage(outputBuffer);
+export function withoutJpegExif(buffer) {
+  if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) {
+    return buffer;
   }
-  return await loadImage(imagePath);
+  const kept = [buffer.subarray(0, 2)];
+  let pos = 2;
+  while (pos + 4 <= buffer.length && buffer[pos] === 0xff) {
+    const marker = buffer[pos + 1];
+    // Start of scan: the entropy-coded data follows; keep the rest as is
+    if (marker === 0xda) break;
+    const length = (buffer[pos + 2] << 8) | buffer[pos + 3];
+    const end = pos + 2 + length;
+    if (length < 2 || end > buffer.length) break;
+    const isExif =
+      marker === 0xe1 &&
+      length >= 8 &&
+      buffer.toString("latin1", pos + 4, pos + 8) === "Exif";
+    if (!isExif) kept.push(buffer.subarray(pos, end));
+    pos = end;
+  }
+  kept.push(buffer.subarray(pos));
+  return Buffer.concat(kept);
 }
 
 /**
- * Get EXIF orientation from image file
+ * The encoded bytes to decode: a HEIC/HEIF file converted to JPEG, any
+ * other file as stored
  * @param {string} imagePath - Path to image file
+ * @returns {Promise<Buffer>}
+ */
+async function readImageBytes(imagePath) {
+  const ext = imagePath.toLowerCase();
+  const inputBuffer = fs.readFileSync(imagePath);
+  if (ext.endsWith(".heic") || ext.endsWith(".heif")) {
+    // libheif applies the HEIF's own rotation while converting, and the JPEG
+    // it writes carries no EXIF to apply again
+    return Buffer.from(
+      await heicConvert({
+        buffer: inputBuffer,
+        format: "JPEG",
+        quality: 1,
+      }),
+    );
+  }
+  return inputBuffer;
+}
+
+/**
+ * Get the EXIF orientation of an encoded image (JPEG, PNG eXIf, WebP, ...)
+ * @param {Buffer} buffer - The encoded image
  * @returns {number} EXIF orientation value (1-8)
  */
-function getExifOrientation(imagePath) {
+function getExifOrientation(buffer) {
   try {
-    const buffer = fs.readFileSync(imagePath);
-    const parser = exifParser.create(buffer);
-    const result = parser.parse();
-    return result.tags.Orientation || 1;
+    // From the EXIF block itself: ExifReader's flattened tags hold XMP's
+    // tiff:Orientation, as a string, when the file carries both
+    const tags = ExifReader.load(buffer, { expanded: true });
+    const orientation = Number(
+      tags.exif?.Orientation?.value ?? tags.xmp?.Orientation?.value,
+    );
+    return Number.isInteger(orientation) && orientation >= 1 && orientation <= 8
+      ? orientation
+      : 1;
   } catch (error) {
     return 1;
   }
@@ -130,14 +176,16 @@ export async function processImagePipeline(
     grayLevels = 16,
   } = options;
 
-  // Load image (with HEIC conversion if needed)
-  const img = await loadImageWithHeicSupport(imagePath);
+  // Load image (with HEIC conversion if needed). The decoder gets no EXIF to
+  // orient by: the orientation is applied below, once, for every format.
+  const bytes = await readImageBytes(imagePath);
+  const img = await loadImage(withoutJpegExif(bytes));
   let canvas = createCanvas(img.width, img.height);
   const ctx = canvas.getContext("2d");
   ctx.drawImage(img, 0, 0);
 
   // Apply EXIF orientation
-  const exifOrientation = getExifOrientation(imagePath);
+  const exifOrientation = getExifOrientation(bytes);
   if (exifOrientation > 1) {
     if (verbose) {
       console.log(`  Applying EXIF orientation: ${exifOrientation}`);

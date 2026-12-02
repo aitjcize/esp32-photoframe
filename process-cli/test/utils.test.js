@@ -14,12 +14,19 @@ import {
   getDefaultParams,
   makeGrayscale,
 } from "@aitjcize/epaper-image-convert";
-import { buildPalette, processImagePipeline } from "../utils.js";
+import {
+  buildPalette,
+  processImagePipeline,
+  withoutJpegExif,
+} from "../utils.js";
 import {
   splitCanvas,
   gradientCanvas,
   pixelAt,
+  withApp2First,
+  withXmpOrientation,
   withExifOrientation,
+  withPngExifOrientation,
 } from "./helpers/images.js";
 
 let tmpDir;
@@ -137,31 +144,72 @@ describe("processImagePipeline", () => {
     expect(logged()).not.toContain("Applying EXIF orientation");
   });
 
-  // KNOWN BUG: node-canvas 3.x loadImage() already honors the JPEG EXIF
-  // orientation, and processImagePipeline applies it again, so a 90-degree
-  // photo ends up upside down (and 180 not rotated). These record the correct
-  // result; drop `.failing` once the second application is removed.
-  test.failing.each([
-    // [orientation, top-left is, top-right is]
-    [3, "blue", "red"],
-    [6, "red", "red"], // 90 CW: left half on top
-    [8, "blue", "blue"], // 90 CCW: left half at the bottom
-  ])(
-    "applies EXIF orientation %i exactly once",
-    async (o, topLeft, topRight) => {
-      const { originalCanvas } = await processImagePipeline(
-        splitJpeg(o),
-        params,
-        60,
-        60,
-        null,
-        { skipDithering: true },
-      );
-      const check = { red: isRed, blue: isBlue };
-      expect(check[topLeft](pixelAt(originalCanvas, 2, 2))).toBe(true);
-      expect(check[topRight](pixelAt(originalCanvas, 57, 2))).toBe(true);
-    },
-  );
+  // node-canvas's loadImage() orients some JPEG layouts itself and not others
+  // (nor PNG's eXIf): the pipeline decodes without the EXIF and applies the
+  // orientation once, whatever the format and layout.
+  const splitPng = (o) => {
+    const file = tmp(`split-${o}.png`);
+    const png = splitCanvas(120, 80, "#ff0000", "#0000ff").toBuffer(
+      "image/png",
+    );
+    fs.writeFileSync(file, withPngExifOrientation(png, o));
+    return file;
+  };
+  const splitJpegApp2First = (o) => {
+    const file = tmp(`split-app2-${o}.jpg`);
+    fs.writeFileSync(file, withApp2First(fs.readFileSync(splitJpeg(o))));
+    return file;
+  };
+  const splitJpegWithXmp = (o) => {
+    const file = tmp(`split-xmp-${o}.jpg`);
+    fs.writeFileSync(
+      file,
+      withXmpOrientation(fs.readFileSync(splitJpeg(o)), o),
+    );
+    return file;
+  };
+
+  describe.each([
+    ["a JPEG", splitJpeg],
+    ["a JPEG with an ICC profile ahead of its EXIF", splitJpegApp2First],
+    ["a JPEG whose XMP repeats the EXIF orientation", splitJpegWithXmp],
+    ["a PNG with an eXIf chunk", splitPng],
+  ])("%s", (_label, make) => {
+    test.each([
+      // [orientation, top-left is, top-right is]
+      [3, "blue", "red"],
+      [6, "red", "red"], // 90 CW: left half on top
+      [8, "blue", "blue"], // 90 CCW: left half at the bottom
+    ])(
+      "gets EXIF orientation %i applied exactly once",
+      async (o, topLeft, topRight) => {
+        const { originalCanvas } = await processImagePipeline(
+          make(o),
+          params,
+          60,
+          60,
+          null,
+          { skipDithering: true },
+        );
+        const check = { red: isRed, blue: isBlue };
+        expect(check[topLeft](pixelAt(originalCanvas, 2, 2))).toBe(true);
+        expect(check[topRight](pixelAt(originalCanvas, 57, 2))).toBe(true);
+      },
+    );
+  });
+
+  test("withoutJpegExif drops only the EXIF segments of a JPEG", () => {
+    const jpeg = splitCanvas(16, 16, "#ff0000", "#0000ff").toBuffer(
+      "image/jpeg",
+    );
+    expect(withoutJpegExif(withExifOrientation(jpeg, 6))).toEqual(jpeg);
+    const app2 = withApp2First(jpeg);
+    expect(
+      withoutJpegExif(withApp2First(withExifOrientation(jpeg, 3))),
+    ).toEqual(app2);
+    const png = splitCanvas(16, 16, "#ff0000", "#0000ff").toBuffer("image/png");
+    expect(withoutJpegExif(png)).toBe(png);
+  });
 
   test.each([
     // [source WxH, panel WxH, rotated]
@@ -223,6 +271,6 @@ describe("processImagePipeline", () => {
   test("rejects a missing file", async () => {
     await expect(
       processImagePipeline(tmp("missing.png"), params, 40, 24),
-    ).rejects.toThrow("No such file or directory");
+    ).rejects.toThrow(/no such file or directory/i);
   });
 });

@@ -17,7 +17,7 @@
     "@aitjcize/epaper-image-convert": "^0.1.22",
     "canvas": "^3.2.1",
     "commander": "^11.1.0",
-    "exif-parser": "^0.1.12",
+    "exifreader": "^4.57.0",
     "form-data": "^4.0.0",
     "heic-convert": "^2.1.0",
     "node-fetch": "^3.3.2"
