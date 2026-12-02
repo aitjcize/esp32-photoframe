@@ -17,12 +17,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from boards import (  # noqa: E402
-    BOARD_TARGET,
-    BOARDS,
-    board_flash_args,
-    board_flash_size,
-)
+import boards  # noqa: E402
 
 # One board per panel driver and chip: enough to compile every driver and
 # board HAL path on a pull request.
@@ -37,14 +32,16 @@ PR_SUBSET = {
 
 
 def cmd_list(args):
-    boards = [b["id"] for b in BOARDS if BOARD_TARGET[b["id"]] == args.target]
+    ids = [
+        b["id"] for b in boards.BOARDS if boards.BOARD_TARGET[b["id"]] == args.target
+    ]
     if args.subset:
-        boards = [b for b in boards if b in PR_SUBSET]
-    print(" ".join(boards))
+        ids = [b for b in ids if b in PR_SUBSET]
+    print(" ".join(ids))
 
 
 def cmd_package(args):
-    chip, bootloader_offset = board_flash_args(args.board)
+    chip, bootloader_offset = boards.board_flash_args(args.board)
     build = args.build_dir
     os.makedirs("firmware", exist_ok=True)
     os.makedirs("elf", exist_ok=True)
@@ -61,7 +58,7 @@ def cmd_package(args):
             "--flash_freq",
             "80m",
             "--flash_size",
-            board_flash_size(args.board),
+            boards.board_flash_size(args.board),
             bootloader_offset,
             os.path.join(build, "bootloader", "bootloader.bin"),
             "0x8000",
@@ -90,7 +87,7 @@ def main():
     p.add_argument("--subset", action="store_true")
     p.set_defaults(func=cmd_list)
     p = sub.add_parser("package")
-    p.add_argument("--board", required=True, choices=sorted(BOARD_TARGET))
+    p.add_argument("--board", required=True, choices=sorted(boards.BOARD_TARGET))
     p.add_argument("--build-dir", required=True)
     p.add_argument("--version", required=True)
     p.set_defaults(func=cmd_package)
