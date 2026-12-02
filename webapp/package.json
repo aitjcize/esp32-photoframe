@@ -21,7 +21,7 @@
     "mock-frame": "node e2e/mock-frame/server.mjs"
   },
   "dependencies": {
-    "@aitjcize/epaper-image-convert": "^0.1.22",
+    "@aitjcize/epaper-image-convert": "^0.1.23",
     "@mdi/js": "^7.4.47",
     "pinia": "^2.1.7",
     "upng-js": "^2.1.0",
