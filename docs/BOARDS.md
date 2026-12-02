@@ -10,7 +10,7 @@ is in the [README](../README.md#supported-hardware).
 | Waveshare PhotoPainter | SHTC3 | PCF85063 | AXP2101 PMIC |
 | Seeed Studio XIAO EE02 / EE04 | — | — | ADC |
 | Seeed Studio XIAO EE03 | SHT40 | — | ADC |
-| Seeed Studio reTerminal E1002 / E1003 / E1004 | SHT40 | PCF8563 | ADC, SY6974B charger |
+| Seeed Studio reTerminal E1001 / E1002 / E1003 / E1004 | SHT40 | PCF8563 | ADC, SY6974B charger |
 | M5Stack M5Paper v1.1 | SHT30 | BM8563 | ADC |
 
 ## Storage
@@ -39,12 +39,13 @@ flexible one), so the same firmware runs on both. The touchscreen is not used.
   for the discussion and for owners who had their board replaced.
 - **Staying awake on USB power**: a frame on deep sleep stays awake while it
   knows it is on external power. How it knows depends on the board:
-  - The **reTerminal E1002 (V1.2 and later), E1003 and E1004** read their
-    SY6974B charger, and the **PhotoPainter** its power management IC, so any USB input
-    keeps them awake: a computer, a charger or a power bank.
-  - The **XIAO EE02, EE03 and EE04**, and **reTerminal E1002 boards older than
-    V1.2** (with the ETA6003 charger), can only detect a USB connection to a
-    **computer**. A charger or power bank does not keep them awake.
+  - The **reTerminal E1001 and E1002 (V1.2 and later), E1003 and E1004** read
+    their SY6974B charger, and the **PhotoPainter** its power management IC, so
+    any USB input keeps them awake: a computer, a charger or a power bank.
+  - The **XIAO EE02, EE03 and EE04**, and **reTerminal E1001 and E1002 boards
+    older than V1.2** (with the ETA6003 charger), can only detect a USB
+    connection to a **computer**. A charger or power bank does not keep them
+    awake.
   - The **M5Paper** cannot detect USB power at all.
 
   **Workaround** (for the last two groups): to keep the frame reachable on a

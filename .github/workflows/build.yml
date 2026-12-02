@@ -24,7 +24,7 @@ jobs:
       contents: write
     strategy:
       matrix:
-        board: [waveshare_photopainter_73, seeedstudio_xiao_ee02, seeedstudio_reterminal_e1002, seeedstudio_xiao_ee04, seeedstudio_reterminal_e1004, seeedstudio_reterminal_e1003, seeedstudio_xiao_ee03, m5stack_m5paper_v11]
+        board: [waveshare_photopainter_73, seeedstudio_xiao_ee02, seeedstudio_reterminal_e1002, seeedstudio_xiao_ee04, seeedstudio_reterminal_e1004, seeedstudio_reterminal_e1003, seeedstudio_xiao_ee03, m5stack_m5paper_v11, seeedstudio_reterminal_e1001]
         include:
           # bootloader_offset differs by chip family: 0x1000 on the ESP32,
           # 0x0 on the ESP32-S3.
@@ -34,6 +34,10 @@ jobs:
             bootloader_offset: '0x0'
           - board: seeedstudio_xiao_ee02
             flash_size: 16MB
+            target: esp32s3
+            bootloader_offset: '0x0'
+          - board: seeedstudio_reterminal_e1001
+            flash_size: 32MB
             target: esp32s3
             bootloader_offset: '0x0'
           - board: seeedstudio_reterminal_e1002
@@ -172,6 +176,8 @@ jobs:
           firmware-artifacts/esp32-photoframe-waveshare_photopainter_73.bin
           firmware-artifacts/photoframe-firmware-seeedstudio_xiao_ee02-merged.bin
           firmware-artifacts/esp32-photoframe-seeedstudio_xiao_ee02.bin
+          firmware-artifacts/photoframe-firmware-seeedstudio_reterminal_e1001-merged.bin
+          firmware-artifacts/esp32-photoframe-seeedstudio_reterminal_e1001.bin
           firmware-artifacts/photoframe-firmware-seeedstudio_reterminal_e1002-merged.bin
           firmware-artifacts/esp32-photoframe-seeedstudio_reterminal_e1002.bin
           firmware-artifacts/photoframe-firmware-seeedstudio_xiao_ee04-merged.bin
@@ -186,6 +192,7 @@ jobs:
           firmware-artifacts/esp32-photoframe-m5stack_m5paper_v11.bin
           elf-artifacts/waveshare_photopainter_73-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_xiao_ee02-${{ github.ref_name }}.elf
+          elf-artifacts/seeedstudio_reterminal_e1001-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_reterminal_e1002-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_xiao_ee04-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_reterminal_e1004-${{ github.ref_name }}.elf
@@ -208,8 +215,9 @@ jobs:
           ### Manually
           Writing a merged binary at 0x0 resets every setting, WiFi included (stored photos are kept).
           Choose the appropriate merged binary for your board:
-          - `photoframe-firmware-waveshare_photopainter_73-merged.bin`: For Waveshare 7.3" 7-color e-paper
+          - `photoframe-firmware-waveshare_photopainter_73-merged.bin`: For Waveshare PhotoPainter (7.3" 6-color)
           - `photoframe-firmware-seeedstudio_xiao_ee02-merged.bin`: For Seeed XIAO EE02
+          - `photoframe-firmware-seeedstudio_reterminal_e1001-merged.bin`: For Seeed reTerminal E1001 (7.5" 4-level grayscale)
           - `photoframe-firmware-seeedstudio_reterminal_e1002-merged.bin`: For Seeed reTerminal E1002
           - `photoframe-firmware-seeedstudio_xiao_ee04-merged.bin`: For Seeed XIAO EE04
           - `photoframe-firmware-seeedstudio_reterminal_e1004-merged.bin`: For Seeed reTerminal E1004
@@ -300,7 +308,7 @@ jobs:
         fi
         echo "Stable version: ${STABLE_TAG:-none}"
 
-        BOARDS="waveshare_photopainter_73 seeedstudio_xiao_ee02 seeedstudio_reterminal_e1002 seeedstudio_xiao_ee04 seeedstudio_reterminal_e1004 seeedstudio_reterminal_e1003 seeedstudio_xiao_ee03 m5stack_m5paper_v11"
+        BOARDS="waveshare_photopainter_73 seeedstudio_xiao_ee02 seeedstudio_reterminal_e1002 seeedstudio_xiao_ee04 seeedstudio_reterminal_e1004 seeedstudio_reterminal_e1003 seeedstudio_xiao_ee03 m5stack_m5paper_v11 seeedstudio_reterminal_e1001"
 
         for board in $BOARDS; do
           mkdir -p "demo/$board"

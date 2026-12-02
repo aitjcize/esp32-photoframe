@@ -16,7 +16,7 @@ BOARD_DIMENSIONS = {b["id"]: tuple(b["resolution"]) for b in BOARDS}
 # named on screens that tell the user to press or hold it.
 BOARD_WAKE_KEY = {b["id"]: b["wake_key"] for b in BOARDS}
 
-# Display color model per board: "gc16" (16-level grayscale), "spectra6" (6-color,
+# Display color model per board: "gc16" / "gc4" (16- / 4-level grayscale), "spectra6" (6-color,
 # the default). Used to pick the dithering palette for splash generation, etc.
 BOARD_DISPLAY_TYPE = {b["id"]: b.get("display_type", "spectra6") for b in BOARDS}
 

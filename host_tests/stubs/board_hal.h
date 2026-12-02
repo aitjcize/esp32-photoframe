@@ -11,7 +11,7 @@ extern "C" {
 
 extern int test_board_display_width;
 extern int test_board_display_height;
-extern const char *test_board_display_type;  // "spectra6" or "gc16"
+extern const char *test_board_display_type;  // "spectra6", "gc16" or "gc4"
 
 #define BOARD_HAL_DISPLAY_WIDTH test_board_display_width
 #define BOARD_HAL_DISPLAY_HEIGHT test_board_display_height

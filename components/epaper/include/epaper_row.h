@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -23,3 +24,12 @@ void epaper_row_reverse_words(uint8_t *dst, const uint8_t *src, size_t n);
 // reversed. The same as epaper_row_reverse_pixels followed by
 // epaper_row_reverse_words, in one pass.
 void epaper_row_reverse_pixels_in_words(uint8_t *dst, const uint8_t *src, size_t n);
+
+// Split a row of `width` pixels (a multiple of 8) into the two 1-bit planes a
+// UC8179 takes in its 4-gray mode. Each 4-bit pixel is rounded to one of four
+// levels, 0 = black .. 3 = white; old_plane gets the inverted low bit of the
+// level and new_plane the inverted high bit, 8 pixels per byte with the first
+// pixel in the top bit. With mirror set, the row is taken right to left.
+// old_plane and new_plane each take width / 8 bytes.
+void epaper_row_gray4_planes(uint8_t *old_plane, uint8_t *new_plane, const uint8_t *src,
+                             size_t width, bool mirror);

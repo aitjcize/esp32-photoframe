@@ -84,6 +84,15 @@ static bool board_is_grayscale(void)
     return strncmp(BOARD_HAL_DISPLAY_TYPE, "gc", 2) == 0;
 }
 
+// Spacing between the ramp levels a grayscale panel shows: every level on a
+// GC16 panel, levels 0, 5, 10 and 15 on a 4-gray ("gc4") one. Measured and
+// theoretical ramps stay 16 entries long either way, so a level is always
+// the framebuffer nibble.
+static int gray_step(void)
+{
+    return strcmp(BOARD_HAL_DISPLAY_TYPE, "gc4") == 0 ? 5 : 1;
+}
+
 // CIE L* (0..100) of a relative luminance Y (0..1)
 static float lstar_from_y(float y)
 {
@@ -270,12 +279,13 @@ static int find_closest_color(uint8_t r, uint8_t g, uint8_t b, const rgb_t *pal)
     return closest;
 }
 
-static int find_closest_gray16(uint8_t r, uint8_t g, uint8_t b)
+static int find_closest_gray(uint8_t r, uint8_t g, uint8_t b)
 {
     int min_dist = INT_MAX;
     int closest = 15;
+    int step = gray_step();
 
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < 16; i += step) {
         int dr = r - gray_measured[i].r;
         int dg = g - gray_measured[i].g;
         int db = b - gray_measured[i].b;
@@ -414,8 +424,8 @@ static void dither_row(dither_state_t *st, uint8_t *row)
         int level;
         const rgb_t *out;
         if (st->grayscale) {
-            level = find_closest_gray16(linear_to_srgb(w[0]), linear_to_srgb(w[1]),
-                                        linear_to_srgb(w[2]));
+            level =
+                find_closest_gray(linear_to_srgb(w[0]), linear_to_srgb(w[1]), linear_to_srgb(w[2]));
             out = &gray_theoretical[level];
         } else {
             level = find_closest_color((uint8_t) (w[0] + 0.5f), (uint8_t) (w[1] + 0.5f),
@@ -603,7 +613,7 @@ static void geometry_init(geometry_t *geo, const uint8_t *src, int src_w, int sr
         if (board_is_grayscale()) {
             // Grayscale output palette: quantize the background to its ramp
             // level the same way content pixels are matched
-            int level = find_closest_gray16(geo->bg[0], geo->bg[1], geo->bg[2]);
+            int level = find_closest_gray(geo->bg[0], geo->bg[1], geo->bg[2]);
             geo->bg_out[0] = gray_theoretical[level].r;
             geo->bg_out[1] = gray_theoretical[level].g;
             geo->bg_out[2] = gray_theoretical[level].b;
@@ -1573,8 +1583,9 @@ esp_err_t image_processor_process(const char *input_path, const char *output_pat
 static bool pixel_in_output_palette(uint8_t r, uint8_t g, uint8_t b)
 {
     if (board_is_grayscale()) {
-        // GC16: every ramp level is a neutral multiple of 17 (0, 17, ... 255)
-        return r == g && g == b && r % 17 == 0;
+        // Every ramp level is a neutral multiple of 17 (0, 17, ... 255); a
+        // 4-gray panel shows every fifth of them (0, 85, 170, 255)
+        return r == g && g == b && r % (17 * gray_step()) == 0;
     }
     for (int i = 0; i < 7; i++) {
         if (i == 4)

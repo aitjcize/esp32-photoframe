@@ -79,6 +79,12 @@ bool InGc16Palette(const Rgb &c)
     return c.r == c.g && c.g == c.b && c.r % 17 == 0;
 }
 
+// A 4-gray panel shows every fifth ramp level: 0, 85, 170, 255
+bool InGc4Palette(const Rgb &c)
+{
+    return c.r == c.g && c.g == c.b && c.r % 85 == 0;
+}
+
 // Encode an RGB(A) image as a PNG in memory using a per-pixel generator.
 using PixelFn = std::function<Rgb(int x, int y)>;
 
@@ -666,6 +672,67 @@ TEST_F(Gc16PipelineTest, PhotoStaysInGrayRamp)
     });
     Processed p = RunPipeline(png);
     EXPECT_TRUE(p.allInPalette(InGc16Palette));
+}
+
+// --- 4-gray panels (reTerminal E1001) --------------------------------------
+
+class Gc4PipelineTest : public ImagePipelineTest
+{
+   protected:
+    void SetUp() override
+    {
+        ImagePipelineTest::SetUp();
+        test_board_display_type = "gc4";
+        ASSERT_EQ(image_processor_init(), ESP_OK);
+    }
+};
+
+TEST_F(Gc4PipelineTest, FourLevelRampRendersVerbatim)
+{
+    // 4 vertical bands at the levels the panel shows
+    auto ramp = [](int x, int y) {
+        (void) y;
+        uint8_t v = uint8_t((x * 4 / 800) * 85);
+        return Rgb{v, v, v};
+    };
+    Processed p = RunPngFile(EncodePng(800, 480, ramp));
+    ASSERT_EQ(p.w, 800);
+    ASSERT_EQ(p.h, 480);
+    EXPECT_EQ(p.mismatches(ramp), 0u);
+}
+
+TEST_F(Gc4PipelineTest, SixteenLevelRampIsDitheredToFourLevels)
+{
+    // A picture processed for a GC16 panel fails the processed-image check
+    // and is dithered again, to the panel's four levels
+    auto ramp = [](int x, int y) {
+        (void) y;
+        uint8_t v = uint8_t((x * 16 / 800) * 17);
+        return Rgb{v, v, v};
+    };
+    Processed p = RunPngFile(EncodePng(800, 480, ramp));
+    EXPECT_TRUE(p.allInPalette(InGc4Palette));
+}
+
+TEST_F(Gc4PipelineTest, SolidWhiteAndBlackStay)
+{
+    Processed w = RunPipeline(EncodePng(800, 480, [](int, int) { return kWhite; }));
+    EXPECT_GT(w.fraction(kWhite), 0.999);
+    Processed b = RunPipeline(EncodePng(800, 480, [](int, int) { return kBlack; }));
+    EXPECT_GT(b.fraction(kBlack), 0.999);
+}
+
+TEST_F(Gc4PipelineTest, PhotoStaysInFourLevels)
+{
+    auto png = EncodePng(1600, 960, [](int x, int y) {
+        return Rgb{uint8_t((x * 7 + y * 3) % 256), uint8_t((x * 2 + y * 11) % 256),
+                   uint8_t((x * 5 + y * 5) % 256)};
+    });
+    Processed p = RunPipeline(png);
+    EXPECT_TRUE(p.allInPalette(InGc4Palette));
+    // A mid-tone source mixes the levels rather than collapsing to one
+    EXPECT_LT(p.fraction(kWhite), 0.9);
+    EXPECT_LT(p.fraction(kBlack), 0.9);
 }
 
 }  // namespace

@@ -1116,33 +1116,32 @@ void Paint_DrawCalibrationPattern(void)
     }
 }
 
-void Paint_DrawGrayscaleCalibrationPattern(void)
+void Paint_DrawGrayscaleCalibrationPattern(UBYTE levels)
 {
-    // 16 equal bars stepping the raw GC16 hardware levels 0 (black) .. 15
-    // (white). The nibble written by Paint_SetPixel IS the gray level, so this
-    // shows the panel's true per-level response -- the ground truth for tuning
-    // the grayscale calibration (black/white luminance + gamma) against. Bars
-    // run along the longer axis so each stays a reasonable width.
+    // `levels` equal bars stepping the raw hardware levels from black to
+    // white: 16 on a GC16 panel, 4 (nibbles 0, 5, 10, 15) on a 4-gray one. The
+    // nibble written by Paint_SetPixel IS the gray level, so this shows the
+    // panel's true per-level response -- the ground truth for tuning the
+    // grayscale calibration (black/white luminance + gamma) against. Bars run
+    // along the longer axis so each stays a reasonable width.
     UWORD width = Paint.Width;
     UWORD height = Paint.Height;
+    if (levels < 2 || levels > 16)
+        levels = 16;
 
-    if (width >= height) {
-        UWORD bar = width / 16;
-        for (UWORD x = 0; x < width; x++) {
-            UBYTE level = (bar > 0) ? (UBYTE) (x / bar) : 0;
-            if (level > 15)
-                level = 15;
+    UWORD length = (width >= height) ? width : height;
+    UWORD bar = length / levels;
+    for (UWORD i = 0; i < length; i++) {
+        UWORD step = (bar > 0) ? i / bar : 0;
+        if (step > levels - 1)
+            step = levels - 1;
+        UBYTE level = (UBYTE) (step * 15 / (levels - 1));
+        if (width >= height) {
             for (UWORD y = 0; y < height; y++)
-                Paint_SetPixel(x, y, level);
-        }
-    } else {
-        UWORD bar = height / 16;
-        for (UWORD y = 0; y < height; y++) {
-            UBYTE level = (bar > 0) ? (UBYTE) (y / bar) : 0;
-            if (level > 15)
-                level = 15;
+                Paint_SetPixel(i, y, level);
+        } else {
             for (UWORD x = 0; x < width; x++)
-                Paint_SetPixel(x, y, level);
+                Paint_SetPixel(x, i, level);
         }
     }
 }

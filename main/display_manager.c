@@ -594,10 +594,11 @@ esp_err_t display_manager_show_calibration(void)
     // Re-initialize paint with current orientation
     display_manager_initialize_paint();
 
-    // Draw the calibration pattern directly to the buffer. Grayscale (GC16)
-    // panels get a 16-level gray step wedge instead of the 6-color swatches.
+    // Draw the calibration pattern directly to the buffer. Grayscale panels
+    // get a gray step wedge of the levels they show ("gc16": 16, "gc4": 4)
+    // instead of the 6-color swatches.
     if (display_is_grayscale()) {
-        Paint_DrawGrayscaleCalibrationPattern();
+        Paint_DrawGrayscaleCalibrationPattern(strcmp(BOARD_HAL_DISPLAY_TYPE, "gc4") == 0 ? 4 : 16);
     } else {
         Paint_DrawCalibrationPattern();
     }

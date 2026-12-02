@@ -52,6 +52,19 @@ menu "Board Configuration"
                 Includes an SHT40 sensor for waveform temperature compensation
                 and battery monitoring via ADC. No SD card, no external RTC.
 
+        config BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1001
+            bool "Seeed reTerminal E1001 (7.5\" 4-level gray)"
+            select SDCARD_DRIVER_SPI
+            select SENSOR_DRIVER_SHT40
+            select RTC_DRIVER_PCF8563
+            select EP_DRIVER_UC8179
+            help
+                Driver for Seeed reTerminal E1001 with 7.5" monochrome display
+                (800x480, UC8179) driven in its 4-level gray mode. The same
+                board as the E1002 apart from the panel, so it shares the
+                E1002's board driver.
+                SD card: SPI interface.
+
         config BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1002
             bool "Seeed reTerminal E1002 (Spectra E6)"
             select SDCARD_DRIVER_SPI
@@ -107,7 +120,7 @@ menu "Board Configuration"
 
     config USE_INTERNAL_FLASH_STORAGE
         bool "Use internal flash as storage (LittleFS)"
-        default y if BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE02 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE03 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE04 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1002 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1004
+        default y if BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE02 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE03 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE04 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1001 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1002 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1004
         default n
         help
             Mounts a LittleFS partition from internal flash to use as storage.

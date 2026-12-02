@@ -37,6 +37,16 @@
     "url": "https://wiki.seeedstudio.com/getting_started_with_ee03/"
   },
   {
+    "id": "seeedstudio_reterminal_e1001",
+    "label": "Seeed Studio reTerminal E1001",
+    "wake_key": "Green Button",
+    "display": "7.5\" 4-level grayscale",
+    "resolution": [800, 480],
+    "display_type": "gc4",
+    "storage": "SD (SPI) + Internal flash",
+    "url": "https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/"
+  },
+  {
     "id": "seeedstudio_reterminal_e1002",
     "label": "Seeed Studio reTerminal E1002",
     "wake_key": "Green Button",

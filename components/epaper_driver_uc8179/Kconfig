@@ -1,0 +1,5 @@
+config EP_DRIVER_UC8179
+    bool "UltraChip UC8179 (7.5\" 800x480, 4-level gray)"
+    help
+        Driver for 7.5 inch 800x480 monochrome panels on a UC8179 controller,
+        driven in their 4-level gray mode (Seeed reTerminal E1001).

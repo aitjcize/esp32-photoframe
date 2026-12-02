@@ -58,7 +58,7 @@ static void board_hal_battery_adc_init(void)
 
 esp_err_t board_hal_init(void)
 {
-    ESP_LOGI(TAG, "Initializing reTerminal E1002 Board HAL");
+    ESP_LOGI(TAG, "Initializing %s Board HAL", BOARD_HAL_NAME);
 
     // Release any pad holds latched by the previous deep-sleep cycle so we
     // can reconfigure these outputs during init. Matching `gpio_hold_en()`
@@ -202,7 +202,7 @@ esp_err_t board_hal_init(void)
 
 esp_err_t board_hal_prepare_for_sleep(void)
 {
-    ESP_LOGI(TAG, "Preparing reTerminal E1002 for sleep");
+    ESP_LOGI(TAG, "Preparing %s for sleep", BOARD_HAL_NAME);
 
     // Put SHT40 sensor to sleep before we tear down the I2C bus
     if (sensor_is_available()) {

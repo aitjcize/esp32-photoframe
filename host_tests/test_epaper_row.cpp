@@ -157,3 +157,40 @@ TEST(EpaperRow, It8951ShowsThePictureForEveryCombination)
         EXPECT_EQ(glass(it8951Send(row, rtl, true), rtl), mirrored) << "rtl " << rtl;
     }
 }
+
+// The UC8179 (reTerminal E1001) 4-gray planes: Seeed_GFX's encoding, where the
+// old plane carries the inverted low bit of the level and the new plane the
+// inverted high bit, and both planes all ones is black.
+TEST(EpaperRow, Gray4Planes)
+{
+    // Black, the two grays and white as the processing pipeline writes them
+    // (nibbles 0, 5, 10, 15), then 16-level values rounded to the nearest
+    Row row = {0x05, 0xAF, 0x37, 0x8D};
+    uint8_t old_plane = 0, new_plane = 0;
+    epaper_row_gray4_planes(&old_plane, &new_plane, row.data(), 8, false);
+    // levels: 0 1 2 3 | 1 1 2 3
+    EXPECT_EQ(old_plane, (uint8_t) ~0b01011101);
+    EXPECT_EQ(new_plane, (uint8_t) ~0b00110011);
+
+    epaper_row_gray4_planes(&old_plane, &new_plane, row.data(), 8, true);
+    // levels: 3 2 1 1 | 3 2 1 0
+    EXPECT_EQ(old_plane, (uint8_t) ~0b10111010);
+    EXPECT_EQ(new_plane, (uint8_t) ~0b11001100);
+}
+
+TEST(EpaperRow, Gray4PlanesFullRow)
+{
+    Row row = pattern(800);
+    std::vector<uint8_t> old_plane(100), new_plane(100), old_m(100), new_m(100);
+    epaper_row_gray4_planes(old_plane.data(), new_plane.data(), row.data(), 800, false);
+    epaper_row_gray4_planes(old_m.data(), new_m.data(), row.data(), 800, true);
+    auto level = [](const std::vector<uint8_t> &o, const std::vector<uint8_t> &n, int x) {
+        int bit = 7 - x % 8;
+        return ((~o[x / 8] >> bit) & 1) | (((~n[x / 8] >> bit) & 1) << 1);
+    };
+    for (int x = 0; x < 800; x++) {
+        int want = (pixel(row, x) * 3 + 7) / 15;
+        EXPECT_EQ(level(old_plane, new_plane, x), want) << "x " << x;
+        EXPECT_EQ(level(old_m, new_m, 799 - x), want) << "x " << x;
+    }
+}

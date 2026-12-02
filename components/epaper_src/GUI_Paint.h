@@ -235,7 +235,7 @@ void Paint_DrawBitMap(const unsigned char* image_buffer);
 
 // calibration
 void Paint_DrawCalibrationPattern(void);
-void Paint_DrawGrayscaleCalibrationPattern(void);
+void Paint_DrawGrayscaleCalibrationPattern(UBYTE levels);
 
 #ifdef __cplusplus
 }
