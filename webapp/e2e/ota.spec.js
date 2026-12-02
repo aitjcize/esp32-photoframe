@@ -12,12 +12,13 @@ test.describe("firmware update card", () => {
     await expect(version(otaCard(page), "Latest Version")).toHaveText(status.latest_version || "-");
   });
 
-  test("a check that finds nothing offers no install @mock", async ({ page, mock }) => {
+  test("a check that finds nothing says so and offers no install @mock", async ({ page, mock }) => {
     await openApp(page);
     const card = otaCard(page);
     await card.getByRole("button", { name: "Check" }).click();
 
     await expect(version(card, "Latest Version")).toHaveText("2.21.0");
+    await expect(card.getByText("You're running the latest version.")).toBeVisible();
     await expect(card.getByRole("button", { name: "Install" })).toHaveCount(0);
     expect(await mock.requests({ method: "POST", path: "/api/ota/check" })).toHaveLength(1);
   });

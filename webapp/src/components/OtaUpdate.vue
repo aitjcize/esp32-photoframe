@@ -9,6 +9,9 @@ const errorMessage = ref("");
 const rolledBackVersion = ref("");
 const autoUpdate = ref(false);
 const savingAutoUpdate = ref(false);
+// The frame has no "up to date" state: a check that finds nothing leaves it
+// idle, which after a check asked for here means it's on the latest release
+const checkRequested = ref(false);
 
 let statusPollInterval = null;
 
@@ -66,13 +69,11 @@ async function loadOTAStatus() {
 
     currentVersion.value = data.current_version || "Unknown";
     latestVersion.value = data.latest_version || "-";
-    otaState.value = data.state || "idle";
+    const state = data.state || "idle";
+    otaState.value = state === "idle" && checkRequested.value ? "up_to_date" : state;
     progress.value = data.progress_percent || 0;
     errorMessage.value = data.error_message || "";
     rolledBackVersion.value = data.rolled_back_version || "";
-
-    // If state is idle and we were checking, it means check completed with no update
-    // The state should transition appropriately based on the backend response
   } catch (error) {
     console.error("Failed to load OTA status:", error);
   }
@@ -111,11 +112,13 @@ async function saveAutoUpdate(enabled) {
 }
 
 async function checkForUpdate() {
+  checkRequested.value = false;
   try {
     const response = await fetch("/api/ota/check", { method: "POST" });
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
+    checkRequested.value = true;
 
     // Start polling for status updates
     startStatusPolling();

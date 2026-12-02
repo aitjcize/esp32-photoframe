@@ -95,6 +95,31 @@ describe("OtaUpdate", () => {
     expect(fetch.to("GET /api/ota/status")).toHaveLength(polls);
   });
 
+  it("says the frame is up to date when a check finds nothing", async () => {
+    frame([status("idle", { latest_version: "2.21.0" })], {
+      "POST /api/ota/check": { status: "success", update_available: false },
+    });
+    const wrapper = await mounted();
+    expect(wrapper.find(".v-alert").exists()).toBe(false);
+    await buttonNamed(wrapper, "Check").trigger("click");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.find(".v-alert").text()).toBe("You're running the latest version.");
+    expect(buttonNamed(wrapper, "Install")).toBeUndefined();
+  });
+
+  it("follows a check that is still running to its end", async () => {
+    const fetch = frame([status("idle"), status("checking"), status("update_available")]);
+    const wrapper = await mounted();
+    await buttonNamed(wrapper, "Check").trigger("click");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.find(".v-alert").text()).toBe("Checking for updates...");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(wrapper.find(".v-alert").text()).toBe("Update available: 2.22.0");
+    const polls = fetch.to("GET /api/ota/status").length;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fetch.to("GET /api/ota/status")).toHaveLength(polls);
+  });
+
   it("says why a check could not start", async () => {
     frame([status("idle")], { "POST /api/ota/check": textResponse("", 500) });
     const wrapper = await mounted();
