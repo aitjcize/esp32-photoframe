@@ -757,23 +757,51 @@ esp_err_t ota_check_for_update_automatic(void)
     return start_check(OTA_CHECK_AUTOMATIC);
 }
 
+static bool check_running(void *ctx)
+{
+    return ota_status.state == OTA_STATE_CHECKING;
+}
+
+static bool check_failed(void *ctx)
+{
+    return ota_status.state == OTA_STATE_ERROR;
+}
+
+static bool check_start(void *ctx)
+{
+    esp_err_t *err = ctx;
+    *err = start_check(0);
+    return *err == ESP_OK;
+}
+
+static void check_wait_1s(void *ctx)
+{
+    vTaskDelay(pdMS_TO_TICKS(1000));
+}
+
 esp_err_t ota_check_for_update(bool *update_available_out, int timeout)
 {
-    esp_err_t err = start_check(0);
-    if (err != ESP_OK) {
-        return err;
-    }
+    esp_err_t start_err = ESP_OK;
+    const ota_check_ops_t ops = {
+        .checking = check_running,
+        .failed = check_failed,
+        .start = check_start,
+        .wait_1s = check_wait_1s,
+        .ctx = &start_err,
+    };
 
-    // Wait for check to complete (with timeout)
-    while (timeout > 0 && ota_status.state == OTA_STATE_CHECKING) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        timeout--;
+    switch (ota_check_and_wait(&ops, timeout)) {
+    case OTA_CHECK_TIMED_OUT:
+        return ESP_ERR_TIMEOUT;
+    case OTA_CHECK_NOT_STARTED:
+        return start_err;
+    case OTA_CHECK_DONE:
+        break;
     }
 
     if (update_available_out) {
         *update_available_out = update_available;
     }
-
     return ESP_OK;
 }
 

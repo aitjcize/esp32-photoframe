@@ -35,6 +35,14 @@ typedef struct {
 void ota_trial_on_boot(void);
 
 esp_err_t ota_manager_init(void);
+
+/**
+ * @brief Check GitHub for a newer release and wait for the answer
+ *
+ * A check already running (the boot, wake or daily one) answers instead,
+ * unless it fails. The timeout (seconds) covers the whole wait; running out
+ * gives ESP_ERR_TIMEOUT, and an install under way ESP_ERR_INVALID_STATE.
+ */
 esp_err_t ota_check_for_update(bool *update_available, int timeout);
 
 /**

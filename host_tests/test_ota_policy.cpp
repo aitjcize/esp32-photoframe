@@ -261,3 +261,138 @@ TEST(OtaTrial, CountAtTheLimitRollsBackWithoutWrapping)
 }
 
 }  // namespace
+
+// A requested check (/api/ota/check, an install from Home Assistant) against
+// a fake frame: running_for is how many more seconds the frame's own check
+// (boot, wake or daily) runs, and own_check_takes how long a check started
+// by the request takes.
+namespace
+{
+
+struct FakeFrame {
+    int running_for = 0;
+    bool last_failed = false;
+    bool start_refused = false;  // an install under way
+    int own_check_takes = 3;
+    bool own_check_fails = false;
+    int starts = 0;
+    int waited = 0;
+};
+
+ota_check_result_t RequestCheck(FakeFrame &f, int timeout_s)
+{
+    ota_check_ops_t ops = {};
+    ops.checking = [](void *ctx) { return static_cast<FakeFrame *>(ctx)->running_for > 0; };
+    ops.failed = [](void *ctx) { return static_cast<FakeFrame *>(ctx)->last_failed; };
+    ops.start = [](void *ctx) {
+        auto *f = static_cast<FakeFrame *>(ctx);
+        if (f->start_refused) {
+            return false;
+        }
+        f->starts++;
+        f->running_for = f->own_check_takes;
+        f->last_failed = f->own_check_fails;
+        return true;
+    };
+    ops.wait_1s = [](void *ctx) {
+        auto *f = static_cast<FakeFrame *>(ctx);
+        f->waited++;
+        if (f->running_for > 0) {
+            f->running_for--;
+        }
+    };
+    ops.ctx = &f;
+    return ota_check_and_wait(&ops, timeout_s);
+}
+
+}  // namespace
+
+TEST(OtaCheckAndWait, IdleFrameChecksAndWaitsForTheAnswer)
+{
+    FakeFrame f;
+    EXPECT_EQ(RequestCheck(f, 30), OTA_CHECK_DONE);
+    EXPECT_EQ(f.starts, 1);
+    EXPECT_EQ(f.waited, 3);
+}
+
+// Was refused at once with "Failed to check for updates": what Home
+// Assistant showed for an install sent to a frame that had just woken
+TEST(OtaCheckAndWait, CheckAlreadyRunningAnswersInstead)
+{
+    FakeFrame f;
+    f.running_for = 3;
+    EXPECT_EQ(RequestCheck(f, 30), OTA_CHECK_DONE);
+    EXPECT_EQ(f.starts, 0) << "its answer is used, not a second request to GitHub";
+    EXPECT_EQ(f.waited, 3);
+}
+
+TEST(OtaCheckAndWait, RunningCheckThatFailsIsTriedAgain)
+{
+    FakeFrame f;
+    f.running_for = 2;
+    f.last_failed = true;
+    EXPECT_EQ(RequestCheck(f, 30), OTA_CHECK_DONE);
+    EXPECT_EQ(f.starts, 1);
+    EXPECT_EQ(f.waited, 2 + 3);
+}
+
+TEST(OtaCheckAndWait, RunningCheckEndingOnTheLastSecondStillAnswers)
+{
+    FakeFrame f;
+    f.running_for = 30;
+    EXPECT_EQ(RequestCheck(f, 30), OTA_CHECK_DONE);
+    EXPECT_EQ(f.starts, 0);
+}
+
+// Must not start another check with no time left to wait for it, and report
+// whatever update_available happened to hold
+TEST(OtaCheckAndWait, RunningCheckOutlastingTheTimeoutTimesOut)
+{
+    FakeFrame f;
+    f.running_for = 31;
+    EXPECT_EQ(RequestCheck(f, 30), OTA_CHECK_TIMED_OUT);
+    EXPECT_EQ(f.starts, 0);
+    EXPECT_EQ(f.waited, 30);
+}
+
+TEST(OtaCheckAndWait, TheTimeoutCoversBothWaits)
+{
+    FakeFrame f;
+    f.running_for = 20;
+    f.last_failed = true;
+    f.own_check_takes = 15;
+    EXPECT_EQ(RequestCheck(f, 30), OTA_CHECK_TIMED_OUT);
+    EXPECT_EQ(f.starts, 1);
+    EXPECT_EQ(f.waited, 30);
+}
+
+TEST(OtaCheckAndWait, OwnCheckTooSlowTimesOut)
+{
+    FakeFrame f;
+    f.own_check_takes = 40;
+    EXPECT_EQ(RequestCheck(f, 30), OTA_CHECK_TIMED_OUT);
+}
+
+TEST(OtaCheckAndWait, OwnCheckFailingIsStillAnAnswer)
+{
+    // The caller reads the failure from the frame's state, as before
+    FakeFrame f;
+    f.own_check_fails = true;
+    EXPECT_EQ(RequestCheck(f, 30), OTA_CHECK_DONE);
+    EXPECT_EQ(f.starts, 1);
+}
+
+TEST(OtaCheckAndWait, InstallUnderWayIsNotStarted)
+{
+    FakeFrame f;
+    f.start_refused = true;
+    EXPECT_EQ(RequestCheck(f, 30), OTA_CHECK_NOT_STARTED);
+    EXPECT_EQ(f.waited, 0);
+}
+
+TEST(OtaCheckAndWait, NoTimeLeftStillTriesAnIdleFrame)
+{
+    FakeFrame f;
+    EXPECT_EQ(RequestCheck(f, 0), OTA_CHECK_TIMED_OUT);
+    EXPECT_EQ(f.starts, 1);
+}

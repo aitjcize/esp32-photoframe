@@ -131,3 +131,33 @@ ota_trial_action_t ota_trial_decide(const char *running_label, const char *curre
     }
     return *crashes < OTA_TRIAL_MAX_CRASHES ? OTA_TRIAL_CONTINUE : OTA_TRIAL_ROLL_BACK;
 }
+
+// Waits, a second at a time out of *timeout_s, for the running check to end;
+// false if it is still running when the time is up
+static bool wait_for_check(const ota_check_ops_t *ops, int *timeout_s)
+{
+    while (*timeout_s > 0 && ops->checking(ops->ctx)) {
+        ops->wait_1s(ops->ctx);
+        (*timeout_s)--;
+    }
+    return !ops->checking(ops->ctx);
+}
+
+ota_check_result_t ota_check_and_wait(const ota_check_ops_t *ops, int timeout_s)
+{
+    // A second check can't start alongside a running one, and a request
+    // arriving just after the frame woke would otherwise fail outright
+    if (ops->checking(ops->ctx)) {
+        if (!wait_for_check(ops, &timeout_s)) {
+            return OTA_CHECK_TIMED_OUT;
+        }
+        if (!ops->failed(ops->ctx)) {
+            return OTA_CHECK_DONE;
+        }
+    }
+
+    if (!ops->start(ops->ctx)) {
+        return OTA_CHECK_NOT_STARTED;
+    }
+    return wait_for_check(ops, &timeout_s) ? OTA_CHECK_DONE : OTA_CHECK_TIMED_OUT;
+}

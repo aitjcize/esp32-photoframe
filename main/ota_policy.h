@@ -44,6 +44,30 @@ typedef enum {
     OTA_TRIAL_ROLL_BACK,
 } ota_trial_action_t;
 
+typedef enum {
+    // A check ran to the end: its result is the answer
+    OTA_CHECK_DONE,
+    // A check was still running when the time ran out
+    OTA_CHECK_TIMED_OUT,
+    // A check couldn't be started (an install under way, or out of memory)
+    OTA_CHECK_NOT_STARTED,
+} ota_check_result_t;
+
+// The frame's state as a requested check sees it, and the means to start one
+// and to wait, so ota_check_and_wait runs on the host too
+typedef struct {
+    bool (*checking)(void *ctx);  // a check is running
+    bool (*failed)(void *ctx);    // the last check ended in an error
+    bool (*start)(void *ctx);     // start a check; false if refused
+    void (*wait_1s)(void *ctx);
+    void *ctx;
+} ota_check_ops_t;
+
+// A requested check (web UI, Home Assistant, an install asked for): a check
+// already running (the boot, wake or daily one) answers instead, unless it
+// failed, in which case another is started. timeout_s covers all the waiting.
+ota_check_result_t ota_check_and_wait(const ota_check_ops_t *ops, int timeout_s);
+
 // What a boot does with the trial recorded as from_label / from_version ->
 // trial_version, running current_version from running_label.
 // has_invalid_partition is asked only when the frame is back where the
