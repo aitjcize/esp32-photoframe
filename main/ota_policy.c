@@ -77,12 +77,20 @@ bool ota_release_parse(const char *json_text, const char *board_name, char *late
     return true;
 }
 
-bool ota_should_auto_install(bool automatic_check, int cmp, bool auto_update_enabled,
-                             const char *latest_version, const char *rolled_back_version)
+bool ota_should_auto_install(bool automatic_check, const char *current, int cmp,
+                             bool auto_update_enabled, const char *latest_version,
+                             const char *rolled_back_version)
 {
     // Automatic updates install what the daily (or boot) check finds, never
     // what a user's "Check" finds -- that one offers Install instead.
     bool auto_install = automatic_check && cmp < 0 && auto_update_enabled;
+    if (auto_install && version_is_dev(current)) {
+        // Every release counts as newer than a dev build, so this would
+        // replace a test build at its first boot
+        ESP_LOGI(TAG, "Not installing %s automatically over development build %s", latest_version,
+                 current);
+        auto_install = false;
+    }
     if (auto_install && rolled_back_version[0] &&
         version_compare(latest_version, rolled_back_version) == 0) {
         ESP_LOGW(TAG, "Not installing %s automatically: this frame rolled back from it",

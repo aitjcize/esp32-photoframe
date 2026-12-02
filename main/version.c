@@ -13,8 +13,8 @@ int version_compare(const char *v1, const char *v2)
         v2++;
 
     // Dev versions are always considered older than release versions
-    bool v1_is_dev = (strncmp(v1, "dev-", 4) == 0);
-    bool v2_is_dev = (strncmp(v2, "dev-", 4) == 0);
+    bool v1_is_dev = version_is_dev(v1);
+    bool v2_is_dev = version_is_dev(v2);
 
     if (v1_is_dev && !v2_is_dev) {
         return -1;  // v1 (dev) is older than v2 (release)
@@ -38,4 +38,9 @@ int version_compare(const char *v1, const char *v2)
     if (v1_minor != v2_minor)
         return v1_minor - v2_minor;
     return v1_patch - v2_patch;
+}
+
+bool version_is_dev(const char *version)
+{
+    return strncmp(version, "dev-", 4) == 0;
 }

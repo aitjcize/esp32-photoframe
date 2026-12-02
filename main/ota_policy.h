@@ -17,9 +17,11 @@ bool ota_release_parse(const char *json, const char *board_name, char *version, 
 
 // Whether a check that found `latest` (cmp: version_compare(current, latest))
 // installs it without asking: only an automatic check, with automatic
-// updates on, of a newer release this frame hasn't rolled back from
-bool ota_should_auto_install(bool automatic_check, int cmp, bool auto_update_enabled,
-                             const char *latest, const char *rolled_back_version);
+// updates on, of a newer release this frame hasn't rolled back from, and
+// never over a development build, which someone flashed on purpose
+bool ota_should_auto_install(bool automatic_check, const char *current, int cmp,
+                             bool auto_update_enabled, const char *latest,
+                             const char *rolled_back_version);
 
 // Whether an unattended install may run on a battery reading of `mv`
 // (negative: unknown); below OTA_AUTO_MIN_BATTERY_MV it waits for the next

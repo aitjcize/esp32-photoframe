@@ -348,9 +348,9 @@ static void ota_check_task(void *pvParameter)
     // Compare versions
     int cmp = version_compare(ota_status.current_version, latest_version);
 
-    bool auto_install = ota_should_auto_install((flags & OTA_CHECK_AUTOMATIC) != 0, cmp,
-                                                config_manager_get_auto_update(), latest_version,
-                                                ota_status.rolled_back_version);
+    bool auto_install = ota_should_auto_install(
+        (flags & OTA_CHECK_AUTOMATIC) != 0, ota_status.current_version, cmp,
+        config_manager_get_auto_update(), latest_version, ota_status.rolled_back_version);
     if (auto_install && s_wake_mode) {
         // Set before the state leaves CHECKING, which is what the wake waits
         // on; it installs after rotating (ota_wake_start_pending_update)

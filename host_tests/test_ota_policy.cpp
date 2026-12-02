@@ -10,6 +10,7 @@
 extern "C" {
 #include "config.h"
 #include "ota_policy.h"
+#include "version.h"
 }
 
 namespace
@@ -133,7 +134,8 @@ TEST(OtaAutoInstall, OnlyAutomaticChecksOfNewerReleasesWithAutoUpdateOn)
         {true, 1, true, false}, {true, -1, false, false}, {false, -1, false, false},
     };
     for (const Case &c : cases) {
-        EXPECT_EQ(ota_should_auto_install(c.automatic, c.cmp, c.enabled, "v2.0.0", ""), c.installs)
+        EXPECT_EQ(ota_should_auto_install(c.automatic, "v1.9.0", c.cmp, c.enabled, "v2.0.0", ""),
+                  c.installs)
             << c.automatic << " " << c.cmp << " " << c.enabled;
     }
 }
@@ -141,10 +143,30 @@ TEST(OtaAutoInstall, OnlyAutomaticChecksOfNewerReleasesWithAutoUpdateOn)
 // A release this frame rolled back from is left for the owner to install
 TEST(OtaAutoInstall, SkipsTheVersionThisFrameRolledBackFrom)
 {
-    EXPECT_FALSE(ota_should_auto_install(true, -1, true, "v2.0.0", "v2.0.0"));
-    EXPECT_FALSE(ota_should_auto_install(true, -1, true, "v2.0.0", "2.0.0"));
+    EXPECT_FALSE(ota_should_auto_install(true, "v1.9.0", -1, true, "v2.0.0", "v2.0.0"));
+    EXPECT_FALSE(ota_should_auto_install(true, "v1.9.0", -1, true, "v2.0.0", "2.0.0"));
     // A later release is installed again
-    EXPECT_TRUE(ota_should_auto_install(true, -1, true, "v2.0.1", "v2.0.0"));
+    EXPECT_TRUE(ota_should_auto_install(true, "v1.9.0", -1, true, "v2.0.1", "v2.0.0"));
+}
+
+// A dev build counts as older than every release, so with auto update on a
+// test build was replaced by the latest release at its first boot. It stays;
+// the owner can still install the release from the web UI or Home Assistant.
+TEST(OtaAutoInstall, NeverReplacesADevelopmentBuild)
+{
+    EXPECT_FALSE(ota_should_auto_install(true, "dev-c0f1925", -1, true, "v2.21.0", ""));
+    EXPECT_FALSE(ota_should_auto_install(true, "dev-c0f1925-dirty", -1, true, "v2.21.0", ""));
+    // A release named with a "dev" in it is still a release
+    EXPECT_TRUE(ota_should_auto_install(true, "v2.20.0-devfix", -1, true, "v2.21.0", ""));
+}
+
+TEST(VersionIsDev, NamesOnlyDevelopmentBuilds)
+{
+    EXPECT_TRUE(version_is_dev("dev-c0f1925"));
+    EXPECT_FALSE(version_is_dev("v2.21.0"));
+    EXPECT_FALSE(version_is_dev("2.21.0"));
+    EXPECT_FALSE(version_is_dev("v2.21.0-dev"));
+    EXPECT_FALSE(version_is_dev(""));
 }
 
 TEST(OtaAutoInstall, BatteryVoltageGuard)
