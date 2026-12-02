@@ -365,21 +365,6 @@ describe("processing presets", () => {
     store.applyPreset("no-such-preset");
     expect(store.preset).toBe("soft");
   });
-
-  it("a fresh grayscale frame starts on the grayscale preset", () => {
-    const store = useSettingsStore();
-    store.applyGrayscaleDefaultIfUntouched();
-    expect(store.preset).toBe("grayscale");
-    expect(store.params.colorMethod).toBe("lab");
-  });
-
-  it("a customised one keeps its settings", () => {
-    const store = useSettingsStore();
-    store.params.exposure = 1.3;
-    store.applyGrayscaleDefaultIfUntouched();
-    expect(store.params.exposure).toBe(1.3);
-    expect(store.params.colorMethod).toBe(getDefaultParams().colorMethod);
-  });
 });
 
 describe("saveSettings (processing)", () => {

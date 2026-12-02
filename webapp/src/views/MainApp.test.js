@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MainApp from "./MainApp.vue";
+import { getPreset } from "@aitjcize/epaper-image-convert";
 import { useSettingsStore } from "../stores";
 import { fakeFetch } from "../test/fakeFetch.js";
 import { mountApp } from "../test/mount.js";
@@ -87,10 +88,17 @@ describe("MainApp", () => {
     expect(wrapper.find(".album-gallery").exists()).toBe(false);
   });
 
-  it("a fresh grayscale frame is put on the grayscale preset", async () => {
-    frame({ ...INFO, display_type: "gc16" });
+  // The frame reports its own defaults (the grayscale preset on a grayscale
+  // panel); the UI shows what the frame has and changes nothing itself
+  it.each([
+    ["the grayscale preset", "grayscale"],
+    ["balanced", "balanced"],
+  ])("a grayscale frame reporting %s shows it", async (_label, preset) => {
+    // eslint-disable-next-line no-unused-vars
+    const { name, title, description, ...params } = getPreset(preset);
+    frame({ ...INFO, display_type: "gc16" }, { "GET /api/settings/processing": params });
     await mounted();
-    expect(useSettingsStore().preset).toBe("grayscale");
+    expect(useSettingsStore().preset).toBe(preset);
   });
 
   it("pings every 30 s and refreshes the battery", async () => {

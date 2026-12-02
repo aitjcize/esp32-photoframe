@@ -1,0 +1,29 @@
+{
+  "_comment": "The frame's default processing settings, which must equal epaper-image-convert's presets over its default parameters: balanced on color panels, grayscale on grayscale (gc*) panels. Checked by host_tests/test_settings_store.cpp (the firmware) and webapp/src/test/processingPresets.test.js (the library).",
+  "balanced": {
+    "exposure": 1.0,
+    "saturation": 1.0,
+    "toneMode": "contrast",
+    "contrast": 1.0,
+    "strength": 0.9,
+    "shadowBoost": 0.0,
+    "highlightCompress": 1.5,
+    "midpoint": 0.5,
+    "colorMethod": "rgb",
+    "ditherAlgorithm": "floyd-steinberg",
+    "compressDynamicRange": true
+  },
+  "grayscale": {
+    "exposure": 1.0,
+    "saturation": 0.0,
+    "toneMode": "contrast",
+    "contrast": 1.1,
+    "strength": 0.9,
+    "shadowBoost": 0.0,
+    "highlightCompress": 1.5,
+    "midpoint": 0.5,
+    "colorMethod": "lab",
+    "ditherAlgorithm": "floyd-steinberg",
+    "compressDynamicRange": true
+  }
+}

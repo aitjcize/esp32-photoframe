@@ -123,8 +123,8 @@ function processingToJson(p) {
 
 // processing_settings_from_json() over the defaults: a POST replaces the
 // whole set, so a field it leaves out goes back to its default
-function processingFromJson(json) {
-  const out = defaultProcessing();
+function processingFromJson(json, displayType) {
+  const out = defaultProcessing(displayType);
   for (const key of [
     "exposure",
     "saturation",
@@ -641,11 +641,11 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       }
       const json = parseJson(body);
       if (!isPlainObject(json)) throw new HttpError(400, "Invalid JSON");
-      state.processing = processingFromJson(json);
+      state.processing = processingFromJson(json, state.system.display_type);
       sendJson(res, '{"success":true}');
     },
     "DELETE /api/settings/processing": (req, res) => {
-      state.processing = defaultProcessing();
+      state.processing = defaultProcessing(state.system.display_type);
       sendJson(res, processingToJson(state.processing));
     },
     "GET /api/settings/palette": (req, res) =>

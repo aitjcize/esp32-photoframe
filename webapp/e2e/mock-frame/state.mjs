@@ -65,22 +65,15 @@ export const PROFILES = {
 };
 
 // processing_settings_get_defaults()
-export function defaultProcessing() {
-  return {
-    exposure: 1.0,
-    saturation: 1.0,
-    toneMode: "contrast",
-    contrast: 1.0,
-    strength: 0.5,
-    shadowBoost: 0.0,
-    highlightCompress: 0.0,
-    midpoint: 0.5,
-    colorMethod: "rgb",
-    ditherAlgorithm: "floyd-steinberg",
-    compressDynamicRange: true,
-    scaleMode: "cover",
-    backgroundColor: "white",
-  };
+// processing_settings_get_defaults(): the library's balanced preset on a color
+// panel and its grayscale preset on a gc* one, from the fixture the firmware's
+// host tests check it against
+const PROCESSING_PRESETS = JSON.parse(
+  readFileSync(new URL("../../../host_tests/fixtures/processing_presets.json", import.meta.url))
+);
+export function defaultProcessing(displayType = "spectra6") {
+  const preset = displayType.startsWith("gc") ? "grayscale" : "balanced";
+  return { ...PROCESSING_PRESETS[preset], scaleMode: "cover", backgroundColor: "white" };
 }
 
 // color_palette_get_defaults()
@@ -175,7 +168,7 @@ export function createState(profileName = "e1002") {
     config: defaultConfig(),
     // Write-only: GET /api/config reports only http_auth_enabled
     httpPassword: "",
-    processing: defaultProcessing(),
+    processing: defaultProcessing(profile.display_type),
     palette: defaultPalette(),
     // album name -> { enabled, images: [...] }; in creation order like readdir
     albums: hasStorage

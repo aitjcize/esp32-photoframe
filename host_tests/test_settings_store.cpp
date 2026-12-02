@@ -10,6 +10,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -63,22 +65,55 @@ class ProcessingSettingsTest : public ::testing::Test
     }
 };
 
-TEST_F(ProcessingSettingsTest, DefaultsMatchTheWebUi)
+// The frame's defaults are epaper-image-convert's presets: balanced on a color
+// panel, grayscale on a grayscale one. The fixture is the contract between the
+// two; webapp/src/test/processingPresets.test.js checks the library against it.
+std::string ReadFixture(const char *name)
 {
-    processing_settings_t s = Defaults();
-    EXPECT_FLOAT_EQ(s.exposure, 1.0f);
-    EXPECT_FLOAT_EQ(s.saturation, 1.0f);
-    EXPECT_STREQ(s.tone_mode, "contrast");
-    EXPECT_FLOAT_EQ(s.contrast, 1.0f);
-    EXPECT_FLOAT_EQ(s.strength, 0.5f);
-    EXPECT_FLOAT_EQ(s.shadow_boost, 0.0f);
-    EXPECT_FLOAT_EQ(s.highlight_compress, 0.0f);
-    EXPECT_FLOAT_EQ(s.midpoint, 0.5f);
-    EXPECT_STREQ(s.color_method, "rgb");
-    EXPECT_STREQ(s.dither_algorithm, "floyd-steinberg");
-    EXPECT_TRUE(s.compress_dynamic_range);
-    EXPECT_STREQ(s.scale_mode, "cover");
-    EXPECT_STREQ(s.background_color, "white");
+    std::string path = __FILE__;
+    path = path.substr(0, path.find_last_of('/')) + "/fixtures/" + name;
+    std::ifstream in(path);
+    EXPECT_TRUE(in.good()) << path;
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+TEST_F(ProcessingSettingsTest, DefaultsAreTheLibrarysPresetForThePanel)
+{
+    cJSON *presets = Parse(ReadFixture("processing_presets.json").c_str());
+    const char *saved_type = test_board_display_type;
+    for (auto [display_type, preset_name] : std::vector<std::pair<const char *, const char *>>{
+             {"spectra6", "balanced"}, {"gc16", "grayscale"}, {"gc4", "grayscale"}}) {
+        SCOPED_TRACE(display_type);
+        test_board_display_type = display_type;
+        processing_settings_t s = Defaults();
+        char *json = processing_settings_to_json(&s);
+        cJSON *got = Parse(json);
+        const cJSON *want = cJSON_GetObjectItem(presets, preset_name);
+        ASSERT_NE(want, nullptr) << preset_name;
+        const cJSON *field = nullptr;
+        cJSON_ArrayForEach(field, want)
+        {
+            SCOPED_TRACE(field->string);
+            const cJSON *have = cJSON_GetObjectItem(got, field->string);
+            ASSERT_NE(have, nullptr);
+            if (cJSON_IsNumber(field)) {
+                EXPECT_NEAR(have->valuedouble, field->valuedouble, 1e-6);
+            } else if (cJSON_IsString(field)) {
+                EXPECT_STREQ(have->valuestring, field->valuestring);
+            } else {
+                EXPECT_EQ(cJSON_IsTrue(have), cJSON_IsTrue(field));
+            }
+        }
+        // Layout isn't part of a preset
+        EXPECT_STREQ(s.scale_mode, "cover");
+        EXPECT_STREQ(s.background_color, "white");
+        cJSON_Delete(got);
+        free(json);
+    }
+    test_board_display_type = saved_type;
+    cJSON_Delete(presets);
     EXPECT_EQ(processing_settings_init(), ESP_OK);
 }
 

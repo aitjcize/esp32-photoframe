@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "board_hal.h"
 #include "cJSON.h"
 #include "config.h"
 #include "esp_log.h"
@@ -25,17 +26,22 @@ static const char *TAG = "processing_settings";
 #define NVS_PROC_SCALE_MODE_KEY "proc_smode"
 #define NVS_PROC_BG_COLOR_KEY "proc_bgcol"
 
+// The defaults are epaper-image-convert's presets over its default parameters
+// (host_tests/fixtures/processing_presets.json, which the host and web UI tests
+// check both sides against): balanced on a color panel, grayscale on a
+// grayscale one
 void processing_settings_get_defaults(processing_settings_t *settings)
 {
+    bool grayscale = strncmp(BOARD_HAL_DISPLAY_TYPE, "gc", 2) == 0;
     settings->exposure = 1.0f;
-    settings->saturation = 1.0f;
+    settings->saturation = grayscale ? 0.0f : 1.0f;
     strncpy(settings->tone_mode, "contrast", sizeof(settings->tone_mode) - 1);
-    settings->contrast = 1.0f;
-    settings->strength = 0.5f;
+    settings->contrast = grayscale ? 1.1f : 1.0f;
+    settings->strength = 0.9f;
     settings->shadow_boost = 0.0f;
-    settings->highlight_compress = 0.0f;
+    settings->highlight_compress = 1.5f;
     settings->midpoint = 0.5f;
-    strncpy(settings->color_method, "rgb", sizeof(settings->color_method) - 1);
+    strncpy(settings->color_method, grayscale ? "lab" : "rgb", sizeof(settings->color_method) - 1);
     strncpy(settings->dither_algorithm, "floyd-steinberg", sizeof(settings->dither_algorithm) - 1);
     settings->compress_dynamic_range = true;
     strncpy(settings->scale_mode, "cover", sizeof(settings->scale_mode) - 1);

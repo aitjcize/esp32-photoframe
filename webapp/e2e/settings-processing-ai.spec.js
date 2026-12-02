@@ -86,22 +86,12 @@ test.describe("settings: Processing on a grayscale frame @mock", () => {
     await expect(page.locator(".v-slider", { hasText: "Saturation" })).toHaveCount(0);
   });
 
-  test.describe("whose settings are still the library defaults", () => {
-    test.use({
-      framePatch: { processing: { strength: 0.9, highlightCompress: 1.5 } },
-    });
-
-    test("starts on the Grayscale preset", async ({ page }) => {
-      // Known bug: applyGrayscaleDefaultIfUntouched() compares the loaded
-      // values with the library defaults exactly, but the frame stores them as
-      // float32 (0.9 comes back as 0.8999999761581421), so a frame never counts
-      // as untouched and stays on Balanced. Remove this line once it compares
-      // with a tolerance like matchesPreset() does.
-      test.fail();
-      await openApp(page);
-      await openSettingsTab(page, "Processing");
-      await expect(presetButton(page, "Grayscale")).toHaveClass(/v-btn--active/);
-    });
+  // A frame that never saved processing settings reports the grayscale
+  // preset as its defaults (processing_settings_get_defaults)
+  test("a fresh frame starts on the Grayscale preset", async ({ page }) => {
+    await openApp(page);
+    await openSettingsTab(page, "Processing");
+    await expect(presetButton(page, "Grayscale")).toHaveClass(/v-btn--active/);
   });
 });
 
