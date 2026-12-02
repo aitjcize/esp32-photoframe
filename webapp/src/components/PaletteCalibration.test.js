@@ -89,7 +89,10 @@ describe("PaletteCalibration", () => {
     await uploadPhoto(wrapper);
     await vi.advanceTimersByTimeAsync(1000);
     expect(heading(wrapper)).toBe("Step 4: Review & Save");
-    // an edit while reviewing shows in the preview at once
+    // the measured colours show in the preview as soon as the review opens
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.palette).toMatchObject(MEASURED);
+    // and an edit while reviewing at once
     await editRedR(wrapper, "150");
     expect(store.palette.red).toEqual({ ...MEASURED.red, r: 150 });
 
@@ -110,6 +113,7 @@ describe("PaletteCalibration", () => {
     await click(wrapper, "Continue to Upload");
     await uploadPhoto(wrapper);
     await vi.advanceTimersByTimeAsync(1000);
+    expect(store.palette).toMatchObject(MEASURED);
     await editRedR(wrapper, "150");
     expect(store.palette.red.r).toBe(150);
 

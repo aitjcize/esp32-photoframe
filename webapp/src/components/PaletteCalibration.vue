@@ -23,11 +23,12 @@ const colorNames = ["black", "white", "yellow", "red", "blue", "green"];
 // Store original palette to restore on cancel
 let originalPalette = null;
 
-// Watch measuredPalette changes during review step to update preview in real-time
+// Show the measured palette in the preview from the moment the review step
+// opens (the colours are measured a step earlier), and each edit as it's made
 watch(
-  measuredPalette,
-  (newPalette) => {
-    if (newPalette && calibrationStep.value === 4) {
+  [measuredPalette, calibrationStep],
+  ([newPalette, step]) => {
+    if (newPalette && step === 4) {
       // Update settingsStore.palette to trigger preview update
       Object.assign(settingsStore.palette, newPalette);
     }
