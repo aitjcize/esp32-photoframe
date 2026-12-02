@@ -40,6 +40,8 @@ if (!device) {
 
 export default defineConfig({
   testDir: "e2e",
+  // Loads the app once so the dev server's first compile isn't timed by a test
+  globalSetup: "./e2e/support/warm-up.js",
   // The fake frame is one shared, stateful server, and a real frame is one
   // device: tests take turns
   workers: 1,
