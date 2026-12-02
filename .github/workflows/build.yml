@@ -5,8 +5,17 @@ on:
     branches: [ main ]
     tags:
       - 'v*'
+    # Nothing to build for documentation alone (tag pushes ignore paths)
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
   pull_request:
     branches: [ main, dev ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
   workflow_dispatch:
   # Refresh the GitHub Pages demo when a release is published, so the web
   # flasher's "stable" firmware follows the actually-published release (#108).
@@ -17,53 +26,41 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
-  build:
+  webapp:
+    # The web UI is the same for every board: build it once
     runs-on: ubuntu-latest
     needs: ci
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Setup Node.js
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: '20'
+
+    - name: Build webapp
+      run: python3 build.py --step webapp
+
+    - name: Upload webapp
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: webapp
+        path: main/webapp/
+        retention-days: 1
+
+  build:
+    # One job per chip: its boards build one after another in the same build
+    # directory, so ccache serves each board the ESP-IDF objects the previous
+    # one compiled (their sdkconfigs differ, but most sources preprocess the
+    # same) and only the board-specific few percent recompile.
+    runs-on: ubuntu-latest
+    needs: webapp
     permissions:
       contents: write
     strategy:
       matrix:
-        board: [waveshare_photopainter_73, seeedstudio_xiao_ee02, seeedstudio_reterminal_e1002, seeedstudio_xiao_ee04, seeedstudio_reterminal_e1004, seeedstudio_reterminal_e1003, seeedstudio_xiao_ee03, m5stack_m5paper_v11, seeedstudio_reterminal_e1001]
-        include:
-          # bootloader_offset differs by chip family: 0x1000 on the ESP32,
-          # 0x0 on the ESP32-S3.
-          - board: waveshare_photopainter_73
-            flash_size: 16MB
-            target: esp32s3
-            bootloader_offset: '0x0'
-          - board: seeedstudio_xiao_ee02
-            flash_size: 16MB
-            target: esp32s3
-            bootloader_offset: '0x0'
-          - board: seeedstudio_reterminal_e1001
-            flash_size: 32MB
-            target: esp32s3
-            bootloader_offset: '0x0'
-          - board: seeedstudio_reterminal_e1002
-            flash_size: 32MB
-            target: esp32s3
-            bootloader_offset: '0x0'
-          - board: seeedstudio_xiao_ee04
-            flash_size: 16MB
-            target: esp32s3
-            bootloader_offset: '0x0'
-          - board: seeedstudio_reterminal_e1004
-            flash_size: 32MB
-            target: esp32s3
-            bootloader_offset: '0x0'
-          - board: seeedstudio_reterminal_e1003
-            flash_size: 32MB
-            target: esp32s3
-            bootloader_offset: '0x0'
-          - board: seeedstudio_xiao_ee03
-            flash_size: 16MB
-            target: esp32s3
-            bootloader_offset: '0x0'
-          - board: m5stack_m5paper_v11
-            flash_size: 16MB
-            target: esp32
-            bootloader_offset: '0x1000'
+        target: [esp32s3, esp32]
       fail-fast: false
 
     steps:
@@ -83,64 +80,114 @@ jobs:
         echo "version=${VERSION}" >> $GITHUB_OUTPUT
         echo "Building version: ${VERSION}"
 
+    - name: Select boards
+      run: |
+        # Pull requests build one board per panel driver; main and tags build all
+        python3 scripts/ci_boards.py list --target ${{ matrix.target }} \
+          ${{ github.event_name == 'pull_request' && '--subset' || '' }} > boards.txt
+        echo "Boards: $(cat boards.txt)"
+
+    - name: Download webapp
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: webapp
+        path: main/webapp
+
     - name: Setup Node.js
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: '20'
 
-    - name: Build webapp
-      run: python3 build.py --step webapp
-
     - name: Install splash screen system dependencies
       run: |
         pip install qrcode
         sudo apt-get update && sudo apt-get install -y librsvg2-bin
+        (cd process-cli && npm ci)
 
-    - name: Generate splash screen
-      run: python3 build.py --board ${{ matrix.board }} --step splash
+    - name: Generate splash screens
+      run: |
+        for board in $(cat boards.txt); do
+          python3 scripts/generate_splash.py --board "$board" --output-dir "splash/$board"
+        done
 
-    - name: Setup ESP-IDF
+    - name: Fetch ccache
+      # The ESP-IDF image's ccache 4.9.1 refuses every compile ("bad compiler
+      # arguments": the quoted -specs= in IDF's response files); 4.10+ accepts them
+      env:
+        CCACHE_VERSION: 4.14.4
+        CCACHE_SHA256: 0bc8e7d2f7f23a9c31d824955d51e6b61eb4ffbe32ae2615696769d87c3a07a2
+      run: |
+        name="ccache-${CCACHE_VERSION}-linux-x86_64-musl-static"
+        curl -sSfL -o ccache.tar.gz "https://github.com/ccache/ccache/releases/download/v${CCACHE_VERSION}/${name}.tar.gz"
+        echo "${CCACHE_SHA256}  ccache.tar.gz" | sha256sum -c -
+        mkdir -p .tools/ccache
+        tar xzf ccache.tar.gz -C .tools/ccache --strip-components=1 "${name}/ccache"
+        .tools/ccache/ccache --version | head -1
+
+    - name: Restore ccache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .ccache
+        key: ccache-${{ matrix.target }}-idf6.0-cc4.14-${{ github.sha }}
+        restore-keys: ccache-${{ matrix.target }}-idf6.0-cc4.14-
+
+    - name: Build firmware
       uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1
       with:
         esp_idf_version: release-v6.0
         target: ${{ matrix.target }}
+        # time_macros: only the build-date file differs between otherwise
+        # identical compiles; the mtime/ctime ones let a fresh checkout hit
+        extra_docker_args: >-
+          -e IDF_CCACHE_ENABLE=1
+          -e CCACHE_DIR=/app/${{ github.repository }}/.ccache
+          -e CCACHE_MAXSIZE=1G
+          -e CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime
         command: |
-          python3 build.py --board ${{ matrix.board }} --step firmware \
-            -DFIRMWARE_VERSION='${{ steps.version.outputs.version }}'
+          export PATH=/app/${{ github.repository }}/.tools/ccache:$PATH
+          ccache --version | head -1
+          ccache -z
+          for board in $(cat boards.txt); do
+            rm -rf main/splash_data && cp -r "splash/$board" main/splash_data
+            python3 build.py --board "$board" --step firmware --fullclean -DFIRMWARE_VERSION=${{ steps.version.outputs.version }} || exit 1
+            mkdir -p "out/$board/bootloader" "out/$board/partition_table"
+            cp build/bootloader/bootloader.bin "out/$board/bootloader/"
+            cp build/partition_table/partition-table.bin "out/$board/partition_table/"
+            cp build/esp32-photoframe.bin build/esp32-photoframe.elf "out/$board/"
+          done
+          ccache -s
+
+    - name: Save ccache
+      # Main and tags only, so pull requests can't evict or seed it
+      if: github.event_name != 'pull_request'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .ccache
+        key: ccache-${{ matrix.target }}-idf6.0-cc4.14-${{ github.sha }}
 
     - name: Install esptool
       run: pip install esptool
 
     - name: Prepare & merge firmware artifacts
       run: |
-        mkdir -p firmware
-
-        # Create merged firmware directly from build directory
-        esptool.py --chip ${{ matrix.target }} merge-bin -o firmware/photoframe-firmware-${{ matrix.board }}-merged.bin \
-          --flash_mode dio --flash_freq 80m --flash_size ${{ matrix.flash_size }} \
-          ${{ matrix.bootloader_offset }} build/bootloader/bootloader.bin \
-          0x8000 build/partition_table/partition-table.bin \
-          0x20000 build/esp32-photoframe.bin
-
-        # Copy OTA binary with board name for release
-        cp build/esp32-photoframe.bin firmware/esp32-photoframe-${{ matrix.board }}.bin
-
-        # Symbols for decoding crash reports (docs/DEV.md). A separate artifact,
-        # so deploy-pages (photoframe-firmware-*) never fetches them.
-        mkdir -p elf
-        cp build/esp32-photoframe.elf elf/${{ matrix.board }}-${{ steps.version.outputs.version }}.elf
+        for board in $(cat boards.txt); do
+          python3 scripts/ci_boards.py package --board "$board" \
+            --build-dir "out/$board" --version "${{ steps.version.outputs.version }}"
+        done
+        ls firmware elf
 
     - name: Upload firmware artifacts
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: photoframe-firmware-${{ matrix.board }}
+        name: photoframe-firmware-${{ matrix.target }}
         path: firmware/
         retention-days: 90
 
     - name: Upload ELF artifact
+      # Separate, so deploy-pages (photoframe-firmware-*) never fetches it
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: photoframe-elf-${{ matrix.board }}
+        name: photoframe-elf-${{ matrix.target }}
         path: elf/
         retention-days: 90
 

@@ -1,10 +1,10 @@
 name: CI
 
 on:
+  # Pushes to main and pull requests run this through build.yml, which gates
+  # the firmware builds on it; on its own it would run a second time
   push:
-    branches: [ main, dev ]
-  pull_request:
-    branches: [ main, dev ]
+    branches: [ dev ]
   workflow_call:
 
 jobs:

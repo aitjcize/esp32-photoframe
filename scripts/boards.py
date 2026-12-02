@@ -37,6 +37,15 @@ def board_chip_family(board):
     return _CHIP_FAMILY.get(BOARD_TARGET.get(board, "esp32s3"), "ESP32-S3")
 
 
+def board_flash_size(board):
+    """Flash size (e.g. "16MB") from the board's sdkconfig defaults."""
+    defaults = _BOARDS_JSON.parent / f"sdkconfig.defaults.{board}"
+    for line in defaults.read_text(encoding="utf-8").splitlines():
+        if line.startswith("CONFIG_ESPTOOLPY_FLASHSIZE="):
+            return line.split("=", 1)[1].strip().strip('"')
+    raise ValueError(f"{defaults} sets no CONFIG_ESPTOOLPY_FLASHSIZE")
+
+
 def board_flash_args(board):
     """(esptool chip name, bootloader flash offset) for a board."""
     target = BOARD_TARGET.get(board, "esp32s3")
