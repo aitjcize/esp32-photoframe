@@ -160,30 +160,22 @@ describe("single-file conversion", () => {
     expect(fs.existsSync(tmp("out-png", "photo_x.jpg"))).toBe(true);
   });
 
-  // KNOWN BUG: --display-width/--display-height pass bare parseInt to
-  // Commander, which calls it as parseInt(value, previousValue), so the
-  // default (800/480) becomes the radix and the size parses to NaN; the run
-  // then dies with "The source width is 0". Drop `.failing` once the option
-  // parsers are (v) => parseInt(v, 10).
-  test.failing(
-    "--display-width/--display-height set the panel size",
-    async () => {
-      const r = await cli([
-        "photo.png",
-        "--display-width",
-        "120",
-        "--display-height",
-        "80",
-        "--format",
-        "png",
-        "-o",
-        "out-wh",
-      ]);
-      expect(r.status).toBe(0);
-      const out = await decode(tmp("out-wh", "photo.png"));
-      expect([out.width, out.height]).toEqual([120, 80]);
-    },
-  );
+  test("--display-width/--display-height set the panel size", async () => {
+    const r = await cli([
+      "photo.png",
+      "--display-width",
+      "120",
+      "--display-height",
+      "80",
+      "--format",
+      "png",
+      "-o",
+      "out-wh",
+    ]);
+    expect(r.status).toBe(0);
+    const out = await decode(tmp("out-wh", "photo.png"));
+    expect([out.width, out.height]).toEqual([120, 80]);
+  });
 
   test("--format bmp writes a 24-bit BMP of the panel size", async () => {
     const r = await cli([

@@ -869,11 +869,18 @@ program
     "Background palette color for fit mode (black, white, etc.)",
     "white",
   )
-  .option("--display-width <width>", "Display width in pixels", parseInt, 800)
+  // Not bare parseInt: Commander passes the previous value (the default) as
+  // the second argument, which parseInt takes as the radix
+  .option(
+    "--display-width <width>",
+    "Display width in pixels",
+    (v) => parseInt(v, 10),
+    800,
+  )
   .option(
     "--display-height <height>",
     "Display height in pixels",
-    parseInt,
+    (v) => parseInt(v, 10),
     480,
   )
   .option(
