@@ -234,27 +234,29 @@ describe("GET /image formats", () => {
   });
 });
 
-// KNOWN BUG: server.js computes DEFAULT_PARAMS but never merges it in, so a
-// server started without processing options (the library API, or the
-// serve-orientation test) runs applySaturation(undefined) and serves an
-// all-black image. Drop `.failing` once the defaults are merged.
-test.failing(
-  "a server without processing options serves the default look",
-  async () => {
-    const dir = makeAlbumDir("no-params", {
-      A: { "a.png": png(gradientCanvas(80, 50)) },
-    });
-    const { base } = await serve(dir, "jpg", null, null);
-    const img = await decode(
-      await body(
-        await fetch(`${base}/image`, {
-          headers: { "X-Display-Width": "80", "X-Display-Height": "50" },
-        }),
-      ),
-    );
-    expect(colorSet(img).size).toBeGreaterThan(100);
-  },
-);
+// The library's defaults fill in whatever processing options a caller leaves
+// out (the library API, the serve-orientation test)
+test.each([
+  ["no processing options", null],
+  ["partial processing options", { exposure: 1.1, saturation: undefined }],
+])("a server with %s serves the default look", async (_label, params) => {
+  const dir = makeAlbumDir(`no-params-${params ? "partial" : "none"}`, {
+    A: { "a.png": png(gradientCanvas(80, 50)) },
+  });
+  const server = await createImageServer(dir, 0, "jpg", null, params, {
+    silent: true,
+  });
+  servers.push(server);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const img = await decode(
+    await body(
+      await fetch(`${base}/image`, {
+        headers: { "X-Display-Width": "80", "X-Display-Height": "50" },
+      }),
+    ),
+  );
+  expect(colorSet(img).size).toBeGreaterThan(100);
+});
 
 describe("GET /image request headers", () => {
   let base;

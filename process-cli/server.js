@@ -57,8 +57,13 @@ export async function createImageServer(
     );
   }
 
-  // Use pre-resolved processing params
-  const processingParams = { ...processingOptions };
+  // The pre-resolved processing params over the library defaults: a caller
+  // that passes none, or only some, still gets a complete set (an unset
+  // saturation, say, would otherwise turn the image black)
+  const processingParams = { ...DEFAULT_PARAMS };
+  for (const [key, value] of Object.entries(processingOptions || {})) {
+    if (value !== undefined && value !== null) processingParams[key] = value;
+  }
   const baseOptions = processingOptions || {};
 
   // Scan albums and collect all images
