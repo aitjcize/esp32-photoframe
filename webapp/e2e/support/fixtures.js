@@ -173,7 +173,20 @@ export async function openApp(page) {
 }
 
 export async function openSettingsTab(page, name) {
-  await page.getByRole("tab", { name }).click();
+  const tab = page.getByRole("tab", { name });
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  // The tab's content slides in over the old one; a click that lands while
+  // both are on screen can hit the outgoing content. Give the transition a
+  // couple of frames to start, then wait for it to finish.
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  );
+  await expect(
+    page.locator(
+      '.v-window [class*="-transition-enter-active"], .v-window [class*="-transition-leave-active"]'
+    )
+  ).toHaveCount(0);
 }
 
 // Pick an entry of a Vuetify v-select by its label. Opened from the keyboard:
