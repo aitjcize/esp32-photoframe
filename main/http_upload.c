@@ -201,7 +201,12 @@ bool http_upload_parse_multipart(http_upload_recv_fn recv, void *ctx, int conten
             }
 
             if (boundary_pos) {
+                // The CRLF before the boundary belongs to the delimiter, not
+                // to the file (RFC 2046); the first boundary has none
                 int data_len = boundary_pos - buf;
+                if (data_len >= 2 && buf[data_len - 2] == '\r' && buf[data_len - 1] == '\n') {
+                    data_len -= 2;
+                }
                 if (fp && data_len > 0) {
                     fwrite(buf, 1, data_len, fp);
                 }
@@ -218,7 +223,9 @@ bool http_upload_parse_multipart(http_upload_recv_fn recv, void *ctx, int conten
                 header_parsed = false;
                 current_field[0] = '\0';
             } else {
-                int safe_write = buf_len - (full_boundary_len - 1);
+                // Hold back what could be the start of a boundary split across
+                // reads, and the CRLF that would precede it
+                int safe_write = buf_len - (full_boundary_len + 1);
                 if (safe_write > 0 && remaining > 0) {
                     if (fp) {
                         fwrite(buf, 1, safe_write, fp);

@@ -165,10 +165,9 @@ TEST_F(HttpUploadTest, MultipartWritesImageAndThumbnailParts)
     EXPECT_STREQ(result_.original_filename, "photo.png");
     EXPECT_EQ(result_.image_path, ImagePath());
     EXPECT_EQ(result_.thumbnail_path, ThumbPath());
-    // The delimiter searched for is "--boundary" without the CRLF before it,
-    // so each file keeps that CRLF at its end (decoders ignore trailing bytes)
-    EXPECT_EQ(ReadFile(ImagePath()), "PNGDATA\r\n");
-    EXPECT_EQ(ReadFile(ThumbPath()), "JPGDATA\r\n");
+    // The CRLF before each boundary is part of the delimiter, not the file
+    EXPECT_EQ(ReadFile(ImagePath()), "PNGDATA");
+    EXPECT_EQ(ReadFile(ThumbPath()), "JPGDATA");
     EXPECT_EQ(err_.status, HTTP_UPLOAD_OK);
 }
 
@@ -184,8 +183,23 @@ TEST_F(HttpUploadTest, MultipartIsIndependentOfReadSizes)
         body.data = Multipart({{"image", "a.png", image}, {"thumbnail", "a.jpg", thumb}});
         body.chunk = chunk;
         ASSERT_TRUE(Parse(body)) << err_.message;
-        EXPECT_EQ(ReadFile(ImagePath()), image + "\r\n");
-        EXPECT_EQ(ReadFile(ThumbPath()), thumb + "\r\n");
+        EXPECT_EQ(ReadFile(ImagePath()), image);
+        EXPECT_EQ(ReadFile(ThumbPath()), thumb);
+    }
+}
+
+// Only the CRLF that belongs to the delimiter goes: a file whose own data ends
+// in CRLF keeps it, however the body is split across reads.
+TEST_F(HttpUploadTest, MultipartKeepsTheFilesOwnTrailingCrlf)
+{
+    for (size_t chunk : {1u, 2u, 3u, 2048u, 100000u}) {
+        SCOPED_TRACE(chunk);
+        Body body;
+        body.data = Multipart({{"image", "a.png", "LINE\r\n"}, {"thumbnail", "a.jpg", "\r\n"}});
+        body.chunk = chunk;
+        ASSERT_TRUE(Parse(body)) << err_.message;
+        EXPECT_EQ(ReadFile(ImagePath()), "LINE\r\n");
+        EXPECT_EQ(ReadFile(ThumbPath()), "\r\n");
     }
 }
 
@@ -201,7 +215,7 @@ TEST_F(HttpUploadTest, MultipartKeepsDelimiterLookalikesInData)
         body.data = Multipart({{"image", "a.png", tricky}});
         body.chunk = chunk;
         ASSERT_TRUE(Parse(body)) << err_.message;
-        EXPECT_EQ(ReadFile(ImagePath()), tricky + "\r\n");
+        EXPECT_EQ(ReadFile(ImagePath()), tricky);
         EXPECT_FALSE(result_.has_thumbnail);
     }
 }
@@ -214,7 +228,7 @@ TEST_F(HttpUploadTest, MultipartBoundaryEndsAtParameterSeparatorOrLineEnd)
         Body body;
         body.data = Multipart({{"image", "a.png", "DATA"}});
         ASSERT_TRUE(Parse(body, ct.c_str())) << err_.message;
-        EXPECT_EQ(ReadFile(ImagePath()), "DATA\r\n");
+        EXPECT_EQ(ReadFile(ImagePath()), "DATA");
     }
 }
 
@@ -226,7 +240,7 @@ TEST_F(HttpUploadTest, MultipartIgnoresPlainFieldsAndUnknownFiles)
     ASSERT_TRUE(Parse(body)) << err_.message;
     EXPECT_TRUE(result_.has_image);
     EXPECT_FALSE(result_.has_thumbnail);
-    EXPECT_EQ(ReadFile(ImagePath()), "IMG\r\n");
+    EXPECT_EQ(ReadFile(ImagePath()), "IMG");
     EXPECT_FALSE(Exists(dir_ + "/x.bin"));
 }
 
@@ -367,7 +381,7 @@ TEST_F(HttpUploadTest, MultipartWaitsOutIdleTimeoutsBelowTheLimit)
         body.scripted.push_back(HTTP_UPLOAD_RECV_TIMEOUT);
     }
     ASSERT_TRUE(Parse(body)) << err_.message;
-    EXPECT_EQ(ReadFile(ImagePath()), "DATA\r\n");
+    EXPECT_EQ(ReadFile(ImagePath()), "DATA");
 }
 
 // The idle count is per stall, not per upload: a client that pauses often,
@@ -384,7 +398,7 @@ TEST_F(HttpUploadTest, MultipartIdleCountStartsOverAfterData)
         body.scripted.push_back(kServeData);
     }
     ASSERT_TRUE(Parse(body)) << err_.message;
-    EXPECT_EQ(ReadFile(ImagePath()), Bytes(6000, 7) + "\r\n");
+    EXPECT_EQ(ReadFile(ImagePath()), Bytes(6000, 7));
 }
 
 TEST_F(HttpUploadTest, RawBodyIdleCountStartsOverAfterData)
