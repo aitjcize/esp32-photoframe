@@ -23,10 +23,10 @@ internal flash as the fallback. The PhotoPainter and the M5Paper use their whole
 ## M5Stack M5Paper
 
 This is the only supported board built on the original **ESP32** rather than an
-ESP32-S3, so its firmware is a separate binary: flash `m5stack_m5paper_v11` and
-nothing else to it. The **v1.0** and **v1.1** revisions are electrically
-identical (v1.1 only swapped the rigid panel for a flexible one), so the same
-firmware runs on both. The touchscreen is not used.
+ESP32-S3; when flashing by hand, pass `--chip esp32` to esptool (see
+[DEV.md](DEV.md#flashing-a-release-binary-by-hand)). The **v1.0** and **v1.1**
+revisions are electrically identical (v1.1 only swapped the rigid panel for a
+flexible one), so the same firmware runs on both. The touchscreen is not used.
 
 ## Known issues
 
