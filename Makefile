@@ -1,4 +1,4 @@
-.PHONY: format format-check format-diff test help install-hooks
+.PHONY: format format-check format-diff test test-host coverage-host test-process-cli help install-hooks
 
 # Use clang-format-18 for consistency with CI
 # On macOS: brew install llvm@18 && brew link llvm@18
@@ -21,6 +21,9 @@ help:
 	@echo "  format-check  - Check if files need formatting (non-zero exit if changes needed)"
 	@echo "  format-diff   - Show what would change without modifying files"
 	@echo "  test          - Build and run unit tests (requires ESP-IDF environment)"
+	@echo "  test-host     - Build and run the firmware host tests (host_tests/, no ESP-IDF)"
+	@echo "  coverage-host - Firmware host tests with clang source coverage (summary per file)"
+	@echo "  test-process-cli - Run the process-cli test suite with coverage"
 	@echo "  install-hooks - Enable the git pre-commit formatting hook (.githooks)"
 
 install-hooks:
@@ -78,39 +81,32 @@ format-diff:
 test:
 	@echo "Building and running host-based unit tests..."
 	@mkdir -p host_tests/build
-	@cd host_tests/build && cmake .. && make
+	@cd host_tests/build && cmake .. && make -j8
 	@echo ""
-	@echo "Running C unit tests..."
-	@./host_tests/build/cron_test
-	@echo ""
-	@echo "Running HTTP auth tests..."
-	@./host_tests/build/http_auth_test
-	@echo ""
-	@echo "Running network backoff tests..."
-	@./host_tests/build/network_backoff_test
-	@echo ""
-	@echo "Running random image pick tests..."
-	@./host_tests/build/image_pick_test
-	@echo ""
-	@echo "Running crash record tests..."
-	@./host_tests/build/crash_record_test
-	@echo ""
-	@echo "Running WiFi retry policy tests..."
-	@./host_tests/build/wifi_retry_test
-	@echo ""
-	@echo "Running JPEG header tests..."
-	@./host_tests/build/jpeg_header_test
-	@echo ""
-	@echo "Running RTC clock tests..."
-	@./host_tests/build/rtc_clock_test
-	@echo ""
-	@echo "Running image pipeline tests..."
-	@./host_tests/build/image_pipeline_test
-	@echo ""
-	@echo "Running display flow tests..."
-	@cd host_tests/build && ./display_flow_test
+	@echo "Running firmware host tests..."
+	@ctest --test-dir host_tests/build --output-on-failure -j8
 	@echo ""
 	@echo "Running image orientation tests..."
 	@cd process-cli && npm install --silent && npm run test:orientation
 	@echo ""
 	@echo "✓ All tests passed!"
+
+test-process-cli:
+	@cd process-cli && [ -d node_modules ] || npm ci
+	@cd process-cli && npm run test:coverage
+
+test-host:
+	@cmake -S host_tests -B host_tests/build
+	@cmake --build host_tests/build -j8
+	@ctest --test-dir host_tests/build --output-on-failure -j8
+
+# Builds into host_tests/build/coverage with clang; set COVERAGE_HTML=<dir>
+# for an HTML report as well
+coverage-host:
+	@host_tests/coverage.sh
+
+# Web UI: unit tests with coverage, then the Playwright suite against the mock
+# frame (needs `npx playwright install chromium` once). See webapp/e2e/README.md.
+.PHONY: test-webapp
+test-webapp:
+	@cd webapp && ([ -d node_modules ] || npm ci) && npm run coverage && npm run test:e2e
