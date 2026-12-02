@@ -13,11 +13,11 @@
 // Button Definitions (active-low). The E1003 wires its Wake and Rotate buttons
 // to swapped GPIOs relative to the E1004, so they're swapped here (vs the E1004
 // pinout) to keep the same button behavior:
-//   Refresh (GPIO3) -> Wake, Left (GPIO5) -> Rotate, Right (GPIO4) -> Clear
-#define BOARD_HAL_WAKEUP_KEY GPIO_NUM_3  // Wake / Select
-#define BOARD_HAL_WAKEUP_KEY_NAME "Refresh Button"
-#define BOARD_HAL_ROTATE_KEY GPIO_NUM_5  // Rotate
-#define BOARD_HAL_CLEAR_KEY GPIO_NUM_4   // Prev / left button (Clear)
+//   Green (GPIO3) -> Wake, Left (GPIO5) -> Rotate, Right (GPIO4) -> Clear
+#define BOARD_HAL_WAKEUP_KEY GPIO_NUM_3  // Green Button (Wake/Select)
+#define BOARD_HAL_WAKEUP_KEY_NAME "Green Button"
+#define BOARD_HAL_ROTATE_KEY GPIO_NUM_5  // Left button (Rotate)
+#define BOARD_HAL_CLEAR_KEY GPIO_NUM_4   // Right button (Clear)
 
 // SPI Pins (shared by the IT8951 controller and the microSD card)
 #define BOARD_HAL_SPI_SCLK_PIN GPIO_NUM_7

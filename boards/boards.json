@@ -39,7 +39,7 @@
   {
     "id": "seeedstudio_reterminal_e1002",
     "label": "Seeed Studio reTerminal E1002",
-    "wake_key": "Green Refresh Button",
+    "wake_key": "Green Button",
     "display": "7.3\" 6-color",
     "resolution": [800, 480],
     "storage": "SD (SPI) + Internal flash",
@@ -48,7 +48,7 @@
   {
     "id": "seeedstudio_reterminal_e1003",
     "label": "Seeed Studio reTerminal E1003",
-    "wake_key": "Refresh Button",
+    "wake_key": "Green Button",
     "display": "10.3\" 16-level grayscale",
     "resolution": [1872, 1404],
     "display_type": "gc16",
