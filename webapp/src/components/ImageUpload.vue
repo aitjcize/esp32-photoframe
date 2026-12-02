@@ -146,7 +146,8 @@ async function uploadImage(mode = "upload") {
     const palette =
       imageProcessingRef.value?.getPalette() ??
       (appStore.isGrayscale
-        ? imageProcessor.makeGrayscale16({
+        ? imageProcessor.makeGrayscale({
+            levels: appStore.grayLevels,
             blackY: settingsStore.palette?.black_y ?? 0.009,
             whiteY: settingsStore.palette?.white_y ?? 0.65,
             gamma: settingsStore.palette?.gamma ?? 1.42,

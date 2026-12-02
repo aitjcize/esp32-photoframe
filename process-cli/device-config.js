@@ -99,6 +99,7 @@ function validateSystemInfo(info) {
  *   height: number|null,
  *   version: string,
  *   grayscale: boolean,
+ *   grayLevels: number,
  *   boardName: string|null,
  * }}
  * @throws {Error} If the data is not a device config export
@@ -140,12 +141,14 @@ export function parseDeviceConfig(data) {
     orientation = config.display_orientation;
   }
 
-  // Same rule as the webapp's appStore.isGrayscale ("gc16", future "gc8"...).
-  // Without system_info the palette shape still tells: only a grayscale
-  // panel reports luminance endpoints.
+  // Same rule as the webapp's appStore.isGrayscale ("gc16", or "gc4" for a
+  // 4-gray panel). Without system_info the palette shape still tells: only a
+  // grayscale panel reports luminance endpoints.
   const grayscale = systemInfo
     ? (systemInfo.display_type || "").startsWith("gc")
     : isGrayCalibration(palette);
+  const grayLevels =
+    grayscale && systemInfo && systemInfo.display_type === "gc4" ? 4 : 16;
 
   return {
     processing: processing ?? null,
@@ -155,6 +158,7 @@ export function parseDeviceConfig(data) {
     height: systemInfo ? systemInfo.height : null,
     version: (systemInfo && systemInfo.version) || "",
     grayscale,
+    grayLevels,
     boardName: (systemInfo && systemInfo.board_name) || null,
   };
 }

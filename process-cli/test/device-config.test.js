@@ -226,6 +226,28 @@ describe("palette from an export matches the live --device-parameters path", () 
     expect(buildPalette(null, false)).toBe(SPECTRA6);
     expect(buildPalette(null, true).perceived.grays).toHaveLength(16);
   });
+
+  test("4-gray panel (gc4): a 4-level ramp from the same endpoints", () => {
+    const raw = readJson(GRAYSCALE);
+    raw.system_info = { ...raw.system_info, display_type: "gc4" };
+    const cfg = parseDeviceConfig(raw);
+    expect(cfg.grayLevels).toBe(4);
+    const pal = buildPalette(cfg.palette, cfg.grayscale, cfg.grayLevels);
+    expect(pal.theoretical.grays).toEqual([
+      [0, 0, 0],
+      [85, 85, 85],
+      [170, 170, 170],
+      [255, 255, 255],
+    ]);
+    expect(pal.perceived.grays).toEqual(
+      makeGrayscale16({
+        blackY: 0.012,
+        whiteY: 0.62,
+        gamma: 1.4,
+      }).perceived.grays.filter((_, i) => i % 5 === 0),
+    );
+    expect(buildPalette(null, true, 4).perceived.grays).toHaveLength(4);
+  });
 });
 
 describe("--serve with a grayscale export", () => {

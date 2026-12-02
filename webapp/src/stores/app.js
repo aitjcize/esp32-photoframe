@@ -50,9 +50,12 @@ export const useAppStore = defineStore("app", () => {
 
   const currentAlbumImages = computed(() => images.value);
 
-  // Grayscale panels ("gc16", and any future "gc8"/"gc4") hide the color-only
+  // Grayscale panels ("gc16", or "gc4" for a 4-gray panel) hide the color-only
   // controls (saturation, 6-color palette calibration).
   const isGrayscale = computed(() => (systemInfo.value.display_type || "").startsWith("gc"));
+  // Number of gray levels a grayscale panel shows, as epaper-image-convert
+  // reads it from the display type
+  const grayLevels = computed(() => (systemInfo.value.display_type === "gc4" ? 4 : 16));
 
   // Actions
   async function loadBatteryStatus() {
@@ -267,6 +270,7 @@ export const useAppStore = defineStore("app", () => {
     sortedAlbums,
     currentAlbumImages,
     isGrayscale,
+    grayLevels,
     // Actions
     loadBatteryStatus,
     loadAlbums,

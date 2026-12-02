@@ -82,11 +82,13 @@ let sourceCanvas = null;
 let imageProcessor = null;
 let isReady = ref(false);
 
-// GC16 grayscale palette built from the device's measured luminance endpoints
-// (Y of black/white from /api/settings/palette), so the preview matches the
-// panel. Falls back to the package defaults when the device hasn't reported.
+// Grayscale palette of the panel's levels (16, or 4 on a 4-gray panel) built
+// from the device's measured luminance endpoints (Y of black/white from
+// /api/settings/palette), so the preview matches the panel. Falls back to the
+// package defaults when the device hasn't reported.
 function grayscalePalette() {
-  return imageProcessor.makeGrayscale16({
+  return imageProcessor.makeGrayscale({
+    levels: appStore.grayLevels,
     blackY: settingsStore.palette?.black_y ?? 0.009,
     whiteY: settingsStore.palette?.white_y ?? 0.65,
     gamma: settingsStore.palette?.gamma ?? 1.42,

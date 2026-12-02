@@ -687,6 +687,7 @@ async function processImageFile(
       backgroundColor: processingOptions.backgroundColor || "white",
       usePerceivedOutput: processingOptions.usePerceivedOutput || false,
       grayscale: processingOptions.grayscale || false,
+      grayLevels: processingOptions.grayLevels || 16,
     },
   );
 
@@ -754,7 +755,12 @@ program
   .option("--format <format>", "Output format: epdgz, png, or bmp", "epdgz")
   .option(
     "--grayscale",
-    "Pack output as 16-level grayscale (GC16 / IT8951 panels)",
+    "Pack output as grayscale (GC16 / IT8951 panels, or 4-gray with --gray-levels 4)",
+  )
+  .option(
+    "--gray-levels <n>",
+    "With --grayscale: number of gray levels the panel shows (16, or 4 for a 4-gray panel)",
+    (v) => parseInt(v, 10),
   )
   .option(
     "--preset <name>",
@@ -899,6 +905,9 @@ program
       }
       if (deviceConfig.grayscale) {
         options.grayscale = true;
+        if (options.grayLevels === undefined) {
+          options.grayLevels = deviceConfig.grayLevels;
+        }
       }
       if (deviceConfig.width) {
         fileDisplay = {
@@ -1106,6 +1115,7 @@ program
               options.backgroundColor ||
               "white",
             grayscale: options.grayscale || false,
+            grayLevels: options.grayLevels || 16,
           }
         : {
             generateThumbnail: true,
@@ -1166,6 +1176,7 @@ program
             scaleMode: options.scaleMode || "cover",
             backgroundColor: options.backgroundColor || "white",
             grayscale: options.grayscale || false,
+            grayLevels: options.grayLevels || 16,
           };
 
       // Check if --serve mode is enabled

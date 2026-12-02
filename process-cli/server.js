@@ -205,6 +205,7 @@ export async function createImageServer(
               // A grayscale (GC16) panel's palette is a luminance
               // calibration, not six colours; the pipeline has to know
               grayscale: baseOptions.grayscale || false,
+              grayLevels: baseOptions.grayLevels || 16,
             },
           );
 
@@ -364,6 +365,7 @@ export async function createImageServer(
             scaleMode: thumbScaleMode,
             backgroundColor: thumbBackground,
             grayscale: baseOptions.grayscale || false,
+            grayLevels: baseOptions.grayLevels || 16,
           },
         );
 

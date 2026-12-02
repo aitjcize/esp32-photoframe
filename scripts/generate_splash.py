@@ -210,8 +210,11 @@ def svg_to_png(svg_path: str, png_path: str, width: int, height: int) -> bool:
         return False
 
 
-def _get_process_cli_base(width: int, height: int, grayscale: bool = False) -> list:
-    """Return base process-cli command args with orientation detection."""
+def _get_process_cli_base(width: int, height: int, gray_levels: int = 0) -> list:
+    """Return base process-cli command args with orientation detection.
+
+    gray_levels is 0 for a colour panel, else the gray levels it shows (16 or 4).
+    """
     node = shutil.which("node")
     if not node:
         raise RuntimeError("node not found")
@@ -233,17 +236,17 @@ def _get_process_cli_base(width: int, height: int, grayscale: bool = False) -> l
         "--scale-mode",
         "cover",
     ]
-    if grayscale:
-        cmd.append("--grayscale")
+    if gray_levels:
+        cmd.extend(["--grayscale", "--gray-levels", str(gray_levels)])
     return cmd
 
 
 def png_to_epdgz(
-    png_path: str, output_dir: str, width: int, height: int, grayscale: bool = False
+    png_path: str, output_dir: str, width: int, height: int, gray_levels: int = 0
 ) -> bool:
     """Convert PNG to EPDGZ using process-cli."""
     try:
-        cmd = _get_process_cli_base(width, height, grayscale)
+        cmd = _get_process_cli_base(width, height, gray_levels)
         cmd[2] = png_path  # replace placeholder
         cmd.extend(["-o", output_dir, "--format", "epdgz"])
         subprocess.run(cmd, check=True)
@@ -431,9 +434,12 @@ def main():
     args = parser.parse_args()
 
     w, h = BOARD_DIMENSIONS[args.board]
-    # Grayscale ("gc16", future "gc8") boards pack the splash as gray levels so
+    # Grayscale ("gc16", "gc4") boards pack the splash as gray levels so
     # white stays white on the panel (Spectra packing would render it near-black).
-    grayscale = BOARD_DISPLAY_TYPE[args.board].startswith("gc")
+    display_type = BOARD_DISPLAY_TYPE[args.board]
+    gray_levels = (
+        (4 if display_type == "gc4" else 16) if display_type.startswith("gc") else 0
+    )
 
     os.makedirs(args.output_dir, exist_ok=True)
 
@@ -473,7 +479,7 @@ def main():
             print(f"  PNG: {png_path}")
 
             print(f"  Converting to EPDGZ via process-cli...")
-            if not png_to_epdgz(png_path, args.output_dir, w, h, grayscale):
+            if not png_to_epdgz(png_path, args.output_dir, w, h, gray_levels):
                 print(f"  ERROR: Failed to generate EPDGZ")
                 sys.exit(1)
 

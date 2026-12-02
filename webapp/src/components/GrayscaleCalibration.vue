@@ -1,7 +1,8 @@
 <script setup>
 import { ref, onMounted, onUnmounted, watch } from "vue";
-import { useSettingsStore } from "../stores";
+import { useAppStore, useSettingsStore } from "../stores";
 
+const appStore = useAppStore();
 const settingsStore = useSettingsStore();
 
 const saving = ref(false);
@@ -74,7 +75,7 @@ async function save() {
   }
 }
 
-// Show the raw 16-level gray step wedge on the panel (the GC16 analog of the
+// Show the raw gray step wedge on the panel (the grayscale analog of the
 // Spectra E6 calibration swatches). This is the panel's true per-level response
 // to compare the on-screen preview against while tuning the values above.
 async function displayCalibration() {
@@ -97,17 +98,18 @@ async function displayCalibration() {
 <template>
   <div>
     <v-alert type="info" variant="tonal" class="mb-4">
-      Calibrate the measured luminance of your grayscale (GC16) panel. These two values are the
-      relative luminance (Y, 0&ndash;1) of full black and full white as displayed by your specific
-      panel. They drive the grayscale dithering and dynamic-range compression.
+      Calibrate the measured luminance of your grayscale panel. These two values are the relative
+      luminance (Y, 0&ndash;1) of full black and full white as displayed by your specific panel.
+      They drive the grayscale dithering and dynamic-range compression.
     </v-alert>
 
     <p class="text-body-2 mb-4">
       Keeping <strong>black luminance at 0</strong> renders shadows as pure black for a punchier,
       higher-contrast result. Raising it toward your panel's real black makes the on-screen preview
       match what the panel actually shows (WYSIWYG). Use <strong>Show Step Wedge</strong> to display
-      all 16 raw gray levels on the panel, then adjust <strong>gamma</strong> until the panel's
-      mid-tones match the preview (the ends won't move; gamma only reshapes the middle).
+      all {{ appStore.grayLevels }} raw gray levels on the panel, then adjust
+      <strong>gamma</strong> until the panel's mid-tones match the preview (the ends won't move;
+      gamma only reshapes the middle).
     </p>
 
     <v-row>

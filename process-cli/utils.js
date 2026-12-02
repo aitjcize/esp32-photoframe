@@ -11,9 +11,10 @@ import {
   processImage,
   applyExifOrientation,
   rotateImage,
-  makeGrayscale16,
+  makeGrayscale,
   SPECTRA6,
   GRAYSCALE16,
+  GRAYSCALE4,
 } from "@aitjcize/epaper-image-convert";
 
 /**
@@ -24,12 +25,13 @@ import {
  * { black_y, white_y, gamma } on a grayscale (GC16) panel.
  *
  * @param {Object|null} devicePalette - Device palette, or null for the defaults
- * @param {boolean} grayscale - Target is a 16-level grayscale panel
+ * @param {boolean} grayscale - Target is a grayscale panel
+ * @param {number} [grayLevels] - Gray levels it shows: 16 (GC16) or 4 ("gc4")
  * @returns {Object} { theoretical, perceived } palette pair
  */
-export function buildPalette(devicePalette, grayscale) {
+export function buildPalette(devicePalette, grayscale, grayLevels = 16) {
   if (grayscale) {
-    // 16-level grayscale (GC16 / IT8951): dither against the gray ramp. A
+    // Grayscale (GC16, or a 4-gray panel): dither against the gray ramp. A
     // device that reports its measured luminance endpoints gets the ramp the
     // webapp preview uses; otherwise the library's default calibration.
     if (
@@ -37,13 +39,14 @@ export function buildPalette(devicePalette, grayscale) {
       typeof devicePalette.black_y === "number" &&
       typeof devicePalette.white_y === "number"
     ) {
-      return makeGrayscale16({
+      return makeGrayscale({
+        levels: grayLevels,
         blackY: devicePalette.black_y,
         whiteY: devicePalette.white_y,
         gamma: devicePalette.gamma,
       });
     }
-    return GRAYSCALE16;
+    return grayLevels === 4 ? GRAYSCALE4 : GRAYSCALE16;
   }
   if (devicePalette) {
     // Use SPECTRA6 theoretical with device-provided perceived palette
@@ -124,6 +127,7 @@ export async function processImagePipeline(
     backgroundColor = "white",
     usePerceivedOutput = false,
     grayscale = false,
+    grayLevels = 16,
   } = options;
 
   // Load image (with HEIC conversion if needed)
@@ -161,7 +165,7 @@ export async function processImagePipeline(
   // Build palette object for the library
   // The library expects { theoretical, perceived } format
   // devicePalette from the device is the "perceived" palette
-  const palette = buildPalette(devicePalette, grayscale);
+  const palette = buildPalette(devicePalette, grayscale, grayLevels);
 
   // Call shared processImage pipeline (handles rotation, resize, preprocessing, dithering)
   return processImage(canvas, {
