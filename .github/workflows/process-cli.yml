@@ -1,0 +1,49 @@
+name: process-cli
+
+on:
+  push:
+    branches: [ main, dev ]
+    paths:
+      - 'process-cli/**'
+      - '.github/workflows/process-cli.yml'
+  pull_request:
+    branches: [ main, dev ]
+    paths:
+      - 'process-cli/**'
+      - '.github/workflows/process-cli.yml'
+
+jobs:
+  test:
+    name: Tests and coverage
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: process-cli
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # c8 wraps jest so the cli.js subprocesses the suite spawns are
+      # measured too; thresholds live in .c8rc.json
+      - name: Run tests with coverage
+        run: npm run test:coverage
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          [ -f coverage/coverage-summary.json ] || exit 0
+          node -e '
+            const s = require("./coverage/coverage-summary.json");
+            const pct = (m) => `${m.pct}%`;
+            const rows = Object.entries(s).map(([f, m]) =>
+              `| ${f === "total" ? "**total**" : f.replace(process.cwd() + "/", "")} | ${pct(m.statements)} | ${pct(m.branches)} | ${pct(m.functions)} | ${pct(m.lines)} |`);
+            console.log("### process-cli coverage\n\n| File | Stmts | Branch | Funcs | Lines |\n|---|---|---|---|---|\n" + rows.join("\n"));
+          ' >> "$GITHUB_STEP_SUMMARY"

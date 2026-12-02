@@ -245,6 +245,19 @@ async function fetchDeviceOrientation(host) {
   });
 }
 
+// Pause between upload/display retries. PHOTOFRAME_RETRY_DELAY_MS overrides
+// it so tests can exercise the retry path without waiting.
+const RETRY_DELAY_MS = Number(process.env.PHOTOFRAME_RETRY_DELAY_MS ?? 5000);
+
+// Split a "--host" of the form "name:port" for the multipart POSTs, which
+// take host and port separately (the GETs above put --host straight into the
+// URL, so they already honor a port). Anything else -- a bare name, or an
+// IPv6 literal -- keeps port 80.
+function deviceAddress(host) {
+  const m = /^([^:]+):(\d+)$/.exec(host);
+  return m ? { host: m[1], port: Number(m[2]) } : { host, port: 80 };
+}
+
 // Display image directly on device without saving (via /api/display-image)
 async function displayDirectly(host, pngPath, thumbPath, retries = 3) {
   for (let attempt = 1; attempt <= retries; attempt++) {
@@ -253,7 +266,7 @@ async function displayDirectly(host, pngPath, thumbPath, retries = 3) {
         console.log(
           `  Retry attempt ${attempt}/${retries} after 5 second delay...`,
         );
-        await new Promise((resolve) => setTimeout(resolve, 5000));
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
       }
 
       await displayDirectlyOnce(host, pngPath, thumbPath);
@@ -292,8 +305,7 @@ function displayDirectlyOnce(host, imagePath, thumbPath) {
       .submit(
         {
           protocol: "http:",
-          host: host,
-          port: 80,
+          ...deviceAddress(host),
           path: "/api/display-image",
           method: "POST",
         },
@@ -369,7 +381,7 @@ async function uploadToDevice(
         console.log(
           `  Retry attempt ${attempt}/${retries} after 5 second delay...`,
         );
-        await new Promise((resolve) => setTimeout(resolve, 5000));
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
       }
 
       await uploadToDeviceOnce(host, pngPath, thumbPath, album, uploadBasename);
@@ -424,8 +436,7 @@ function uploadToDeviceOnce(
     form.submit(
       {
         protocol: "http:",
-        host: host,
-        port: 80,
+        ...deviceAddress(host),
         path: uploadPath,
         method: "POST",
       },

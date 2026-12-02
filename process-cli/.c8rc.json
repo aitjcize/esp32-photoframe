@@ -1,0 +1,12 @@
+{
+  "all": true,
+  "include": ["*.js"],
+  "exclude": ["jest.config.js", "test/**"],
+  "reporter": ["text", "json-summary", "lcov"],
+  "reports-dir": "coverage",
+  "check-coverage": true,
+  "statements": 97,
+  "branches": 88,
+  "functions": 100,
+  "lines": 97
+}
