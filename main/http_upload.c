@@ -23,6 +23,21 @@ static bool fail(http_upload_error_t *err, http_upload_status_t status, const ch
     return false;
 }
 
+// The quoted value of a part header parameter (name="..."), or NULL. The
+// parameter must start the headers or follow a ';' or whitespace, so "name"
+// doesn't match the end of "filename" whichever order a client sends them in.
+static char *find_header_param(char *headers, const char *param)
+{
+    size_t len = strlen(param);
+    for (char *p = strstr(headers, param); p; p = strstr(p + 1, param)) {
+        bool starts = p == headers || p[-1] == ';' || p[-1] == ' ' || p[-1] == '\t';
+        if (starts && p[len] == '=' && p[len + 1] == '"') {
+            return p + len + 2;
+        }
+    }
+    return NULL;
+}
+
 bool http_upload_parse_multipart(http_upload_recv_fn recv, void *ctx, int content_len,
                                  const char *content_type, const char *base_dir,
                                  const char *image_filename, const char *thumb_filename,
@@ -113,9 +128,8 @@ bool http_upload_parse_multipart(http_upload_recv_fn recv, void *ctx, int conten
             char *data_start = strstr(buf, "\r\n\r\n");
             if (data_start && data_start < buf + buf_len) {
                 *data_start = '\0';
-                char *name_start = strstr(buf, "name=\"");
+                char *name_start = find_header_param(buf, "name");
                 if (name_start && name_start < buf + buf_len) {
-                    name_start += 6;
                     char *name_end = strchr(name_start, '"');
                     if (name_end && name_end < buf + buf_len) {
                         int name_len = name_end - name_start;
@@ -125,9 +139,8 @@ bool http_upload_parse_multipart(http_upload_recv_fn recv, void *ctx, int conten
                     }
                 }
 
-                char *filename_start = strstr(buf, "filename=\"");
+                char *filename_start = find_header_param(buf, "filename");
                 if (filename_start && filename_start < buf + buf_len) {
-                    filename_start += 10;
                     char *filename_end = strchr(filename_start, '"');
                     if (filename_end && filename_end < buf + buf_len) {
                         int name_len = filename_end - filename_start;

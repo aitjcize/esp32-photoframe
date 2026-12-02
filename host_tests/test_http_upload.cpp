@@ -253,6 +253,24 @@ TEST_F(HttpUploadTest, MultipartWithoutImageReportsNoFiles)
     EXPECT_TRUE(result_.has_thumbnail);
 }
 
+// Content-Disposition parameters can come in any order: "name" is matched as
+// its own parameter, not as the end of "filename"
+TEST_F(HttpUploadTest, MultipartFilenameBeforeName)
+{
+    Body body;
+    body.data = std::string("--") + kBoundary +
+                "\r\nContent-Disposition: form-data; filename=\"a.png\"; name=\"image\"\r\n\r\n" +
+                "IMG\r\n--" + kBoundary +
+                "\r\nContent-Disposition: form-data;filename=\"t.jpg\";name=\"thumbnail\"\r\n\r\n" +
+                "THUMB\r\n--" + kBoundary + "--\r\n";
+    ASSERT_TRUE(Parse(body));
+    ASSERT_TRUE(result_.has_image);
+    EXPECT_STREQ(result_.original_filename, "a.png");
+    EXPECT_EQ(ReadFile(ImagePath()), "IMG");
+    ASSERT_TRUE(result_.has_thumbnail);
+    EXPECT_EQ(ReadFile(ThumbPath()), "THUMB");
+}
+
 TEST_F(HttpUploadTest, MultipartWithoutClosingDelimiterKeepsTheRest)
 {
     Body body;
