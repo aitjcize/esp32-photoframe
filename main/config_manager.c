@@ -41,8 +41,7 @@ static bool auto_rotate_enabled = false;
 static char cron_rules_store[MAX_CRON_RULES][CRON_RULE_MAX_LEN] = {{0}};
 static int cron_rule_count = 0;
 
-static rotation_mode_t rotation_mode =
-    ROTATION_MODE_STORAGE;  // Default, will be validated during init
+static rotation_mode_t rotation_mode = ROTATION_MODE_STORAGE;  // Resolved during init
 
 // Auto Rotate - SDCARD
 static sd_rotation_mode_t sd_rotation_mode = SD_ROTATION_RANDOM;
@@ -172,6 +171,11 @@ esp_err_t config_manager_init(void)
     int32_t legacy_interval = 0;
     bool migrate_legacy_interval = false;
     bool seed_default_cron = true;
+
+    // Without a saved rotation mode: local storage where the board has
+    // persistent storage, the image URL where it doesn't (storage mode has
+    // nothing to rotate there, and can't be selected)
+    rotation_mode = storage_has_persistent_storage() ? ROTATION_MODE_STORAGE : ROTATION_MODE_URL;
 
     nvs_handle_t nvs_handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs_handle) == ESP_OK) {
@@ -315,7 +319,6 @@ esp_err_t config_manager_init(void)
             ESP_LOGI(TAG, "Loaded rotation mode from NVS: %s",
                      rotation_mode == ROTATION_MODE_URL ? "url" : "storage");
         } else if (storage_has_persistent_storage()) {
-            rotation_mode = ROTATION_MODE_STORAGE;
             ESP_LOGI(TAG, "No rotation mode in NVS, using default for persistent storage: storage");
         } else {
             ESP_LOGI(TAG, "No rotation mode in NVS, using default for no-storage: url");

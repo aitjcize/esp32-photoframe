@@ -107,11 +107,9 @@ TEST_F(ConfigManagerTest, RotationModeDefaultsToStorageWithPersistentStorage)
     EXPECT_EQ(config_manager_get_rotation_mode(), ROTATION_MODE_STORAGE);
 }
 
-// Characterizes current behavior: without persistent storage and no saved
-// mode, init logs "using default for no-storage: url" but never assigns it,
-// so the mode stays whatever it was -- ROTATION_MODE_STORAGE, the variable's
-// initializer, on a real boot.
-TEST_F(ConfigManagerTest, NoStorageWithoutSavedModeLeavesTheModeAsItWas)
+// Without persistent storage and no saved mode, the frame rotates from the
+// image URL: storage mode has nothing to rotate there and can't be selected.
+TEST_F(ConfigManagerTest, NoStorageWithoutSavedModeDefaultsToUrl)
 {
     SeedNamespace();
     test_storage_persistent = true;
@@ -121,6 +119,18 @@ TEST_F(ConfigManagerTest, NoStorageWithoutSavedModeLeavesTheModeAsItWas)
     SeedNamespace();
 
     test_storage_persistent = false;
+    Init();
+    EXPECT_EQ(config_manager_get_rotation_mode(), ROTATION_MODE_URL);
+}
+
+// The same on a fresh frame, whose settings namespace doesn't exist yet
+TEST_F(ConfigManagerTest, FreshFrameRotationModeFollowsTheStorage)
+{
+    test_storage_persistent = false;
+    Init();
+    EXPECT_EQ(config_manager_get_rotation_mode(), ROTATION_MODE_URL);
+
+    test_storage_persistent = true;
     Init();
     EXPECT_EQ(config_manager_get_rotation_mode(), ROTATION_MODE_STORAGE);
 }
