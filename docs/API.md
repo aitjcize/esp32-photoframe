@@ -48,8 +48,16 @@ someone who can already sniff your traffic.
 
 There is no way back in over the network: `POST /api/factory-reset` sits
 behind the gate like everything else. A forgotten password is cleared by
-erasing the settings (NVS) partition over USB, which resets every other
-setting too — see the README.
+erasing the settings (NVS) partition over USB, which resets WiFi and every
+other setting too but keeps the stored photos:
+
+```bash
+esptool.py --chip esp32s3 --port /dev/ttyUSB0 erase_region 0x9000 0x6000
+```
+
+Use `--chip esp32` on the M5Paper. `erase-flash` followed by a reflash wipes
+the whole internal flash instead, photos included on boards that store them
+there (an SD card is untouched either way).
 
 ### Requests from web pages
 

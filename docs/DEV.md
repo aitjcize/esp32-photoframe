@@ -31,10 +31,10 @@ cd webapp
 npm install
 cd ..
 
-# Build for Waveshare PhotoPainter (7.3" 7-color e-paper)
+# Build for Waveshare PhotoPainter (7.3" 6-color e-paper)
 ./build.py --board waveshare_photopainter_73
 
-# Build for Seeed Studio XIAO EE02 (13.3" e-paper)
+# Build for Seeed Studio XIAO EE02 (13.3" 6-color e-paper)
 ./build.py --board seeedstudio_xiao_ee02
 
 # Build for Seeed Studio XIAO EE03 (10.3" 16-level grayscale e-paper)
@@ -45,6 +45,9 @@ cd ..
 
 # Build for Seeed Studio reTerminal E1002 (7.3" 6-color e-paper)
 ./build.py --board seeedstudio_reterminal_e1002
+
+# Build for Seeed Studio reTerminal E1003 (10.3" 16-level grayscale e-paper)
+./build.py --board seeedstudio_reterminal_e1003
 
 # Build for Seeed Studio reTerminal E1004 (13.3" 6-color e-paper)
 ./build.py --board seeedstudio_reterminal_e1004
@@ -79,6 +82,25 @@ idf.py -p PORT flash monitor
 ```
 
 **Note:** On the first build, ESP-IDF will automatically download the `esp_jpeg` component from the component registry. This requires an internet connection.
+
+### Flashing a release binary by hand
+
+The [web flasher](https://aitjcize.github.io/esp32-photoframe/#flash) is the
+easy way, and keeps the frame's settings. To flash from the command line
+instead, download the merged binary for your board from
+[Releases](https://github.com/aitjcize/esp32-photoframe/releases). Writing it at
+0x0 resets every setting, WiFi included (stored photos are kept):
+
+```bash
+# ESP32-S3 boards (everything except the M5Paper)
+esptool.py --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 photoframe-firmware-<board>-merged.bin
+
+# M5Stack M5Paper (ESP32)
+esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 photoframe-firmware-m5stack_m5paper_v11-merged.bin
+```
+
+If the board isn't detected, put it in download mode first (on the
+PhotoPainter: hold BOOT and press PWR).
 
 ## Configuration Options
 
