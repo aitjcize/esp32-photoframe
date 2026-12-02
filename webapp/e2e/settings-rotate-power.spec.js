@@ -9,9 +9,7 @@ import {
 } from "./support/fixtures.js";
 
 const saveButton = (page) => page.getByRole("button", { name: "Save Settings" });
-// The slider's label is not tied to it for assistive tech; find it by its row
-const thresholdSlider = (page) =>
-  page.locator(".v-slider", { hasText: "Low battery threshold" }).getByRole("slider");
+const thresholdSlider = (page) => page.getByRole("slider", { name: "Low battery threshold" });
 
 test.describe("settings: Auto Rotate", () => {
   test("loading the frame's schedule does not count as an edit", async ({ page }) => {

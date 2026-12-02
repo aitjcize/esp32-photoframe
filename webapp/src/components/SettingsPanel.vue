@@ -1008,7 +1008,7 @@ async function performFactoryReset() {
             <v-slider
               v-model="settingsStore.deviceSettings.lowBatteryThreshold"
               :disabled="!settingsStore.deviceSettings.lowBatteryIndicator"
-              label="Low battery threshold"
+              aria-labelledby="low-battery-threshold-label"
               :min="5"
               :max="50"
               :step="5"
@@ -1016,6 +1016,12 @@ async function performFactoryReset() {
               color="primary"
               class="mt-6"
             >
+              <!-- Vuetify doesn't tie its label to the slider thumb: name it here -->
+              <template #label>
+                <v-label id="low-battery-threshold-label" class="v-slider__label">
+                  Low battery threshold
+                </v-label>
+              </template>
               <template #thumb-label="{ modelValue }"> {{ modelValue }}% </template>
             </v-slider>
           </v-tabs-window-item>
