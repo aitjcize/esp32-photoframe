@@ -26,6 +26,31 @@ function gzipOutput(outDir) {
   };
 }
 
+// The frame the dev server proxies /api to: FRAME_HOST=192.168.0.125 (or
+// host:port, or a full URL) for a real frame, the e2e mock frame for tests.
+function frameTarget() {
+  const host = process.env.FRAME_HOST || "192.168.0.140";
+  return /^https?:\/\//.test(host) ? host : `http://${host}`;
+}
+
+// The frame refuses a write whose Origin names another site (http_server.c,
+// refuse_foreign_request), and from the dev server every write carries the
+// dev server's own origin. Present the frame's own origin instead, as the UI
+// it serves itself would.
+function frameProxy(target) {
+  return {
+    target,
+    changeOrigin: true,
+    configure(proxy) {
+      proxy.on("proxyReq", (proxyReq) => {
+        if (proxyReq.getHeader("origin")) proxyReq.setHeader("origin", new URL(target).origin);
+      });
+    },
+  };
+}
+
+const target = frameTarget();
+
 export default defineConfig({
   plugins: [
     vue(),
@@ -49,10 +74,9 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      "/api": {
-        target: "http://192.168.0.140",
-        changeOrigin: true,
-      },
+      "/api": frameProxy(target),
+      // The WiFi setup form posts here (ProvisionPage, wifi_provisioning.c)
+      "/save": frameProxy(target),
     },
     fs: {
       allow: [resolve(__dirname, "..")],

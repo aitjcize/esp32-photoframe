@@ -1,0 +1,286 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import SettingsPanel from "./SettingsPanel.vue";
+import { useSettingsStore } from "../stores";
+import { fakeFetch, jsonResponse, textResponse } from "../test/fakeFetch.js";
+import { flushPromises, mountApp } from "../test/mount.js";
+
+async function mounted(routes = {}) {
+  const fetch = fakeFetch({
+    "GET /api/time": { time: "2026-12-02 09:59:58", timestamp: 1796205598, timezone: "UTC0" },
+    ...routes,
+  });
+  vi.stubGlobal("fetch", fetch);
+  const wrapper = mountApp(SettingsPanel);
+  if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+  else await flushPromises();
+  return { wrapper, fetch, setup: wrapper.vm.$.setupState };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("SettingsPanel device clock", () => {
+  it("shows the frame's wall clock and ticks it forward", async () => {
+    const { setup } = await mounted();
+    expect(setup.deviceTime).toBe("2026-12-02 09:59:58");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(setup.deviceTime).toBe("2026-12-02 09:59:59");
+  });
+
+  it("asks the frame again when the hour rolls over (DST may have moved it)", async () => {
+    const { fetch } = await mounted();
+    expect(fetch.to("GET /api/time")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetch.to("GET /api/time")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fetch.to("GET /api/time")).toHaveLength(2);
+  });
+
+  it("falls back to the timestamp when the wall clock cannot be read", async () => {
+    const { setup } = await mounted({
+      "GET /api/time": { time: "garbage", timestamp: 1796205598 },
+    });
+    expect(setup.deviceTime).toBe(
+      new Date(1796205598 * 1000).toISOString().slice(0, 19).replace("T", " ")
+    );
+  });
+
+  it("an NTP sync shows the synced time, a failed one leaves the clock alone", async () => {
+    const { setup } = await mounted({
+      "POST /api/time/sync": { status: "success", time: "2030-01-01 00:00:00", timestamp: 1 },
+    });
+    await setup.syncTime();
+    expect(setup.deviceTime).toBe("2030-01-01 00:00:00");
+
+    const failed = await mounted({
+      "POST /api/time/sync": { status: "error", message: "Failed to trigger NTP sync" },
+    });
+    await failed.setup.syncTime();
+    expect(failed.setup.deviceTime).toBe("2026-12-02 09:59:58");
+  });
+});
+
+describe("SettingsPanel save gate", () => {
+  it.each([
+    [{ rotateCron: ["61 * *"] }, "Fix the rotation schedule first"],
+    [{ rotateCron: [] }, "Fix the rotation schedule first"],
+    [{ rotateCron: Array(8).fill("0 * *") }, "Fix the rotation schedule first"],
+    [{ timezone: "" }, "Fix the time zone rule first"],
+    [{ rotateCron: ["0 */12 *"] }, ""],
+  ])("%j blocks saving with %j", async (patch, blocker) => {
+    const { setup } = await mounted();
+    Object.assign(useSettingsStore().deviceSettings, patch);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setup.saveBlocker).toMatch(blocker ? new RegExp(`^${blocker}`) : /^$/);
+  });
+});
+
+describe("SettingsPanel trust certificate", () => {
+  it.each([
+    [{ status: "success", ca_cert_set: true }, true, "Certificate pinned."],
+    [{ status: "success", ca_cert_set: false }, true, "Verified by a public CA; no pin needed."],
+    [
+      jsonResponse({ status: "error", message: "Image URL is not an HTTPS URL" }, 400),
+      false,
+      "Image URL is not an HTTPS URL",
+    ],
+  ])("reports %j", async (answer, ok, text) => {
+    const { setup } = await mounted({ "POST /api/trust-certificate": answer });
+    const store = useSettingsStore();
+    store.deviceSettings.lastFetchError = "Server certificate not trusted";
+    await setup.trustCertificate();
+    expect(setup.trustCertResult).toEqual({ ok, text });
+    if (ok) {
+      expect(store.deviceSettings.caCertSet).toBe(answer.ca_cert_set);
+      expect(store.deviceSettings.lastFetchError).toBe("");
+    } else {
+      expect(store.deviceSettings.lastFetchError).toBe("Server certificate not trusted");
+    }
+  });
+});
+
+describe("SettingsPanel save", () => {
+  it.each([
+    [{ success: true, message: "Settings saved successfully" }, true, false],
+    [{ success: true, message: "No changes to save" }, true, false],
+    [{ success: false, message: "Invalid static IP address" }, false, true],
+  ])("shows the store's verdict %j", async (result, success, error) => {
+    const { setup } = await mounted();
+    const store = useSettingsStore();
+    vi.spyOn(store, "saveSettings").mockResolvedValue(true);
+    vi.spyOn(store, "saveDeviceSettings").mockResolvedValue(result);
+    await setup.saveSettings();
+    expect([setup.saveSuccess, setup.saveError, setup.saveMessage]).toEqual([
+      success,
+      error,
+      result.message,
+    ]);
+    // the verdict fades
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(setup.saveSuccess || setup.saveError).toBe(false);
+  });
+
+  it("a refused processing save is a failure even when the config saved", async () => {
+    const { setup } = await mounted();
+    const store = useSettingsStore();
+    vi.spyOn(store, "saveSettings").mockResolvedValue(false);
+    vi.spyOn(store, "saveDeviceSettings").mockResolvedValue({ success: true, message: "ok" });
+    await setup.saveSettings();
+    expect(setup.saveError).toBe(true);
+  });
+
+  it.each([
+    [{ success: true, message: "Factory reset successful" }, "saveSuccess"],
+    [{ success: false, message: "Failed to perform factory reset" }, "saveError"],
+  ])("factory reset reports %j", async (result, flag) => {
+    const { setup } = await mounted();
+    vi.spyOn(useSettingsStore(), "factoryReset").mockResolvedValue(result);
+    setup.showFactoryResetDialog = true;
+    await setup.performFactoryReset();
+    expect(setup[flag]).toBe(true);
+    expect(setup.saveMessage).toBe(result.message);
+    expect(setup.showFactoryResetDialog).toBe(false);
+  });
+});
+
+describe("SettingsPanel maintenance", () => {
+  let downloads;
+  beforeEach(() => {
+    downloads = [];
+    URL.createObjectURL = vi.fn((blob) => {
+      downloads.push(blob);
+      return "blob:download";
+    });
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function () {
+      downloads.at(-1).filename = this.download;
+    });
+  });
+
+  it("exports config, processing, palette and the panel, without the WiFi password", async () => {
+    const { setup } = await mounted({
+      "GET /api/config": { device_name: "Hall Way", wifi_password: "x", auto_rotate: true },
+      "GET /api/settings/processing": { exposure: 1 },
+      "GET /api/settings/palette": { black_y: 0.01 },
+      "GET /api/system-info": {
+        board_name: "b",
+        display_type: "gc16",
+        width: 1,
+        height: 2,
+        version: "v",
+        storage_used: 5,
+      },
+    });
+    useSettingsStore().deviceSettings.deviceName = "Hall Way";
+    await setup.exportConfig();
+    const [blob] = downloads;
+    expect(blob.filename).toBe("hall-way-config.json");
+    expect(JSON.parse(await blob.text())).toEqual({
+      config: { device_name: "Hall Way", auto_rotate: true },
+      processing: { exposure: 1 },
+      palette: { black_y: 0.01 },
+      system_info: { board_name: "b", display_type: "gc16", width: 1, height: 2, version: "v" },
+    });
+  });
+
+  it.each([
+    [{ "GET /api/debug/log": new Response("log line\n") }, null],
+    [{}, "No debug logs available"],
+    [{ "GET /api/debug/log": new TypeError("Failed to fetch") }, "Failed to download debug logs"],
+  ])("downloads the debug log or says why not", async (routes, error) => {
+    const { setup } = await mounted(routes);
+    await setup.downloadDebugLog();
+    if (error) {
+      expect(setup.saveMessage).toBe(error);
+      expect(downloads).toHaveLength(0);
+    } else {
+      expect(downloads[0].filename).toBe("photoframe-debug.log");
+      expect(await downloads[0].text()).toBe("log line\n");
+    }
+  });
+
+  it.each([
+    [{ status: "success" }, "Debug logs cleared"],
+    [textResponse("", 500), "Failed to clear debug logs"],
+  ])("clearing the log reports %j", async (answer, message) => {
+    const { setup } = await mounted({ "DELETE /api/debug/log": answer });
+    await setup.clearDebugLog();
+    expect(setup.saveMessage).toBe(message);
+  });
+});
+
+describe("SettingsPanel import", () => {
+  // FileReader runs on jsdom's own clock
+  beforeEach(() => vi.useRealTimers());
+
+  async function choose(setup, content) {
+    const target = { files: [new File([content], "backup.json")], value: "backup.json" };
+    setup.onImportFileSelected({ target });
+    expect(target.value).toBe("");
+    await vi.waitFor(() => expect(setup.showImportDialog || setup.saveError).toBe(true));
+  }
+
+  it.each([
+    ["{oops", "Invalid JSON file"],
+    ['{"hello": 1}', "This file is not a config export (it has no settings in it)"],
+  ])("refuses %s", async (content, message) => {
+    const { setup } = await mounted();
+    await choose(setup, content);
+    expect(setup.showImportDialog).toBe(false);
+    expect(setup.saveMessage).toBe(message);
+  });
+
+  it("sends each section and reloads the settings", async () => {
+    const { setup, fetch } = await mounted({
+      "POST /api/settings/processing": { success: true },
+      "POST /api/settings/palette": { success: true },
+      "PATCH /api/config": { status: "success" },
+      "GET /api/config": { device_name: "Imported" },
+      "GET /api/settings/processing": {},
+      "GET /api/settings/palette": {},
+    });
+    await choose(
+      setup,
+      JSON.stringify({ config: { device_name: "Imported" }, processing: {}, palette: {} })
+    );
+    expect(setup.importFileName).toBe("backup.json");
+    await setup.performImport();
+    expect(
+      fetch.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`)
+    ).toEqual(["POST /api/settings/processing", "POST /api/settings/palette", "PATCH /api/config"]);
+    expect(setup.saveMessage).toBe("Config imported successfully!");
+    expect(useSettingsStore().deviceSettings.deviceName).toBe("Imported");
+  });
+
+  it.each([
+    [true, false, "Exports never include the device password"],
+    [false, true, "The device password was left in place"],
+  ])("file auth %s vs frame auth %s explains the password", async (fileAuth, frameAuth, text) => {
+    const { setup } = await mounted({
+      "PATCH /api/config": { status: "success" },
+      "GET /api/config": { http_auth_enabled: frameAuth },
+    });
+    await choose(setup, JSON.stringify({ config: { http_auth_enabled: fileAuth } }));
+    await setup.performImport();
+    expect(setup.saveMessage).toContain(text);
+  });
+
+  it("names more than six settings the frame did not take in short", async () => {
+    const config = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`k${i}`, i]));
+    const reported = Object.fromEntries(Object.keys(config).map((k) => [k, "other"]));
+    const { setup } = await mounted({
+      "PATCH /api/config": { status: "success" },
+      "GET /api/config": reported,
+    });
+    await choose(setup, JSON.stringify({ config }));
+    await setup.performImport();
+    expect(setup.saveMessage).toContain("k0, k1, k2, k3, k4, k5 and 2 more.");
+  });
+});

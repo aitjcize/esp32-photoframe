@@ -11,9 +11,14 @@
     "preview": "vite preview",
     "lint": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs --fix",
     "lint:check": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs",
-    "format": "prettier --write \"src/**/*.{vue,js,jsx,ts,tsx,css,scss,json}\"",
-    "format:check": "prettier --check \"src/**/*.{vue,js,jsx,ts,tsx,css,scss,json}\"",
-    "test": "vitest run"
+    "format": "prettier --write \"src/**/*.{vue,js,jsx,ts,tsx,css,scss,json}\" \"e2e/**/*.{js,mjs}\" vite.config.js vitest.config.js playwright.config.js",
+    "format:check": "prettier --check \"src/**/*.{vue,js,jsx,ts,tsx,css,scss,json}\" \"e2e/**/*.{js,mjs}\" vite.config.js vitest.config.js playwright.config.js",
+    "test": "vitest run",
+    "test:unit": "vitest run",
+    "coverage": "vitest run --coverage",
+    "test:e2e": "playwright test",
+    "test:e2e:device": "E2E_MODE=device playwright test",
+    "mock-frame": "node e2e/mock-frame/server.mjs"
   },
   "dependencies": {
     "@aitjcize/epaper-image-convert": "^0.1.22",
@@ -25,10 +30,14 @@
     "vuetify": "^3.5.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@vitejs/plugin-vue": "^6.0.1",
+    "@vitest/coverage-v8": "^4.1.9",
+    "@vue/test-utils": "^2.6.0",
     "eslint": "^9.39.2",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-vue": "^9.23.0",
+    "jsdom": "^29.1.1",
     "prettier": "^3.2.5",
     "sass": "^1.71.0",
     "vite": "^7.2.4",

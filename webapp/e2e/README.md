@@ -1,0 +1,95 @@
+# Web UI end-to-end tests
+
+Playwright drives the web UI from this tree (the Vite dev server) against
+either a fake frame or a real one. The specs are the same; tags decide what
+runs where.
+
+## Mock mode (no hardware; what CI runs)
+
+```bash
+npm ci
+npx playwright install chromium     # once; CI uses --with-deps
+npm run test:e2e
+```
+
+Playwright starts two servers:
+
+- `e2e/mock-frame/server.mjs` on port 4810: every `/api/*` route the UI
+  calls, plus the setup hotspot's `/save`, `/api/wifi/scan` and
+  `/api/provision/info`, with the firmware's status codes and bodies
+  (`main/http_server.c`, `main/wifi_provisioning.c`, `docs/API.md`): the
+  Host/Origin guard (403), the optional device password (401, then 429 after
+  five wrong guesses), plain-text `httpd_resp_send_err` errors, float32
+  rounding of processing values. State lives in memory.
+- `vite` on port 5199 with `FRAME_HOST=127.0.0.1:4810`, so the dev server's
+  `/api` proxy points at the fake frame.
+
+Each test resets the fake frame (the `mock` fixture in `support/fixtures.js`).
+Locally Playwright reuses a dev server already listening on port 5199, so
+before the first test the `mockGuard` fixture checks that a request through it
+reaches the fake frame, and refuses to run otherwise: mock mode includes the
+destructive specs, which must never reach a real frame that way.
+`test.use({ profile })` picks the board it pretends to be:
+
+| profile             | panel             | storage                 |
+| ------------------- | ----------------- | ----------------------- |
+| `e1002` (default)   | Spectra 6 800x480 | SD card                 |
+| `e1003`             | gc16 1872x1404    | SD card                 |
+| `e1001`             | gc4 800x480       | SD card                 |
+| `ee02-flash`        | Spectra 6         | internal flash, no slot |
+| `photopainter-nosd` | Spectra 6         | empty SD slot, no flash |
+
+`test.use({ frameMode: "provision" })` turns it into the setup hotspot, and
+`test.use({ framePatch })` deep-merges into its state (see `mock-frame/state.mjs`).
+Tests steer and inspect it through `/__mock/*`: `mock.patch()`, `mock.state()`
+and `mock.requests()`.
+
+The fake frame also runs on its own for working on the UI without hardware:
+
+```bash
+npm run mock-frame -- --profile e1003      # in one terminal
+FRAME_HOST=127.0.0.1:4810 npm run dev      # in another
+```
+
+The AI tab's calls to OpenAI and Gemini never leave the browser: a catch-all
+route aborts them, and the specs that need an answer fulfil the request
+themselves with `page.route`.
+
+## Device mode (a real frame on your network)
+
+```bash
+FRAME_HOST=192.168.0.125 npm run test:e2e:device
+```
+
+The dev server proxies to the frame instead (any `FRAME_HOST` also works for
+`npm run dev`; it defaults to 192.168.0.140). Tagged tests decide what runs:
+
+- `@mock` needs the fake frame's controls: skipped.
+- `@device` runs only here: a real upload into a temporary album (gzip
+  payload the size of the panel, a JPEG thumbnail), shown on the panel, then
+  deleted.
+- `@destructive` (factory reset, formatting storage, changing WiFi,
+  installing firmware) is skipped unless you also set `E2E_DESTRUCTIVE=1`.
+  Do not set it on a frame you care about.
+
+Everything else runs in both modes. Those tests only read, or change one
+setting and put the frame's own value back in a `finally`, so a default
+device run leaves the frame as it was (apart from showing the uploaded
+picture). The request-guard spec talks to `http://$FRAME_HOST` directly to
+check that the firmware itself refuses foreign Host and Origin headers.
+
+A frame in deep sleep does not answer: wake it (or turn deep sleep off) first.
+A frame with a device password set needs it in the browser context: the
+device-mode specs do not send one.
+
+## Files
+
+- `mock-frame/`: the fake frame (`server.mjs`), its request guard and auth
+  limiter (`guard.mjs`), multipart parsing and the board profiles (`state.mjs`)
+- `support/fixtures.js`: the `test` to import, `openApp()` and other helpers
+- `fixtures/`: test pictures; `node e2e/fixtures/make-fixtures.mjs` rebuilds
+  the PNGs
+- `*.spec.js`: one file per area of the UI
+
+Unit tests live next to the code (`src/**/*.test.js`, `npm run test:unit`,
+`npm run coverage` for the v8 report in `coverage/`).

@@ -1,0 +1,150 @@
+import { expect, openApp, test } from "./support/fixtures.js";
+
+const albumChip = (page, name) =>
+  page.locator(".album-chip").filter({ has: page.getByText(name, { exact: true }) });
+const imageCard = (page, filename) =>
+  page
+    .locator(".image-card")
+    .filter({ has: page.locator(`[alt="${filename}"], :text("${filename}")`) });
+
+test.describe("albums and gallery @mock", () => {
+  test.beforeEach(async ({ page }) => {
+    await openApp(page);
+  });
+
+  test("lists Default first and shows its pictures with thumbnails", async ({ page }) => {
+    await expect(page.locator(".album-name")).toHaveText(["Default", "Vacation"]);
+    await expect(page.locator("h3")).toHaveText("Default");
+
+    const thumb = page.locator('img[alt="sunset.epdgz"]');
+    await expect(thumb).toBeVisible();
+    // the thumbnail really loaded from the frame
+    await expect
+      .poll(() => thumb.evaluate((img) => img.complete && img.naturalWidth))
+      .toBeGreaterThan(0);
+    await expect(page.locator('img[alt="beach.png"]')).toBeVisible();
+  });
+
+  test("shows the file name for a picture without a thumbnail", async ({ page }) => {
+    await page.locator(".album-name", { hasText: "Vacation" }).click();
+    await expect(page.locator("h3")).toHaveText("Vacation");
+    await expect(page.getByText("mountain.png")).toBeVisible();
+  });
+
+  test("an empty album says so", async ({ page, frame }) => {
+    await page.request.post("/api/albums", { data: { name: "Empty" } });
+    await page.reload();
+    await page.locator(".album-name", { hasText: "Empty" }).click();
+    await expect(page.getByText("No images in this album.")).toBeVisible();
+    expect((await frame.get("/api/images?album=Empty")).length).toBe(0);
+  });
+
+  test("creates an album", async ({ page, mock }) => {
+    await page.getByRole("button", { name: "New Album" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: "Create" })).toBeDisabled();
+    await dialog.getByLabel("Album Name").fill("  Family  ");
+    await dialog.getByRole("button", { name: "Create" }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(page.locator(".album-name")).toHaveText(["Default", "Family", "Vacation"]);
+    // the name is trimmed before it reaches the frame
+    expect(Object.keys((await mock.state()).albums)).toContain("Family");
+  });
+
+  const rejectedNames = [
+    { name: "a/b", why: "a slash" },
+    { name: "Vacation", why: "an existing album's name" },
+  ];
+  for (const { name, why } of rejectedNames) {
+    test(`keeps the dialog open when the frame refuses ${why}`, async ({ page }) => {
+      await page.getByRole("button", { name: "New Album" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("Album Name").fill(name);
+      await dialog.getByRole("button", { name: "Create" }).click();
+
+      await expect(page.getByText("Could not create the album")).toBeVisible();
+      await expect(dialog.getByLabel("Album Name")).toHaveValue(name);
+    });
+  }
+
+  test("turns auto-rotation off and on for an album", async ({ page, mock }) => {
+    const checkbox = albumChip(page, "Vacation").getByRole("checkbox");
+    await expect(checkbox).not.toBeChecked();
+
+    await checkbox.check();
+    await expect.poll(async () => (await mock.state()).albums.Vacation.enabled).toBe(true);
+    await expect(checkbox).toBeChecked();
+
+    await albumChip(page, "Default").getByRole("checkbox").uncheck();
+    await expect.poll(async () => (await mock.state()).albums.Default.enabled).toBe(false);
+  });
+
+  test("offers no delete for the Default album", async ({ page }) => {
+    await expect(albumChip(page, "Default").getByRole("button")).toHaveCount(0);
+    await expect(albumChip(page, "Vacation").getByRole("button")).toHaveCount(1);
+  });
+
+  test("deletes the selected album and falls back to Default", async ({ page, mock }) => {
+    await page.locator(".album-name", { hasText: "Vacation" }).click();
+    await expect(page.locator("h3")).toHaveText("Vacation");
+
+    await albumChip(page, "Vacation").getByRole("button").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText('delete "Vacation"');
+    await dialog.getByRole("button", { name: "Delete" }).click();
+
+    await expect(page.locator(".album-name")).toHaveText(["Default"]);
+    await expect(page.locator("h3")).toHaveText("Default");
+    expect((await mock.state()).albums.Vacation).toBeUndefined();
+  });
+
+  test("cancelling the album delete keeps it", async ({ page, mock }) => {
+    await albumChip(page, "Vacation").getByRole("button").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(page.locator(".album-name")).toHaveText(["Default", "Vacation"]);
+    expect((await mock.state()).albums.Vacation).toBeDefined();
+  });
+
+  test("shows a picture on the panel after confirming", async ({ page, mock }) => {
+    await page.locator('img[alt="beach.png"]').click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Display Image?");
+    await dialog.getByRole("button", { name: "Display" }).click();
+
+    await expect
+      .poll(async () => (await mock.state()).displayed)
+      .toEqual({ source: "album", filepath: "Default/beach.png" });
+    await expect(page.getByText("Could not show the image")).toHaveCount(0);
+  });
+
+  test("says so when the panel is busy refreshing", async ({ page, mock }) => {
+    await mock.patch({ displayBusy: true });
+    await page.locator('img[alt="beach.png"]').click();
+    await page.getByRole("dialog").getByRole("button", { name: "Display" }).click();
+
+    await expect(page.getByText("Could not show the image on the display")).toBeVisible();
+    expect((await mock.state()).displayed).toBeNull();
+  });
+
+  test("deletes a picture after confirming", async ({ page, mock }) => {
+    await imageCard(page, "sunset.epdgz").getByRole("button", { name: "Delete image" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Delete Image?");
+    await dialog.getByRole("button", { name: "Delete" }).click();
+
+    await expect(page.locator('img[alt="sunset.epdgz"]')).toHaveCount(0);
+    await expect(page.locator('img[alt="beach.png"]')).toBeVisible();
+    const names = (await mock.state()).albums.Default.images.map((i) => i.filename);
+    expect(names).toEqual(["beach.png"]);
+  });
+
+  test("reports a picture that could not be deleted", async ({ page }) => {
+    // Another client deletes it first
+    await page.request.post("/api/delete", { data: { filepath: "Default/sunset.epdgz" } });
+    await imageCard(page, "sunset.epdgz").getByRole("button", { name: "Delete image" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+
+    await expect(page.getByText("Could not delete the image")).toBeVisible();
+  });
+});
