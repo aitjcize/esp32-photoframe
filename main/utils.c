@@ -38,6 +38,7 @@
 #include "processing_settings.h"
 #include "remote_config.h"
 #include "storage.h"
+#include "tls_error.h"
 #include "url_util.h"
 #include "wifi_manager.h"
 
@@ -122,6 +123,11 @@ typedef struct {
     bool tls_verify_failed;  // The server's certificate was rejected by this attempt's trust anchor
 } download_context_t;
 
+_Static_assert(TLS_ERR_X509_CERT_VERIFY_FAILED == -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED,
+               "tls_error.h out of step with mbedtls");
+_Static_assert(TLS_ERR_X509_FATAL_ERROR == -MBEDTLS_ERR_X509_FATAL_ERROR,
+               "tls_error.h out of step with mbedtls");
+
 // HTTP event handler to write data to file
 static esp_err_t http_event_handler(esp_http_client_event_t *evt)
 {
@@ -135,7 +141,7 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
         int verify_flags = 0;
         esp_tls_get_and_clear_last_error((esp_tls_error_handle_t) evt->data, &mbedtls_code,
                                          &verify_flags);
-        if (verify_flags != 0 || mbedtls_code == -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) {
+        if (tls_error_is_certificate(mbedtls_code, verify_flags)) {
             ctx->tls_verify_failed = true;
         }
         break;

@@ -441,6 +441,9 @@ firmware_test(
   SOURCES test_ota_policy.cpp ../main/ota_policy.c ../main/version.c
 )
 
+# Which failed TLS handshakes were the server's certificate
+firmware_test(tls_error_test SOURCES test_tls_error.cpp ../main/tls_error.c)
+
 # Wake source, wake pins, WiFi power save and the backoff-stretched sleep
 firmware_test(
   wake_policy_test

@@ -36,6 +36,7 @@ set(SOURCES
     "request_guard.c"
     "album_name.c"
     "remote_config.c"
+    "tls_error.c"
     "url_util.c"
     "version.c"
     "wake_policy.c"
