@@ -67,7 +67,13 @@ The dev server proxies to the frame instead (any `FRAME_HOST` also works for
 - `@mock` needs the fake frame's controls: skipped.
 - `@device` runs only here: a real upload into a temporary album (gzip
   payload the size of the panel, a JPEG thumbnail), shown on the panel, then
-  deleted.
+  deleted. `https.spec.js` points the frame at HTTPS servers it starts on
+  this machine, with certificates the `openssl` CLI makes for the run:
+  self-signed and private-CA image URLs (pinned on save, refused after a
+  change until trusted again) and a Home Assistant URL over HTTPS. The frame
+  must be able to connect to this machine (mind the firewall). It skips itself
+  when the frame's own image URL is HTTPS, whose pin it couldn't put back, and
+  restores the image URL, Home Assistant URL and rotation mode afterwards.
 - `@destructive` (factory reset, formatting storage, changing WiFi,
   installing firmware) is skipped unless you also set `E2E_DESTRUCTIVE=1`.
   Do not set it on a frame you care about.
