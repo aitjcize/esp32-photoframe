@@ -461,6 +461,15 @@ firmware_test(
 # The panel image the web flasher writes
 firmware_test(panel_hint_test SOURCES test_panel_hint.cpp ../main/panel_hint_format.c)
 
+# The battery percentage every board reports, from its voltage
+firmware_test(
+  battery_percent_test
+  SOURCES test_battery_percent.cpp ../components/board_hal/src/battery_percent.c
+)
+target_include_directories(
+  battery_percent_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../components/board_hal/include
+)
+
 # Putting the E1003's unused touch controller to sleep before deep sleep
 firmware_test(
   gt911_sleep_test

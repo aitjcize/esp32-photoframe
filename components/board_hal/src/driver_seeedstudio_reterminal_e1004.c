@@ -1,4 +1,5 @@
 #include "battery_adc.h"
+#include "battery_percent.h"
 #include "board_hal.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
@@ -261,29 +262,7 @@ int board_hal_get_battery_percent(void)
     if (voltage < 0)
         return -1;
 
-    // Calibrated voltage-to-percent mapping (LiPo discharge curve)
-    static const struct {
-        int mv;
-        int pct;
-    } cal[] = {
-        {4150, 100}, {3960, 90}, {3910, 80}, {3850, 70}, {3800, 60}, {3750, 50},
-        {3680, 40},  {3580, 30}, {3490, 20}, {3410, 10}, {3300, 5},  {3270, 0},
-    };
-
-    if (voltage >= cal[0].mv)
-        return 100;
-    if (voltage <= cal[sizeof(cal) / sizeof(cal[0]) - 1].mv)
-        return 0;
-
-    // Linear interpolation between calibration points
-    for (int i = 0; i < (int) (sizeof(cal) / sizeof(cal[0])) - 1; i++) {
-        if (voltage >= cal[i + 1].mv) {
-            int dv = cal[i].mv - cal[i + 1].mv;
-            int dp = cal[i].pct - cal[i + 1].pct;
-            return cal[i + 1].pct + (voltage - cal[i + 1].mv) * dp / dv;
-        }
-    }
-    return 0;
+    return battery_percent_from_mv(voltage);
 }
 
 bool board_hal_is_charging(void)

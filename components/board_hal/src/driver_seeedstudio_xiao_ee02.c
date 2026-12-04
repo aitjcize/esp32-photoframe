@@ -1,4 +1,5 @@
 #include "battery_adc.h"
+#include "battery_percent.h"
 #include "board_hal.h"
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
@@ -134,14 +135,7 @@ int board_hal_get_battery_percent(void)
     if (voltage < 0)
         return -1;
 
-    // Simple linear approximation for LiPo
-    // 4.2V = 100%, 3.3V = 0%
-    if (voltage >= 4200)
-        return 100;
-    if (voltage <= 3300)
-        return 0;
-
-    return (voltage - 3300) * 100 / (4200 - 3300);
+    return battery_percent_from_mv(voltage);
 }
 
 bool board_hal_is_charging(void)
