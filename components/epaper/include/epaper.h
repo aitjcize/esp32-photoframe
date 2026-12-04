@@ -33,6 +33,9 @@ struct epaper_config {
     int pin_busy;
     int pin_cs1;     // For 13.3" Dual CS
     int pin_enable;  // Optional power enable
+    // The board cuts the panel's power itself after deep sleep (a PMIC rail),
+    // so the driver parks the panel lines as it does for pin_enable.
+    bool rail_cut_by_board;
 
     // --- IT8951-only panel options; ignored by the other drivers ---
     // Panel geometry to fall back on if GetSystemInfo can't be read (0 = use the
@@ -95,6 +98,16 @@ void epaper_set_temperature(int8_t celsius);
  * @brief Enter deep sleep mode
  */
 void epaper_enter_deepsleep(void);
+
+// What a driver does to the panel lines on the way into deep sleep: park them
+// (grounded, pull-ups off, latched) when the panel loses power, and cut the
+// enable pin only when there is one.
+typedef struct {
+    bool park_lines;
+    bool cut_enable;
+} epaper_sleep_plan_t;
+
+epaper_sleep_plan_t epaper_sleep_plan(const epaper_config_t *cfg);
 
 /**
  * @brief Get display width

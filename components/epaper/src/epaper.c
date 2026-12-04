@@ -49,6 +49,15 @@ void epaper_enter_deepsleep(void)
     s_panel->driver->enter_deepsleep();
 }
 
+epaper_sleep_plan_t epaper_sleep_plan(const epaper_config_t *cfg)
+{
+    epaper_sleep_plan_t plan = {
+        .cut_enable = cfg->pin_enable >= 0,
+    };
+    plan.park_lines = plan.cut_enable || cfg->rail_cut_by_board;
+    return plan;
+}
+
 uint16_t epaper_get_width(void)
 {
     return s_panel->driver->get_width();

@@ -370,25 +370,33 @@ static void gca_enter_deepsleep(void)
     wait_busy("deepsleep_power_off");
     cmd_data(0x07, (uint8_t[]){0xA5}, 1);  // DEEP_SLEEP
 
-    if (g_cfg.pin_enable >= 0) {
-        // Drive panel-facing GPIOs LOW before cutting VDD so they don't
-        // back-feed through the panel's ESD diodes once its rail drops to
+    epaper_sleep_plan_t plan = epaper_sleep_plan(&g_cfg);
+    if (plan.park_lines) {
+        // Drive panel-facing GPIOs LOW, pull-ups off, before VDD drops so they
+        // don't back-feed through the panel's ESD diodes once its rail is at
         // 0V. SPI peripheral pads (MOSI/SCLK) become Hi-Z in deep sleep
         // and don't need handling.
         gpio_set_level(g_cfg.pin_cs, 0);
         gpio_set_level(g_cfg.pin_dc, 0);
         gpio_set_level(g_cfg.pin_rst, 0);
+        gpio_pullup_dis(g_cfg.pin_cs);
+        gpio_pullup_dis(g_cfg.pin_dc);
+        gpio_pullup_dis(g_cfg.pin_rst);
+        gpio_pullup_dis(g_cfg.pin_busy);
         if (g_cfg.pin_cs1 >= 0) {
             gpio_set_level(g_cfg.pin_cs1, 0);
+            gpio_pullup_dis(g_cfg.pin_cs1);
         }
 
-        vTaskDelay(pdMS_TO_TICKS(100));       // Ensure display enters sleep before cutting power
-        gpio_set_level(g_cfg.pin_enable, 0);  // Cut power
+        if (plan.cut_enable) {
+            vTaskDelay(pdMS_TO_TICKS(100));  // Ensure display enters sleep before cutting power
+            gpio_set_level(g_cfg.pin_enable, 0);  // Cut power
+            gpio_hold_en(g_cfg.pin_enable);
+        }
         // Latch the pads low so the rail stays cut and panel-facing
         // signals stay grounded once the digital IO domain powers down
         // during deep sleep, and arm deep-sleep hold so the latch
         // survives into deep sleep. All calls are idempotent.
-        gpio_hold_en(g_cfg.pin_enable);
         gpio_hold_en(g_cfg.pin_cs);
         gpio_hold_en(g_cfg.pin_dc);
         gpio_hold_en(g_cfg.pin_rst);

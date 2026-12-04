@@ -108,6 +108,7 @@ esp_err_t board_hal_init(void)
         .pin_busy = BOARD_HAL_EPD_BUSY_PIN,
         .pin_cs1 = -1,
         .pin_enable = -1,
+        .rail_cut_by_board = true,  // ALDO4, in axp2101_basic_sleep_start
     };
     epaper_init(&ep_cfg);
 
@@ -138,6 +139,9 @@ esp_err_t board_hal_prepare_for_sleep(void)
 #ifdef CONFIG_HAS_SDCARD
     sdcard_deinit();
 #endif
+
+    // Park the panel lines before the PMIC drops its rail (ALDO4).
+    epaper_enter_deepsleep();
 
     ESP_LOGI(TAG, "Preparing AXP2101 for sleep");
     axp2101_basic_sleep_start();

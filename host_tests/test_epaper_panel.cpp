@@ -125,3 +125,31 @@ TEST(EpaperPanel, OnlyABoardWithColorAndGrayPanelsMixesColorModels)
     EXPECT_FALSE(epaper_panels_mix_color_models(gray_only, 2));  // the EE03's
     EXPECT_FALSE(epaper_panels_mix_color_models(kOnePanel, 1));
 }
+
+TEST(EpaperSleepPlan, PanelThatKeepsPowerIsLeftAlone)
+{
+    epaper_config_t cfg = {};
+    cfg.pin_enable = -1;
+    epaper_sleep_plan_t plan = epaper_sleep_plan(&cfg);
+    EXPECT_FALSE(plan.park_lines);
+    EXPECT_FALSE(plan.cut_enable);
+}
+
+TEST(EpaperSleepPlan, EnablePinParksLinesAndCutsIt)
+{
+    epaper_config_t cfg = {};
+    cfg.pin_enable = 11;
+    epaper_sleep_plan_t plan = epaper_sleep_plan(&cfg);
+    EXPECT_TRUE(plan.park_lines);
+    EXPECT_TRUE(plan.cut_enable);
+}
+
+TEST(EpaperSleepPlan, RailCutByBoardParksLinesWithoutAnEnablePin)
+{
+    epaper_config_t cfg = {};
+    cfg.pin_enable = -1;
+    cfg.rail_cut_by_board = true;
+    epaper_sleep_plan_t plan = epaper_sleep_plan(&cfg);
+    EXPECT_TRUE(plan.park_lines);
+    EXPECT_FALSE(plan.cut_enable);
+}
