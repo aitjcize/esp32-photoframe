@@ -1,6 +1,7 @@
 // Tests for panel_hint_format.c: the panel image the web flasher writes
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
