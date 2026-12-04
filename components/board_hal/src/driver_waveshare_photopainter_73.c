@@ -30,7 +30,9 @@ esp_err_t board_hal_init(void)
         .scl_io_num = BOARD_HAL_I2C_SCL_PIN,
         .sda_io_num = BOARD_HAL_I2C_SDA_PIN,
         .glitch_ignore_cnt = 7,
-        .flags.enable_internal_pullup = true,
+        // The board has 4.7k pull-ups; ours would also drain through the bus
+        // the unpowered audio codecs hold low in deep sleep.
+        .flags.enable_internal_pullup = false,
     };
     // Manually recover I2C bus before initializing the master driver.
     // If the ESP32 entered deep sleep mid-I2C-transaction, a slave may still
