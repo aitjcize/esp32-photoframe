@@ -123,7 +123,8 @@ describe("LandingPage panel choice", () => {
     const { wrapper, setup } = await mounted({
       [`GET /${BOARD}/manifest.json`]: { version: "v3" },
       [`GET /${EE04}/manifest.json`]: { version: "v3" },
-      [`GET /${EE04}/manifest-7in5_gray4.json`]: { version: "v3" },
+      [`GET /${EE04}/manifest-7in3_spectra6.json`]: { version: "v3" },
+      [`GET /${EE04}/manifest-dev-7in3_spectra6.json`]: { version: "v3-dev" },
     });
     setup.selectedBoard = EE04;
     await vi.advanceTimersByTimeAsync(0);
@@ -139,24 +140,84 @@ describe("LandingPage panel choice", () => {
     setup.selectedPanel = "7in5_gray4";
     await vi.advanceTimersByTimeAsync(0);
     expect(setup.manifestUrl).toBe(`/${EE04}/manifest-7in5_gray4.json`);
-    expect(setup.panelManifestAvailable).toBe(true);
 
     setup.selectedVersion = "dev";
     await vi.advanceTimersByTimeAsync(0);
     expect(setup.manifestUrl).toBe(`/${EE04}/manifest-dev-7in5_gray4.json`);
   });
 
-  it("says so when the version has no manifest for the panel", async () => {
+  it("offers no panel choice for a version without per-panel manifests", async () => {
     const { wrapper, setup } = await mounted({
-      [`GET /${EE04}/manifest.json`]: { version: "v2.22.1" },
-      [`GET /${EE04}/manifest-7in5_bw.json`]: missing,
+      [`GET /${BOARD}/manifest.json`]: { version: "v2.22.3" },
+      [`GET /${EE04}/manifest.json`]: { version: "v2.22.3" },
+      [`GET /${EE04}/manifest-7in3_spectra6.json`]: missing,
+      [`GET /${EE04}/manifest-dev-7in3_spectra6.json`]: { version: "v2.22.3-4-gabc" },
+    });
+    setup.selectedBoard = EE04;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.find("#flash-panel").exists()).toBe(false);
+    expect(setup.manifestUrl).toBe(`/${EE04}/manifest.json`);
+
+    setup.selectedVersion = "dev";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.find("#flash-panel").exists()).toBe(true);
+    setup.selectedPanel = "7in5_bw";
+    await vi.advanceTimersByTimeAsync(0);
+
+    // back to stable: the panel chosen for dev is dropped
+    setup.selectedVersion = "stable";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.find("#flash-panel").exists()).toBe(false);
+    expect(setup.selectedPanel).toBe("");
+    expect(setup.manifestUrl).toBe(`/${EE04}/manifest.json`);
+  });
+
+  it("holds the install button until it knows whether to ask for the panel", async () => {
+    let answer;
+    const { wrapper, setup } = await mounted({
+      [`GET /${BOARD}/manifest.json`]: { version: "v3" },
+      [`GET /${EE04}/manifest.json`]: { version: "v3" },
+      [`GET /${EE04}/manifest-7in3_spectra6.json`]: () =>
+        new Promise((resolve) => (answer = resolve)),
+    });
+    setup.selectedBoard = EE04;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.find("esp-web-install-button").exists()).toBe(false);
+    expect(wrapper.text()).toContain("Checking this version's panels");
+
+    answer({ version: "v3" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.find("esp-web-install-button").exists()).toBe(true);
+    expect(wrapper.find("#flash-panel").exists()).toBe(true);
+  });
+
+  it("asks again, keeping the panel, when the check fails", async () => {
+    let fail = false;
+    const { wrapper, setup } = await mounted({
+      [`GET /${BOARD}/manifest.json`]: { version: "v3" },
+      [`GET /${EE04}/manifest.json`]: { version: "v3" },
+      [`GET /${EE04}/manifest-7in3_spectra6.json`]: () =>
+        fail ? new TypeError("offline") : { version: "v3" },
+      [`GET /${EE04}/manifest-dev-7in3_spectra6.json`]: () =>
+        fail ? textResponse("Bad Gateway", 502) : { version: "v3-dev" },
     });
     setup.selectedBoard = EE04;
     await vi.advanceTimersByTimeAsync(0);
     setup.selectedPanel = "7in5_bw";
+    fail = true;
+    for (const version of ["dev", "stable"]) {
+      setup.selectedVersion = version;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(wrapper.find("esp-web-install-button").exists()).toBe(false);
+      expect(wrapper.text()).toContain("Couldn't check this version's panels");
+      expect(setup.selectedPanel).toBe("7in5_bw");
+    }
+
+    fail = false;
+    await wrapper.find(".flash-action button").trigger("click");
     await vi.advanceTimersByTimeAsync(0);
-    expect(setup.panelManifestAvailable).toBe(false);
-    expect(wrapper.text()).toContain("This version can't be installed with a panel chosen");
+    expect(wrapper.find("#flash-panel").exists()).toBe(true);
+    expect(setup.manifestUrl).toBe(`/${EE04}/manifest-7in5_bw.json`);
   });
 
   it("forgets the panel when another board is picked", async () => {

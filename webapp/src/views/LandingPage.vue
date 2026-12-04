@@ -36,42 +36,57 @@ const selectedBoardMeta = computed(
 // one). A 7.5" panel on an EE04 can't show the setup screen otherwise.
 const boardPanels = computed(() => selectedBoardMeta.value.panels || []);
 const selectedPanel = ref("");
-// Whether the selected version can be flashed with the selected panel: only
-// firmware with the panel partition has per-panel manifests
-const panelManifestAvailable = ref(true);
+// Only firmware with the panel partition has per-panel manifests (all of a
+// board's or none), so the choice is offered only for a version that has them
+const panelChoiceAvailable = ref(false);
+// Install waits for that answer, or a new frame could be flashed unasked
+const panelChoicePending = ref(false);
+const panelCheckFailed = ref(false);
 
-const manifestUrl = computed(
+const versionManifest = computed(
   () =>
     (baseUrl.endsWith("/") ? baseUrl : baseUrl + "/") +
     selectedBoard.value +
     "/" +
-    (selectedVersion.value === "stable" ? "manifest" : "manifest-dev") +
-    (selectedPanel.value ? "-" + selectedPanel.value : "") +
-    ".json"
+    (selectedVersion.value === "stable" ? "manifest" : "manifest-dev")
+);
+const manifestUrl = computed(
+  () => versionManifest.value + (selectedPanel.value ? "-" + selectedPanel.value : "") + ".json"
 );
 
-async function checkPanelManifest() {
-  if (!selectedPanel.value) {
-    panelManifestAvailable.value = true;
-    return;
-  }
-  const url = manifestUrl.value;
-  let ok = false;
-  try {
-    ok = (await fetch(url)).ok;
-  } catch {
-    ok = false;
+const firstPanelManifest = () =>
+  boardPanels.value.length > 1 ? `${versionManifest.value}-${boardPanels.value[0].id}.json` : null;
+
+async function checkPanelChoice() {
+  panelChoiceAvailable.value = false;
+  panelCheckFailed.value = false;
+  const url = firstPanelManifest();
+  panelChoicePending.value = Boolean(url);
+  // only a 404 says the version has none; anything else is asked again
+  let status = 404;
+  if (url) {
+    try {
+      status = (await fetch(url)).status;
+    } catch {
+      status = 0;
+    }
   }
   // only the latest choice counts
-  if (url === manifestUrl.value) {
-    panelManifestAvailable.value = ok;
+  if (url !== firstPanelManifest()) return;
+  panelChoicePending.value = false;
+  if (status === 404) {
+    selectedPanel.value = "";
+  } else if (status >= 200 && status < 300) {
+    panelChoiceAvailable.value = true;
+  } else {
+    panelCheckFailed.value = true;
   }
 }
 
 watch(selectedBoard, () => {
   selectedPanel.value = "";
 });
-watch(manifestUrl, () => checkPanelManifest());
+watch(versionManifest, () => checkPanelChoice(), { immediate: true });
 
 const ecosystem = [
   {
@@ -608,7 +623,7 @@ function scrollTo(id) {
               </select>
             </div>
 
-            <div v-if="boardPanels.length > 1" class="flash-row">
+            <div v-if="panelChoiceAvailable" class="flash-row">
               <label class="flash-label" for="flash-panel">Panel</label>
               <select id="flash-panel" v-model="selectedPanel" class="select">
                 <option value="">
@@ -621,9 +636,10 @@ function scrollTo(id) {
             </div>
 
             <div class="flash-row flash-action">
-              <p v-if="!panelManifestAvailable" class="flash-note flash-warning">
-                This version can't be installed with a panel chosen. Pick Dev, or install with "Keep
-                the panel it has" and choose the panel later under Settings > General > Panel.
+              <p v-if="panelChoicePending" class="flash-note">Checking this version's panels…</p>
+              <p v-else-if="panelCheckFailed" class="flash-note">
+                Couldn't check this version's panels.
+                <button type="button" class="btn btn-ghost" @click="checkPanelChoice">Retry</button>
               </p>
               <esp-web-install-button v-else :key="manifestUrl" :manifest="manifestUrl">
                 <!-- native web-component slot (not a Vue slot): the attribute must stay -->
@@ -1582,10 +1598,6 @@ em.wonk {
 
 .flash-action {
   gap: 0.9rem;
-}
-.flash-warning {
-  color: #856404;
-  font-style: normal;
 }
 .flash-note {
   font-size: 0.82rem;
