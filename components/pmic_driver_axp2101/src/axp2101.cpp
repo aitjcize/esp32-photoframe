@@ -62,6 +62,10 @@ void axp2101_init(i2c_master_bus_handle_t i2c_bus, gpio_num_t irq_pin)
         vTaskDelay(pdMS_TO_TICKS(100));
         gpio_set_level(irq_pin, 1);
         vTaskDelay(pdMS_TO_TICKS(200));
+        // Hand the line back to the PMIC's open-drain IRQ output and the
+        // board's pull-up; driving it high fights both through deep sleep.
+        gpio_set_direction(irq_pin, GPIO_MODE_INPUT);
+        gpio_pullup_dis(irq_pin);
     }
 
     i2c_device_config_t dev_cfg = {
