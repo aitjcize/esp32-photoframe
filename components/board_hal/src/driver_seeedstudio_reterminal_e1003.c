@@ -11,6 +11,7 @@
 #include "esp_sleep.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "gt911.h"
 #include "pcf8563.h"
 #include "sensor.h"
 #include "sy6974b.h"
@@ -65,6 +66,7 @@ esp_err_t board_hal_init(void)
     gpio_hold_dis(BOARD_HAL_LED_PIN);
     gpio_hold_dis(BOARD_HAL_BAT_EN_PIN);
     gpio_hold_dis(BOARD_HAL_EPD_VCC_EN_PIN);
+    gt911_release(BOARD_HAL_TOUCH_INT_PIN);
 #ifdef CONFIG_HAS_SDCARD
     gpio_hold_dis(BOARD_HAL_SD_PWR_PIN);
     // Before anything drives the shared SPI bus; see sd_power.h.
@@ -212,6 +214,9 @@ esp_err_t board_hal_prepare_for_sleep(void)
     }
 
     board_hal_led_set(BOARD_HAL_LED_ACTIVITY, false);
+
+    // Unused but always powered; idle it would draw ~3.3 mA through deep sleep.
+    gt911_sleep(i2c_bus, BOARD_HAL_TOUCH_INT_PIN);
 
     // Put the IT8951 to sleep + drop the EPD bias rail (epaper_enter_deepsleep
     // cuts EPD_Drive_EN), then cut the IT8951 core power.

@@ -441,6 +441,15 @@ firmware_test(
   SOURCES test_ota_policy.cpp ../main/ota_policy.c ../main/version.c
 )
 
+# Putting the E1003's unused touch controller to sleep before deep sleep
+firmware_test(
+  gt911_sleep_test
+  SOURCES test_gt911_sleep.cpp ../components/touch_driver_gt911/src/gt911_sleep.c
+)
+target_include_directories(
+  gt911_sleep_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../components/touch_driver_gt911/include
+)
+
 # Which failed TLS handshakes were the server's certificate
 firmware_test(tls_error_test SOURCES test_tls_error.cpp ../main/tls_error.c)
 

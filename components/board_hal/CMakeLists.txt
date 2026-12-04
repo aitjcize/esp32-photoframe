@@ -17,6 +17,7 @@ set(PRIV_REQS
     sensor_driver_sht3x
     sensor_driver_sht40
     sensor_driver_shtc3
+    touch_driver_gt911
 )
 
 if(CONFIG_BOARD_DRIVER_WAVESHARE_PHOTOPAINTER_73)

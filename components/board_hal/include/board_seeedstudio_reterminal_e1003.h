@@ -42,6 +42,9 @@
 #define BOARD_HAL_I2C_SDA_PIN GPIO_NUM_19
 #define BOARD_HAL_I2C_SCL_PIN GPIO_NUM_20
 
+// GT911 touch controller (J3), powered from the always-on SYS_3V3
+#define BOARD_HAL_TOUCH_INT_PIN GPIO_NUM_2
+
 // Power Management
 #define BOARD_HAL_BAT_ADC_PIN ADC_CHANNEL_0  // GPIO 1
 #define BOARD_HAL_BAT_EN_PIN GPIO_NUM_40
