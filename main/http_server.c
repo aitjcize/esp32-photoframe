@@ -1026,7 +1026,7 @@ static esp_err_t sleep_handler(httpd_req_t *req)
     cJSON_Delete(response);
 
     // Create a task to enter sleep after HTTP response completes
-    xTaskCreate(delayed_sleep_task, "delayed_sleep", 4096, NULL, 5, NULL);
+    xTaskCreate(delayed_sleep_task, "delayed_sleep", POWER_MANAGER_SLEEP_TASK_STACK, NULL, 5, NULL);
 
     return ESP_OK;
 }

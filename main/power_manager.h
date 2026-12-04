@@ -14,6 +14,10 @@ typedef enum {
     WAKEUP_SOURCE_EXT1_UNKNOWN,   // EXT1 wakeup from unknown GPIO
 } wakeup_source_t;
 
+// Stack for a task that calls power_manager_enter_sleep: the HTTPS notify to
+// Home Assistant can take ~5 KB (#179)
+#define POWER_MANAGER_SLEEP_TASK_STACK 8192
+
 esp_err_t power_manager_init(void);
 void power_manager_enter_sleep(void);
 void power_manager_enter_sleep_with_timer(uint32_t sleep_time_sec);

@@ -392,7 +392,8 @@ esp_err_t power_manager_init(void)
     if (!wake_policy_starts_sleep_timer(wakeup_source)) {
         ESP_LOGI(TAG, "Woken by ROTATE button, KEY button or timer, disabling auto-sleep timer");
     } else {
-        xTaskCreate(sleep_timer_task, "sleep_timer", 4096, NULL, 5, &sleep_timer_task_handle);
+        xTaskCreate(sleep_timer_task, "sleep_timer", POWER_MANAGER_SLEEP_TASK_STACK, NULL, 5,
+                    &sleep_timer_task_handle);
     }
     xTaskCreate(rotation_timer_task, "rotation_timer", 16384, NULL, 5, &rotation_timer_task_handle);
 
@@ -405,18 +406,6 @@ esp_err_t power_manager_init(void)
 void power_manager_enter_sleep(void)
 {
     power_manager_disable_auto_light_sleep();
-
-    // Report how close this wake came to exhausting its stack. Every sleep
-    // path goes through here, so the worst case across the whole wake --
-    // including the rotation work -- shows up in the debug log. Nothing else
-    // in the firmware measures this, which is why the "is 6144 bytes enough?"
-    // question has only ever been answered by guesswork (see #121 / PR #133).
-    // Scheduled wakes reach this from the main task; interactive ones from
-    // sleep_timer or httpd, hence the task name. StackType_t is uint8_t on
-    // ESP-IDF, so the multiply is a no-op there and only keeps this correct
-    // for word-sized ports.
-    ESP_LOGI(TAG, "Stack headroom at sleep: task '%s' had %u bytes free (min)", pcTaskGetName(NULL),
-             (unsigned) (uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)));
 
     // How long this wake kept the chip up: the number that battery life
     // actually depends on, and the first thing to compare between a frame
@@ -434,6 +423,11 @@ void power_manager_enter_sleep(void)
     if (wifi_manager_is_connected()) {
         ha_notify_offline();
     }
+
+    // The task's lowest free stack this wake, after the HTTPS notify above,
+    // usually the deepest call (#121, #179)
+    ESP_LOGI(TAG, "Stack headroom at sleep: task '%s' had %u bytes free (min)", pcTaskGetName(NULL),
+             (unsigned) (uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)));
 
     // Turn off LEDs before sleep
     board_hal_led_set(BOARD_HAL_LED_POWER, false);
