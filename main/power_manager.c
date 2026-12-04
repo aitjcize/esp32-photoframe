@@ -395,7 +395,7 @@ esp_err_t power_manager_init(void)
         xTaskCreate(sleep_timer_task, "sleep_timer", POWER_MANAGER_SLEEP_TASK_STACK, NULL, 5,
                     &sleep_timer_task_handle);
     }
-    xTaskCreate(rotation_timer_task, "rotation_timer", 16384, NULL, 5, &rotation_timer_task_handle);
+    xTaskCreate(rotation_timer_task, "rotation_timer", 8192, NULL, 5, &rotation_timer_task_handle);
 
     power_manager_enable_auto_light_sleep();
 
