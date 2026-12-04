@@ -18,20 +18,6 @@
     "url": "https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-EE02-for-13-3-Spectratm-6-E-Ink.html"
   },
   {
-    "id": "seeedstudio_xiao_ee04",
-    "label": "Seeed Studio XIAO EE04",
-    "wake_key": "Button 3",
-    "display": "7.3\" 6-color or 7.5\" grayscale",
-    "resolution": [800, 480],
-    "panels": [
-      { "id": "7in3_spectra6", "label": "7.3\" Spectra 6, 50-pin" },
-      { "id": "7in5_gray4", "label": "7.5\" 4-level gray, 24-pin" },
-      { "id": "7in5_bw", "label": "7.5\" black and white, 24-pin" }
-    ],
-    "storage": "Internal flash",
-    "url": "https://www.seeedstudio.com/XIAO-ePaper-EE04-DIY-Bundle-Kit.html"
-  },
-  {
     "id": "seeedstudio_xiao_ee03",
     "label": "Seeed Studio XIAO EE03",
     "wake_key": "Button 3",
@@ -44,6 +30,20 @@
     "display_type": "gc16",
     "storage": "Internal flash",
     "url": "https://wiki.seeedstudio.com/getting_started_with_ee03/"
+  },
+  {
+    "id": "seeedstudio_xiao_ee04",
+    "label": "Seeed Studio XIAO EE04",
+    "wake_key": "Button 3",
+    "display": "7.3\" 6-color or 7.5\" grayscale",
+    "resolution": [800, 480],
+    "panels": [
+      { "id": "7in3_spectra6", "label": "7.3\" Spectra 6, 50-pin" },
+      { "id": "7in5_gray4", "label": "7.5\" 4-level gray, 24-pin" },
+      { "id": "7in5_bw", "label": "7.5\" black and white, 24-pin" }
+    ],
+    "storage": "Internal flash",
+    "url": "https://www.seeedstudio.com/XIAO-ePaper-EE04-DIY-Bundle-Kit.html"
   },
   {
     "id": "seeedstudio_reterminal_e1001",

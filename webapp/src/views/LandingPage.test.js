@@ -108,6 +108,16 @@ describe("LandingPage demo", () => {
     expect(setup.supportedBoards.map((b) => b.value)).toContain("seeedstudio_reterminal_e1002");
     expect(setup.selectedBoardMeta.value).toBe(BOARD);
   });
+
+  it("lists the XIAO boards in model order", async () => {
+    const { setup } = await mounted({});
+    const xiao = setup.supportedBoards.map((b) => b.value).filter((id) => id.includes("xiao"));
+    expect(xiao).toEqual([
+      "seeedstudio_xiao_ee02",
+      "seeedstudio_xiao_ee03",
+      "seeedstudio_xiao_ee04",
+    ]);
+  });
 });
 
 describe("LandingPage panel choice", () => {
