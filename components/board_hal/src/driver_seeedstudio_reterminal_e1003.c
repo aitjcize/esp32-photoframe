@@ -27,7 +27,7 @@ static i2c_master_bus_handle_t i2c_bus = NULL;
 
 // Battery measurement constants
 #define VBAT_ADC_CHANNEL BOARD_HAL_BAT_ADC_PIN
-// Voltage divider ratio: 2.0 (100k/100k resistor divider)
+// Voltage divider ratio: 2.0 (10k/10k resistor divider)
 #define VBAT_VOLTAGE_DIVIDER 2.0f
 
 // Optional per-unit correction for resistor-divider tolerance, measured with a
