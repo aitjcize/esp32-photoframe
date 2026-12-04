@@ -634,7 +634,6 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       if (restart) {
         state.panelChanges++;
         Object.assign(state.system, panelFields(id));
-        state.provision.info.panel = id;
         // Defaults are worked out at boot for the panel driven; saved
         // settings stay (processing_settings.c)
         if (!state.processingSaved) state.processing = defaultProcessing(state.system.display_type);
@@ -790,8 +789,6 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       }
       const dns = form.get("dnsServer");
       if (dns && !isIpv4(dns)) throw new HttpError(400, "Invalid DNS server address");
-      const panel = form.get("panel") || "";
-      if (panel && !state.boardPanels.includes(panel)) throw new HttpError(400, "Unknown panel");
       const password = form.get("password") ?? "";
       const expected = state.provision.joinable[ssid];
       if (expected === undefined || expected !== password) {
@@ -812,7 +809,6 @@ export function createMockFrame({ profile = "e1002" } = {}) {
         staticNetmask: form.get("staticNetmask") ?? "",
         staticGateway: form.get("staticGateway") ?? "",
         dnsServer: dns ?? "",
-        panel,
       };
       sendText(
         res,

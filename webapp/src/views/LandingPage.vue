@@ -623,7 +623,7 @@ function scrollTo(id) {
             <div class="flash-row flash-action">
               <p v-if="!panelManifestAvailable" class="flash-note flash-warning">
                 This version can't be installed with a panel chosen. Pick Dev, or install with "Keep
-                the panel it has" and choose the panel on the setup page.
+                the panel it has" and choose the panel later under Settings > General > Panel.
               </p>
               <esp-web-install-button v-else :key="manifestUrl" :manifest="manifestUrl">
                 <!-- native web-component slot (not a Vue slot): the attribute must stay -->

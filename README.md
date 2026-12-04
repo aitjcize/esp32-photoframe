@@ -30,7 +30,7 @@ Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio and M
 | [Seeed Studio reTerminal E1004](https://www.seeedstudio.com/reTerminal-E1004-p-6692.html) | 13.3" 6-color | SD card (SPI) + Internal flash | `seeedstudio_reterminal_e1004` | Official |
 | [M5Stack M5Paper v1.1](https://docs.m5stack.com/en/core/m5paper_v1.1) | 4.7" 16-level grayscale | SD card (SPI) | `m5stack_m5paper_v11` | Community |
 
-\* A driver board that takes more than one panel: you pick yours when you set up WiFi, or later under **Settings > General > Panel**. See [Choosing the panel](docs/BOARDS.md#choosing-the-panel).
+\* A driver board that takes more than one panel: you pick yours in the web flasher, or later under **Settings > General > Panel**. See [Choosing the panel](docs/BOARDS.md#choosing-the-panel).
 
 - **Official**: I own the board and test changes on it.
 - **Community**: I don't have the board. Support was built from its documentation and is tested by users who have one, so a release can break it without my noticing; please [open an issue](https://github.com/aitjcize/esp32-photoframe/issues) if it does.

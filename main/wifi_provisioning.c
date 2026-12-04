@@ -2,7 +2,6 @@
 
 #include <string.h>
 
-#include "board_hal.h"
 #include "cJSON.h"
 #include "config.h"
 #include "config_manager.h"
@@ -17,7 +16,6 @@
 #include "lwip/ip4_addr.h"
 #include "nvs.h"
 #include "nvs_flash.h"
-#include "panel_store.h"
 #include "power_manager.h"
 #include "request_guard.h"
 #include "utils.h"
@@ -333,8 +331,6 @@ static esp_err_t provision_info_handler(httpd_req_t *req)
     cJSON_AddStringToObject(info, "static_netmask", config_manager_get_static_netmask());
     cJSON_AddStringToObject(info, "static_gateway", config_manager_get_static_gateway());
     cJSON_AddStringToObject(info, "dns_server", config_manager_get_dns_server());
-    // A board that takes more than one panel asks which one is fitted
-    panel_store_add_json(info);
     char *json = cJSON_PrintUnformatted(info);
     cJSON_Delete(info);
     if (!json) {
@@ -393,19 +389,6 @@ static esp_err_t provision_save_handler(httpd_req_t *req)
     }
     get_form_field(buf, "password", password, sizeof(password));
     get_form_field(buf, "deviceName", device_name, sizeof(device_name));
-
-    // The panel fitted, on a board that takes more than one; saved with the
-    // rest once the network works, and driven from the restart that follows
-    char panel_id[32] = {0};
-    get_form_field(buf, "panel", panel_id, sizeof(panel_id));
-    if (panel_id[0]) {
-        size_t panel_count = 0;
-        const epaper_panel_t *const *panels = board_hal_get_panels(&panel_count);
-        if (!epaper_panel_find(panels, panel_count, panel_id)) {
-            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unknown panel");
-            return ESP_FAIL;
-        }
-    }
 
     // Without a name, keep the current one: Wi-Fi setup reopened with the wake
     // key must not rename the frame (and so change its .local name). On a
@@ -535,9 +518,6 @@ static esp_err_t provision_save_handler(httpd_req_t *req)
     // Save device name
     config_manager_set_device_name(device_name);
     ESP_LOGI(TAG, "Device name saved: %s", device_name);
-    if (panel_id[0]) {
-        panel_store_save(panel_id);
-    }
 
     const char *response =
         "<html><body><h1>WiFi Configured!</h1>"

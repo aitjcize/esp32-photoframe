@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, onMounted, onUnmounted } from "vue";
 
 // Inline SVG icon paths (works offline during provisioning)
 const ICON_PATHS = {
@@ -37,18 +37,6 @@ const staticIp = ref("");
 const staticNetmask = ref("255.255.255.0");
 const staticGateway = ref("");
 const dnsServer = ref("");
-
-// The panel fitted, on a board that takes more than one (the XIAO EE03, EE04);
-// a board built around one panel lists just that and asks nothing
-const panels = ref([]);
-const panel = ref("");
-const panelItems = computed(() =>
-  panels.value.map((p) => ({
-    value: p.id,
-    title: p.connector ? `${p.label}, ${p.connector}` : p.label,
-  }))
-);
-const hasConnectors = computed(() => panels.value.some((p) => p.connector));
 
 function signalIcon(rssi) {
   if (rssi >= -50) return ICON_PATHS.wifiStrength4;
@@ -94,8 +82,6 @@ async function loadCurrentSettings() {
     }
     dnsServer.value = info.dns_server || "";
     showAdvanced.value = ipMode.value === "static" || !!dnsServer.value;
-    panels.value = info.panels || [];
-    panel.value = info.panel || "";
   } catch (e) {
     console.error("Loading current settings failed:", e);
   }
@@ -135,9 +121,6 @@ async function submitForm() {
   }
   if (dnsServer.value.trim()) {
     formData.append("dnsServer", dnsServer.value.trim());
-  }
-  if (panels.value.length > 1 && panel.value) {
-    formData.append("panel", panel.value);
   }
 
   try {
@@ -260,22 +243,6 @@ async function submitForm() {
             :disabled="loading"
             hint="Used for mDNS hostname"
             class="mb-2"
-          />
-
-          <v-select
-            v-if="panels.length > 1"
-            v-model="panel"
-            :items="panelItems"
-            label="Panel"
-            variant="outlined"
-            :disabled="loading"
-            :hint="
-              hasConnectors
-                ? 'The panel attached to this board. Check the board\'s jumper matches the panel\'s connector.'
-                : 'The panel attached to this board.'
-            "
-            persistent-hint
-            class="mb-4"
           />
 
           <div class="mb-4">

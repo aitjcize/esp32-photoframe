@@ -22,7 +22,6 @@ panels below, and you say which one is attached:
   asks for the panel. Pick it there for a new frame with a panel other than
   the board's default, so it can show its setup screen from the first boot.
   "Keep the panel it has" leaves an installed frame's choice alone.
-- **When you connect it to WiFi**: the setup page asks.
 - **Later**: **Settings > General > Panel** (the frame restarts to drive the
   new one).
 

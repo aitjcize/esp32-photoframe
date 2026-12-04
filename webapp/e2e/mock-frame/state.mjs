@@ -52,7 +52,7 @@ export const PANELS = {
   },
 };
 
-// What /api/system-info and /api/provision/info report of a board's panels
+// What /api/system-info reports of a board's panels
 export function panelList(ids) {
   return ids.map((id) => {
     const { label, display_type, connector } = PANELS[id];
@@ -326,8 +326,6 @@ export function createState(profileName = "e1002") {
         static_netmask: "255.255.255.0",
         static_gateway: "",
         dns_server: "",
-        panel: panels[0],
-        panels: panelList(panels),
       },
       // Credentials the hotspot test connection accepts: ssid -> password
       joinable: { HomeNet: "hunter22", CafeOpen: "" },
