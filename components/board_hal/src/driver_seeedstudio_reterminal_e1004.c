@@ -356,3 +356,13 @@ esp_err_t board_hal_get_humidity(float *h)
     float t_dummy;
     return sensor_read(&t_dummy, h);
 }
+
+static const epaper_panel_t *const s_panels[] = {
+    &epaper_panel_13in3_spectra6,
+};
+
+const epaper_panel_t *const *board_hal_get_panels(size_t *count)
+{
+    *count = sizeof(s_panels) / sizeof(s_panels[0]);
+    return s_panels;
+}

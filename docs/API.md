@@ -100,6 +100,28 @@ Get device system information.
   "idf_version": "v5.3",
   "width": 800,
   "height": 480,
+  "display_type": "spectra6",
+  "panel": "7in3_spectra6",
+  "panels": [
+    {
+      "id": "7in3_spectra6",
+      "label": "7.3\" Spectra 6 (800x480)",
+      "display_type": "spectra6",
+      "connector": "50-pin"
+    },
+    {
+      "id": "7in5_gray4",
+      "label": "7.5\" 4-level gray (800x480)",
+      "display_type": "gc4",
+      "connector": "24-pin"
+    },
+    {
+      "id": "7in5_bw",
+      "label": "7.5\" black and white (800x480)",
+      "display_type": "bw",
+      "connector": "24-pin"
+    }
+  ],
   "has_sdcard": true,
   "sdcard_inserted": true,
   "has_flash_storage": false,
@@ -108,6 +130,16 @@ Get device system information.
   "last_crash": null
 }
 ```
+
+`width`, `height` and `display_type` are those of the panel the board drives.
+`display_type` is the color model the picture is dithered for: `spectra6`
+(6 inks), `gc16`, `gc4` or `bw` (16, 4 or 2 gray levels). `panels` lists the
+panels the board can drive, its default first, and `panel` is the `id` of the
+one it drives. A board built around one panel lists just that; a driver board
+that takes several (the XIAO EE03 and EE04) lets the owner choose with
+[`POST /api/panel`](#post-apipanel). `connector` is the connector the panel
+takes on a board with more than one, else `null`. Firmware before panel
+selection omits `panel` and `panels`.
 
 `last_crash` is `null` until the frame recovers from a crash, then describes
 the newest one (see [Decoding a crash report](DEV.md#decoding-a-crash-report)):
@@ -223,7 +255,6 @@ Get current device configuration.
   "wifi_ssid": "MyNetwork",
   "display_orientation": "landscape",
   "display_rotation_deg": 180,
-  "display_mirror": false,
   "auto_update": false,
   "auto_rotate": true,
   "rotate_cron": ["0 */12 *"],
@@ -260,10 +291,6 @@ Get current device configuration.
 - `ntp_server`: NTP server address
 - `display_orientation`: `"landscape"` or `"portrait"`
 - `display_rotation_deg`: Display rotation in degrees (0, 90, 180, 270)
-- `display_mirror`: Mirror the picture left to right on top of the board's own
-  panel setup, for a panel that scans the other way from the one the board was
-  built for (e.g. an ES103TC1 on a XIAO EE03). Applies from the next refresh;
-  the stored picture is not changed. Firmware without it omits the field.
 - `auto_update`: Install new firmware releases found by the device's own
   update check (at boot and once a day), off by default. A frame that sleeps
   installs on a scheduled wake after rotating, restarts into the new firmware
@@ -657,7 +684,33 @@ storage is available).
 
 ### `POST /api/factory-reset`
 
-Factory reset all settings to defaults.
+Factory reset all settings to defaults. The panel chosen with
+[`POST /api/panel`](#post-apipanel) is kept: it is the hardware, not a
+setting.
+
+### `POST /api/panel`
+
+Choose the panel a driver board drives, from the `panels` of
+[`GET /api/system-info`](#get-apisystem-info). The frame restarts to bring a
+new panel up, and keeps it through a factory reset.
+
+**Request:**
+```json
+{"panel": "7in5_bw"}
+```
+
+**Response:**
+```json
+{"status": "success", "restart": true}
+```
+
+`restart` is `false` when the panel asked for is already the one driven.
+`400 Unknown panel` for an `id` the board doesn't list. On the XIAO EE04 the
+board's jumper must be set to the panel's `connector` as well.
+
+Replaces the `display_mirror` setting of earlier firmware, which was for an
+ES103TC1 on a XIAO EE03: that panel is now one of the EE03's, and a frame that
+had the setting on drives it after the update.
 
 ---
 

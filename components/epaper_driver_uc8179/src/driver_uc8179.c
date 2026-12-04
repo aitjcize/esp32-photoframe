@@ -1,5 +1,6 @@
 // UltraChip UC8179 driving a 7.5" 800x480 monochrome panel (Good Display
-// GDEY075T7, as on the Seeed reTerminal E1001) in its 4-level gray mode.
+// GDEY075T7, as on the Seeed reTerminal E1001 and the 24-pin panel of the XIAO
+// EE04) in its 4-level gray mode, or in plain black and white.
 //
 // The gray mode follows Seeed's E1001 4-gray example
 // (OSHW-reTerminal-Series-E-D, examples/base/GxEPD2_reTerminal_E1001_Gray4):
@@ -9,6 +10,11 @@
 // goes in as two 1-bit planes (see epaper_row_gray4_planes). The frame buffer
 // stays 4 bits per pixel like every other panel's; each pixel is rounded to
 // the nearest of the four levels as it is sent.
+//
+// Black and white follows GxEPD2's GxEPD2_750_GDEY075T7: the panel's own
+// waveform from OTP, one plane with a set bit for white (epaper_row_bw_plane),
+// and an all-white "old" plane, as GxEPD2 sends on its first write after
+// reset -- this frame always is.
 
 #include <assert.h>
 #include <string.h>
@@ -28,9 +34,11 @@ static const char *TAG = "epaper_uc8179";
 
 static epaper_config_t g_cfg;
 static spi_device_handle_t spi;
-// epaper_set_mirror; may change from the web UI while a frame is being sent,
-// so a refresh reads it once
+// The panel's mirror (epaper_panel_t.mirror), set once at init; a refresh
+// reads it once
 static bool s_mirror = false;
+// The panel is driven in black and white ("bw"), not 4-level gray
+static bool s_bw = false;
 
 #ifdef CONFIG_PM_ENABLE
 static esp_pm_lock_handle_t pm_lock = NULL;
@@ -182,6 +190,28 @@ static void send_plane(const uint8_t *image, bool high_plane, bool mirror)
     }
 }
 
+// The black and white plane, a row at a time
+static void send_bw_plane(const uint8_t *image, bool mirror)
+{
+    uint8_t row[PLANE_ROW_BYTES];
+    const size_t src_row_bytes = EPD_WIDTH / 2;
+
+    for (int y = 0; y < EPD_HEIGHT; y++) {
+        epaper_row_bw_plane(row, image + y * src_row_bytes, EPD_WIDTH, mirror);
+        send_chunk(row, PLANE_ROW_BYTES);
+    }
+}
+
+// An all-white plane, for the "old" image of a black and white refresh
+static void send_white_plane(void)
+{
+    uint8_t row[PLANE_ROW_BYTES];
+    memset(row, 0xFF, sizeof(row));
+    for (int y = 0; y < EPD_HEIGHT; y++) {
+        send_chunk(row, PLANE_ROW_BYTES);
+    }
+}
+
 static bool is_busy(void)
 {
     return gpio_get_level(g_cfg.pin_busy) == 0;  // BUSY low = busy
@@ -290,6 +320,20 @@ static void send_gray_init(void)
     send_lut(0x24, LUT_KK);
 }
 
+// GxEPD2_750_GDEY075T7's _InitDisplay() and _PowerOn()
+static void send_bw_init(void)
+{
+    cmd_data(0x01, (uint8_t[]){0x07, 0x07, 0x3F, 0x3F}, 4);  // PWR
+    cmd_data(0x00, (uint8_t[]){0x1F}, 1);                    // PSR: KW mode, LUT from OTP
+    cmd_data(0x61, (uint8_t[]){0x03, 0x20, 0x01, 0xE0}, 4);  // TRES: 800x480
+    cmd_data(0x15, (uint8_t[]){0x00}, 1);                    // DUSPI: single SPI
+    cmd_data(0x50, (uint8_t[]){0x29, 0x07}, 2);              // CDI
+    cmd_data(0x60, (uint8_t[]){0x22}, 1);                    // TCON
+    send_command(0x04);                                      // PON
+    vTaskDelay(pdMS_TO_TICKS(100));
+    wait_busy("power_on");
+}
+
 // RESET -> INIT -> old plane -> new plane -> refresh -> power off -> deep sleep
 static void display_update_cycle(uint8_t *image)
 {
@@ -302,12 +346,19 @@ static void display_update_cycle(uint8_t *image)
 
     hw_reset();
     wait_busy("reset");
-    send_gray_init();
-
-    send_command(0x10);  // DTM1: old data plane
-    send_plane(image, false, mirror);
-    send_command(0x13);  // DTM2: new data plane
-    send_plane(image, true, mirror);
+    if (s_bw) {
+        send_bw_init();
+        send_command(0x10);  // DTM1: old data
+        send_white_plane();
+        send_command(0x13);  // DTM2: new data
+        send_bw_plane(image, mirror);
+    } else {
+        send_gray_init();
+        send_command(0x10);  // DTM1: old data plane
+        send_plane(image, false, mirror);
+        send_command(0x13);  // DTM2: new data plane
+        send_plane(image, true, mirror);
+    }
 
     send_command(0x12);  // DRF
     vTaskDelay(pdMS_TO_TICKS(100));
@@ -327,21 +378,23 @@ static void display_update_cycle(uint8_t *image)
 
 // --- Public API ---
 
-uint16_t epaper_get_width(void)
+static uint16_t uc8179_get_width(void)
 {
     return EPD_WIDTH;
 }
 
-uint16_t epaper_get_height(void)
+static uint16_t uc8179_get_height(void)
 {
     return EPD_HEIGHT;
 }
 
-void epaper_init(const epaper_config_t *cfg)
+static void uc8179_init(const epaper_config_t *cfg, const epaper_panel_t *panel)
 {
     g_cfg = *cfg;
+    s_bw = strcmp(panel->display_type, "bw") == 0;
 
-    ESP_LOGI(TAG, "Initializing UC8179 (7.5\" 4-gray) E-Paper Driver");
+    ESP_LOGI(TAG, "Initializing UC8179 (7.5\" %s) E-Paper Driver",
+             s_bw ? "black and white" : "4-gray");
 
     spi_add_device();
     gpio_init();
@@ -354,11 +407,11 @@ void epaper_init(const epaper_config_t *cfg)
 #endif
 }
 
-void epaper_clear(uint8_t *image, uint8_t color)
+static void uc8179_clear(uint8_t *image, uint8_t color)
 {
     // Fill the frame buffer with white, as the IT8951 driver does: the caller
     // passes the Spectra palette's white index (1), which as a gray level would
-    // be black. The caller (display_manager_clear) then epaper_display()s the
+    // be black. The caller (display_manager_clear) then uc8179_display()s the
     // buffer, so this doesn't refresh the panel itself.
     (void) color;
     if (image) {
@@ -366,19 +419,19 @@ void epaper_clear(uint8_t *image, uint8_t color)
     }
 }
 
-void epaper_set_mirror(bool mirror)
+static void uc8179_set_mirror(bool mirror)
 {
     s_mirror = mirror;
 }
 
-void epaper_display(uint8_t *image)
+static void uc8179_display(uint8_t *image)
 {
     ESP_LOGI(TAG, "Starting display update");
     display_update_cycle(image);
     ESP_LOGI(TAG, "Display update complete");
 }
 
-void epaper_enter_deepsleep(void)
+static void uc8179_enter_deepsleep(void)
 {
     ESP_LOGI(TAG, "Entering deep sleep");
 
@@ -415,3 +468,30 @@ void epaper_enter_deepsleep(void)
     }
 #endif
 }
+
+const epaper_driver_t epaper_driver_uc8179 = {
+    .init = uc8179_init,
+    .display = uc8179_display,
+    .clear = uc8179_clear,
+    .enter_deepsleep = uc8179_enter_deepsleep,
+    .set_mirror = uc8179_set_mirror,
+    .set_temperature = NULL,
+    .get_width = uc8179_get_width,
+    .get_height = uc8179_get_height,
+};
+
+const epaper_panel_t epaper_panel_7in5_gray4 = {
+    .id = "7in5_gray4",
+    .label = "7.5\" 4-level gray (800x480)",
+    .display_type = "gc4",
+    .connector = "24-pin",
+    .driver = &epaper_driver_uc8179,
+};
+
+const epaper_panel_t epaper_panel_7in5_bw = {
+    .id = "7in5_bw",
+    .label = "7.5\" black and white (800x480)",
+    .display_type = "bw",
+    .connector = "24-pin",
+    .driver = &epaper_driver_uc8179,
+};

@@ -210,6 +210,11 @@ esp_err_t nvs_commit(nvs_handle_t handle)
     return g_commit_error;
 }
 
+esp_err_t nvs_flash_init(void)
+{
+    return ESP_OK;
+}
+
 esp_err_t nvs_erase_key(nvs_handle_t handle, const char *key)
 {
     Handle *h = find_handle(handle);

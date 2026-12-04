@@ -218,7 +218,7 @@ export async function startServer({ image, tls }) {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
     req.on("end", () => {
-      requests.push({ method: req.method, path: req.url, body });
+      requests.push({ method: req.method, path: req.url, headers: req.headers, body });
       if (req.method === "POST") {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ rotate: true }));

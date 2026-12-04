@@ -44,9 +44,6 @@ display_orientation_t config_manager_get_display_orientation(void);
 void config_manager_set_display_rotation_deg(int rotation_deg);
 int config_manager_get_display_rotation_deg(void);
 
-void config_manager_set_display_mirror(bool enabled);
-bool config_manager_get_display_mirror(void);
-
 void config_manager_set_auto_update(bool enabled);
 bool config_manager_get_auto_update(void);
 

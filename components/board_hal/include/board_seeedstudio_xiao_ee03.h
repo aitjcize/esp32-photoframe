@@ -7,9 +7,6 @@
 #define BOARD_HAL_NAME "seeedstudio_xiao_ee03"
 #define BOARD_HAL_TYPE BOARD_TYPE_SEEEDSTUDIO_XIAO_EE03
 
-// Display color model reported to the server (selects the GC16 grayscale path).
-#define BOARD_HAL_DISPLAY_TYPE "gc16"
-
 // Buttons (active-low), same wiring as the XIAO EE02/EE04 boards.
 #define BOARD_HAL_WAKEUP_KEY GPIO_NUM_5  // Button 3
 #define BOARD_HAL_WAKEUP_KEY_NAME "Button 3"

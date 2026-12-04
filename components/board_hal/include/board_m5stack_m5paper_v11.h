@@ -7,9 +7,6 @@
 #define BOARD_HAL_NAME "m5stack_m5paper_v11"
 #define BOARD_HAL_TYPE BOARD_TYPE_M5STACK_M5PAPER_V11
 
-// Display color model reported to the server (selects the GC16 grayscale path).
-#define BOARD_HAL_DISPLAY_TYPE "gc16"
-
 // Button Definitions (active-low, external pull-ups). The three side buttons are
 // on GPIO37/38/39, which on the ESP32 are input-only pads with no internal
 // pull-up/pull-down and no output driver — see BOARD_HAL_BUTTONS_NO_INTERNAL_PULL.

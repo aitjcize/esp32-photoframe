@@ -12,7 +12,7 @@
 //   - Pixel order: the frame buffer packs 2 px/byte (high nibble = first
 //     pixel), and the IT8951 unpacks each 16-bit word of 4 pixels in an order
 //     set by the image-load endianness. Get the panel's scan direction wrong
-//     (epaper_config_t.scan_right_to_left) and the picture comes out mirrored,
+//     (epaper_panel_t.scan_right_to_left) and the picture comes out mirrored,
 //     or with every group of 4 pixels reversed. This is the #1 IT8951 bring-up
 //     gotcha.
 //   - VCOM: we read (and log) the value stored in the IT8951 waveform flash
@@ -114,7 +114,7 @@ static it8951_dev_info_t s_dev = {.panel_w = 1872, .panel_h = 1404};
 // The panel's row scan direction (see epaper_config_t). The Seeed ED103TC2
 // boards (E1003, EE03) scan right to left; the M5Paper scans left to right.
 static bool s_scan_right_to_left = false;
-// The user's mirror setting (epaper_set_mirror), on top of the scan direction.
+// The panel's mirror (epaper_panel_t.mirror), on top of the scan direction.
 static bool s_mirror = false;
 
 #ifdef CONFIG_PM_ENABLE
@@ -185,7 +185,7 @@ static uint16_t spi_read16(void)
 // CS-low window. The SD card shares this SPI2_HOST bus, so an SD transaction
 // taking that opening (the debug-log writer, a thumbnail being written) gets
 // clocked straight into the IT8951 while it is still selected. Hold the bus
-// for the CS-low window, exactly as the image stream in epaper_display() and
+// for the CS-low window, exactly as the image stream in it8951_display() and
 // cmd_data() in the ed2208 drivers do. Acquired after the leading wait_ready
 // so a long controller wait doesn't block the SD for no reason.
 static void it8951_write_cmd(uint16_t cmd)
@@ -363,13 +363,13 @@ static void it8951_display_area(uint16_t x, uint16_t y, uint16_t w, uint16_t h, 
 
 // ---- epaper.h interface ----
 
-void epaper_init(const epaper_config_t *cfg)
+static void it8951_init(const epaper_config_t *cfg, const epaper_panel_t *panel)
 {
     s_pin_cs = cfg->pin_cs;
     s_pin_rst = cfg->pin_rst;
     s_pin_busy = cfg->pin_busy;      // HRDY
     s_pin_enable = cfg->pin_enable;  // EPD bias enable (optional)
-    s_scan_right_to_left = cfg->scan_right_to_left;
+    s_scan_right_to_left = panel->scan_right_to_left;
     if (cfg->panel_w > 0 && cfg->panel_h > 0) {
         s_dev.panel_w = (uint16_t) cfg->panel_w;
         s_dev.panel_h = (uint16_t) cfg->panel_h;
@@ -466,16 +466,16 @@ void epaper_init(const epaper_config_t *cfg)
 
     // Force the panel temperature so the IT8951 selects a usable waveform;
     // without it GC16 can refresh blank. s_temp_c starts at a room-temperature
-    // default and is refined by epaper_set_temperature() (live SHT40 reading).
+    // default and is refined by it8951_set_temperature() (live SHT40 reading).
     it8951_set_temp(s_temp_c);
 }
 
-void epaper_set_mirror(bool mirror)
+static void it8951_set_mirror(bool mirror)
 {
     s_mirror = mirror;
 }
 
-void epaper_set_temperature(int8_t celsius)
+static void it8951_set_temperature(int8_t celsius)
 {
     s_temp_c = celsius;
     if (s_spi) {
@@ -483,7 +483,7 @@ void epaper_set_temperature(int8_t celsius)
     }
 }
 
-void epaper_display(uint8_t *image)
+static void it8951_display(uint8_t *image)
 {
     if (!s_spi || !image || !s_dma_buf) {
         return;
@@ -517,12 +517,11 @@ void epaper_display(uint8_t *image)
     // Right-to-left panels (the ED103TC2) get each row's 16-bit words -- the
     // unit the IT8951 rebuilds from the SPI byte stream -- in reverse order
     // with each word's two bytes intact, exactly as Seeed's driver does; the
-    // little-endian load above reverses the pixels inside each word. The
-    // user's mirror reverses every pixel on top of that, so a right-to-left
-    // panel then only needs each word's pixels reversed back. The bounce
-    // buffer also keeps SPI DMA off the PSRAM frame buffer (which it can't
-    // transmit from directly). The mirror is read once so a change from the
-    // web UI mid-stream can't mirror half a frame.
+    // little-endian load above reverses the pixels inside each word. A
+    // mirrored panel (the ES103TC1) reverses every pixel on top of that, so
+    // a right-to-left one then only needs each word's pixels reversed back.
+    // The bounce buffer also keeps SPI DMA off the PSRAM frame buffer (which
+    // it can't transmit from directly).
     const bool mirror = s_mirror;
     wait_ready();
     // Hold the SPI bus exclusively for the whole CS-low image stream. CS stays
@@ -570,12 +569,12 @@ void epaper_display(uint8_t *image)
 #endif
 }
 
-void epaper_clear(uint8_t *image, uint8_t color)
+static void it8951_clear(uint8_t *image, uint8_t color)
 {
     (void) color;
     // Fill the frame buffer with white (GC16 level 15 -> nibble 0xF). The named
     // 6-color "white" doesn't map to GC16, so "clear" is always white here. The
-    // caller (display_manager_clear) then epaper_display()s this buffer -- one
+    // caller (display_manager_clear) then it8951_display()s this buffer -- one
     // GC16 white refresh. Without this fill the buffer keeps the previous image
     // and the caller's epaper_display would repaint it.
     if (image) {
@@ -583,7 +582,7 @@ void epaper_clear(uint8_t *image, uint8_t color)
     }
 }
 
-void epaper_enter_deepsleep(void)
+static void it8951_enter_deepsleep(void)
 {
 #ifdef CONFIG_PM_ENABLE
     if (pm_lock) {
@@ -613,12 +612,49 @@ void epaper_enter_deepsleep(void)
 #endif
 }
 
-uint16_t epaper_get_width(void)
+static uint16_t it8951_get_width(void)
 {
     return s_dev.panel_w;
 }
 
-uint16_t epaper_get_height(void)
+static uint16_t it8951_get_height(void)
 {
     return s_dev.panel_h;
 }
+
+const epaper_driver_t epaper_driver_it8951 = {
+    .init = it8951_init,
+    .display = it8951_display,
+    .clear = it8951_clear,
+    .enter_deepsleep = it8951_enter_deepsleep,
+    .set_mirror = it8951_set_mirror,
+    .set_temperature = it8951_set_temperature,
+    .get_width = it8951_get_width,
+    .get_height = it8951_get_height,
+};
+
+const epaper_panel_t epaper_panel_10in3_ed103tc2 = {
+    .id = "10in3_ed103tc2",
+    .label = "10.3\" ED103TC2 (1872x1404)",
+    .display_type = "gc16",
+    .driver = &epaper_driver_it8951,
+    .scan_right_to_left = true,
+};
+
+// The ED103TC2's other-way-round sibling: its rows run left to right, so on
+// the same driver settings the picture would come out mirrored (#161)
+const epaper_panel_t epaper_panel_10in3_es103tc1 = {
+    .id = "10in3_es103tc1",
+    .label = "10.3\" ES103TC1 (1872x1404)",
+    .display_type = "gc16",
+    .driver = &epaper_driver_it8951,
+    .scan_right_to_left = true,
+    .mirror = true,
+};
+
+const epaper_panel_t epaper_panel_4in7_ed047tc2 = {
+    .id = "4in7_ed047tc2",
+    .label = "4.7\" ED047TC2 (960x540)",
+    .display_type = "gc16",
+    .driver = &epaper_driver_it8951,
+};

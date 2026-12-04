@@ -187,3 +187,29 @@ TEST(EpaperRow, Gray4PlanesFullRow)
         EXPECT_EQ(level(old_m, new_m, 799 - x), want) << "x " << x;
     }
 }
+
+TEST(EpaperRow, BwPlaneSetsABitForEachWhitePixel)
+{
+    // 0 and 7 are black, 8 and 15 white: the threshold sits at half way
+    Row row = {0x07, 0x8F, 0xF0, 0x78};
+    uint8_t plane = 0;
+    epaper_row_bw_plane(&plane, row.data(), 8, false);
+    EXPECT_EQ(plane, 0b00111001);
+
+    epaper_row_bw_plane(&plane, row.data(), 8, true);
+    EXPECT_EQ(plane, 0b10011100);
+}
+
+TEST(EpaperRow, BwPlaneFullRow)
+{
+    Row row = pattern(800);
+    std::vector<uint8_t> plane(100), mirrored(100);
+    epaper_row_bw_plane(plane.data(), row.data(), 800, false);
+    epaper_row_bw_plane(mirrored.data(), row.data(), 800, true);
+    auto white = [](const std::vector<uint8_t> &p, int x) { return (p[x / 8] >> (7 - x % 8)) & 1; };
+    for (int x = 0; x < 800; x++) {
+        int want = pixel(row, x) >= 8 ? 1 : 0;
+        EXPECT_EQ(white(plane, x), want) << "x " << x;
+        EXPECT_EQ(white(mirrored, 799 - x), want) << "x " << x;
+    }
+}

@@ -37,6 +37,7 @@
 #include "memfs.h"
 #include "nvs_flash.h"
 #include "ota_manager.h"
+#include "panel_store.h"
 #include "periodic_tasks.h"
 #include "power_manager.h"
 #include "processing_settings.h"
@@ -703,6 +704,8 @@ void app_main(void)
 
     // Initialize Board HAL
     ESP_LOGI(TAG, "Initializing Board HAL...");
+    // The panel board_hal_init brings up
+    panel_store_select();
     ESP_ERROR_CHECK(board_hal_init());
 
     // Initialize the storage subsystem (handles SD, LittleFS, MemFS fallbacks)

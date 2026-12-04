@@ -1,14 +1,78 @@
 // The mock frame's in-memory state and the boards it can pretend to be.
 import { readFileSync } from "node:fs";
+import { isGrayDisplayType } from "../../src/utils/displayType.js";
 
 const fixture = (name) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url));
 export const THUMBNAIL_JPEG = fixture("thumb.jpg");
 
+// The panels the firmware's drivers describe (epaper_panel_t), with the size
+// each reports
+export const PANELS = {
+  "7in3_spectra6": {
+    label: '7.3" Spectra 6 (800x480)',
+    display_type: "spectra6",
+    connector: "50-pin",
+    width: 800,
+    height: 480,
+  },
+  "13in3_spectra6": {
+    label: '13.3" Spectra 6 (1200x1600)',
+    display_type: "spectra6",
+    connector: null,
+    width: 1200,
+    height: 1600,
+  },
+  "7in5_gray4": {
+    label: '7.5" 4-level gray (800x480)',
+    display_type: "gc4",
+    connector: "24-pin",
+    width: 800,
+    height: 480,
+  },
+  "7in5_bw": {
+    label: '7.5" black and white (800x480)',
+    display_type: "bw",
+    connector: "24-pin",
+    width: 800,
+    height: 480,
+  },
+  "10in3_ed103tc2": {
+    label: '10.3" ED103TC2 (1872x1404)',
+    display_type: "gc16",
+    connector: null,
+    width: 1872,
+    height: 1404,
+  },
+  "10in3_es103tc1": {
+    label: '10.3" ES103TC1 (1872x1404)',
+    display_type: "gc16",
+    connector: null,
+    width: 1872,
+    height: 1404,
+  },
+};
+
+// What /api/system-info and /api/provision/info report of a board's panels
+export function panelList(ids) {
+  return ids.map((id) => {
+    const { label, display_type, connector } = PANELS[id];
+    return { id, label, display_type, connector };
+  });
+}
+
+// The system-info fields that follow from the panel driven
+export function panelFields(id) {
+  const { display_type, width, height } = PANELS[id];
+  return { panel: id, display_type, width, height };
+}
+
 // What /api/system-info reports for each board (BOARD_HAL_* in
-// components/board_hal/include), plus how its storage is set up
+// components/board_hal/include), plus how its storage is set up. `panels` is
+// the board's list (board_hal_get_panels), its default first.
 export const PROFILES = {
   // Spectra 6 colour panel with an SD card in the slot
   e1002: {
+    panels: ["7in3_spectra6"],
     board_name: "seeedstudio_reterminal_e1002",
     display_type: "spectra6",
     wakeup_key_name: "Green Button",
@@ -20,6 +84,7 @@ export const PROFILES = {
   },
   // GC16 grayscale (10.3" IT8951)
   e1003: {
+    panels: ["10in3_ed103tc2"],
     board_name: "seeedstudio_reterminal_e1003",
     display_type: "gc16",
     wakeup_key_name: "Green Button",
@@ -31,6 +96,7 @@ export const PROFILES = {
   },
   // 4-level gray UC8179
   e1001: {
+    panels: ["7in5_gray4"],
     board_name: "seeedstudio_reterminal_e1001",
     display_type: "gc4",
     wakeup_key_name: "Green Button",
@@ -42,6 +108,7 @@ export const PROFILES = {
   },
   // Albums on internal flash, no SD slot
   "ee02-flash": {
+    panels: ["13in3_spectra6"],
     board_name: "seeedstudio_xiao_ee02",
     display_type: "spectra6",
     wakeup_key_name: "Button 3",
@@ -51,8 +118,34 @@ export const PROFILES = {
     sdcard_inserted: false,
     has_flash_storage: true,
   },
+  // A driver board taking 24-pin and 50-pin panels: the owner picks one
+  ee04: {
+    panels: ["7in3_spectra6", "7in5_gray4", "7in5_bw"],
+    board_name: "seeedstudio_xiao_ee04",
+    display_type: "spectra6",
+    wakeup_key_name: "Button 3",
+    width: 800,
+    height: 480,
+    has_sdcard: false,
+    sdcard_inserted: false,
+    has_flash_storage: true,
+  },
+  // The 10.3" driver board: Seeed's ED103TC2, or an ES103TC1 scanning the
+  // other way (#161)
+  ee03: {
+    panels: ["10in3_ed103tc2", "10in3_es103tc1"],
+    board_name: "seeedstudio_xiao_ee03",
+    display_type: "gc16",
+    wakeup_key_name: "Button 3",
+    width: 1872,
+    height: 1404,
+    has_sdcard: false,
+    sdcard_inserted: false,
+    has_flash_storage: true,
+  },
   // An SD slot with no card in it, and no flash storage: display-only
   "photopainter-nosd": {
+    panels: ["7in3_spectra6"],
     board_name: "waveshare_photopainter_73",
     display_type: "spectra6",
     wakeup_key_name: "BOOT button",
@@ -72,7 +165,7 @@ const PROCESSING_PRESETS = JSON.parse(
   readFileSync(new URL("../../../host_tests/fixtures/processing_presets.json", import.meta.url))
 );
 export function defaultProcessing(displayType = "spectra6") {
-  const preset = displayType.startsWith("gc") ? "grayscale" : "balanced";
+  const preset = isGrayDisplayType(displayType) ? "grayscale" : "balanced";
   return { ...PROCESSING_PRESETS[preset], scaleMode: "cover", backgroundColor: "white" };
 }
 
@@ -105,7 +198,6 @@ export function defaultConfig() {
     wifi_ssid: "HomeNet",
     display_orientation: "landscape",
     display_rotation_deg: 180,
-    display_mirror: false,
     auto_update: false,
     auto_rotate: true,
     rotate_cron: ["0 */12 *"],
@@ -141,14 +233,20 @@ export function createState(profileName = "e1002") {
   const profile = PROFILES[profileName];
   if (!profile) throw new Error(`unknown mock profile ${profileName}`);
   const hasStorage = profile.sdcard_inserted || profile.has_flash_storage;
+  const { panels, ...board } = profile;
   return {
     profile: profileName,
     // "normal" is the frame on the home network, "provision" its setup hotspot
     mode: "normal",
     // A sleeping frame answers nothing (the connection is reset)
     asleep: false,
+    // The board's panels; system.panel is the one driven
+    boardPanels: panels,
+    panelChanges: 0,
     system: {
-      ...profile,
+      ...board,
+      ...panelFields(panels[0]),
+      panels: panelList(panels),
       version: "v2.21.0",
       project_name: "esp32-photoframe",
       compile_time: "12:34:56",
@@ -169,6 +267,9 @@ export function createState(profileName = "e1002") {
     // Write-only: GET /api/config reports only http_auth_enabled
     httpPassword: "",
     processing: defaultProcessing(profile.display_type),
+    // Whether processing settings were ever saved: until then the frame's are
+    // the defaults for the panel it drives
+    processingSaved: false,
     palette: defaultPalette(),
     // album name -> { enabled, images: [...] }; in creation order like readdir
     albums: hasStorage
@@ -225,6 +326,8 @@ export function createState(profileName = "e1002") {
         static_netmask: "255.255.255.0",
         static_gateway: "",
         dns_server: "",
+        panel: panels[0],
+        panels: panelList(panels),
       },
       // Credentials the hotspot test connection accepts: ssid -> password
       joinable: { HomeNet: "hunter22", CafeOpen: "" },

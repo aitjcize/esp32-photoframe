@@ -30,6 +30,49 @@ const selectedBoardMeta = computed(
   () => supportedBoards.find((b) => b.value === selectedBoard.value) || supportedBoards[0]
 );
 
+// A driver board that takes more than one panel (the XIAO EE03, EE04): the
+// flasher can write which one is fitted, so a new frame drives it from its
+// first boot ("" keeps the panel the frame has: the board's default on a new
+// one). A 7.5" panel on an EE04 can't show the setup screen otherwise.
+const boardPanels = computed(() => selectedBoardMeta.value.panels || []);
+const selectedPanel = ref("");
+// Whether the selected version can be flashed with the selected panel: only
+// firmware with the panel partition has per-panel manifests
+const panelManifestAvailable = ref(true);
+
+const manifestUrl = computed(
+  () =>
+    (baseUrl.endsWith("/") ? baseUrl : baseUrl + "/") +
+    selectedBoard.value +
+    "/" +
+    (selectedVersion.value === "stable" ? "manifest" : "manifest-dev") +
+    (selectedPanel.value ? "-" + selectedPanel.value : "") +
+    ".json"
+);
+
+async function checkPanelManifest() {
+  if (!selectedPanel.value) {
+    panelManifestAvailable.value = true;
+    return;
+  }
+  const url = manifestUrl.value;
+  let ok = false;
+  try {
+    ok = (await fetch(url)).ok;
+  } catch {
+    ok = false;
+  }
+  // only the latest choice counts
+  if (url === manifestUrl.value) {
+    panelManifestAvailable.value = ok;
+  }
+}
+
+watch(selectedBoard, () => {
+  selectedPanel.value = "";
+});
+watch(manifestUrl, () => checkPanelManifest());
+
 const ecosystem = [
   {
     title: "Firmware",
@@ -565,16 +608,24 @@ function scrollTo(id) {
               </select>
             </div>
 
+            <div v-if="boardPanels.length > 1" class="flash-row">
+              <label class="flash-label" for="flash-panel">Panel</label>
+              <select id="flash-panel" v-model="selectedPanel" class="select">
+                <option value="">
+                  Keep the panel it has (a new frame: {{ boardPanels[0].label }})
+                </option>
+                <option v-for="p in boardPanels" :key="p.id" :value="p.id">
+                  {{ p.label }}
+                </option>
+              </select>
+            </div>
+
             <div class="flash-row flash-action">
-              <esp-web-install-button
-                :key="selectedBoard + selectedVersion"
-                :manifest="
-                  (baseUrl.endsWith('/') ? baseUrl : baseUrl + '/') +
-                  selectedBoard +
-                  '/' +
-                  (selectedVersion === 'stable' ? 'manifest.json' : 'manifest-dev.json')
-                "
-              >
+              <p v-if="!panelManifestAvailable" class="flash-note flash-warning">
+                This version can't be installed with a panel chosen. Pick Dev, or install with "Keep
+                the panel it has" and choose the panel on the setup page.
+              </p>
+              <esp-web-install-button v-else :key="manifestUrl" :manifest="manifestUrl">
                 <!-- native web-component slot (not a Vue slot): the attribute must stay -->
                 <!-- eslint-disable-next-line vue/no-deprecated-slot-attribute -->
                 <button slot="activate" class="btn btn-primary btn-large">
@@ -1531,6 +1582,10 @@ em.wonk {
 
 .flash-action {
   gap: 0.9rem;
+}
+.flash-warning {
+  color: #856404;
+  font-style: normal;
 }
 .flash-note {
   font-size: 0.82rem;

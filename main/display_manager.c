@@ -16,6 +16,7 @@
 #include "board_hal.h"
 #include "config.h"
 #include "config_manager.h"
+#include "display_type.h"
 #include "epaper.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -42,7 +43,7 @@ static const char *TAG = "display_manager";
 // "white" fill value depend on the display type.
 static bool display_is_grayscale(void)
 {
-    return strncmp(BOARD_HAL_DISPLAY_TYPE, "gc", 2) == 0;
+    return display_type_is_gray(BOARD_HAL_DISPLAY_TYPE);
 }
 
 static UWORD display_white_color(void)
@@ -278,6 +279,16 @@ esp_err_t display_manager_show_image(const char *filename)
             ESP_LOGE(TAG, "Failed to read EPDGZ file");
             xSemaphoreGive(display_mutex);
             return ESP_FAIL;
+        }
+        // Stored before the owner switched to a panel of another color model,
+        // on a board that has both (a board that can't switch is never
+        // second-guessed: a dark 16-level picture would pass for inks)
+        size_t panel_count = 0;
+        const epaper_panel_t *const *panels = board_hal_get_panels(&panel_count);
+        if (epaper_panels_mix_color_models(panels, panel_count) &&
+            display_type_adapt_stored(epd_image_buffer, image_buffer_size,
+                                      BOARD_HAL_DISPLAY_TYPE)) {
+            ESP_LOGW(TAG, "%s was made for another panel; shown as best it can be", filename);
         }
     } else if (is_png) {
         ESP_LOGI(TAG, "Reading PNG file into buffer");
@@ -598,7 +609,7 @@ esp_err_t display_manager_show_calibration(void)
     // get a gray step wedge of the levels they show ("gc16": 16, "gc4": 4)
     // instead of the 6-color swatches.
     if (display_is_grayscale()) {
-        Paint_DrawGrayscaleCalibrationPattern(strcmp(BOARD_HAL_DISPLAY_TYPE, "gc4") == 0 ? 4 : 16);
+        Paint_DrawGrayscaleCalibrationPattern(display_type_gray_levels(BOARD_HAL_DISPLAY_TYPE));
     } else {
         Paint_DrawCalibrationPattern();
     }

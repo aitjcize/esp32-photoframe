@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "epaper_panel.h"
+
 // Resolution APIs
 uint16_t epaper_get_width(void);
 uint16_t epaper_get_height(void);
@@ -22,8 +24,8 @@ Color Index
 extern "C" {
 #endif
 
-// Configuration Struct
-typedef struct {
+// How the board wires its panel connector
+struct epaper_config {
     int spi_host;
     int pin_cs;
     int pin_dc;
@@ -40,16 +42,28 @@ typedef struct {
     // VCOM magnitude in mV to program explicitly, e.g. 2300 for -2.30 V (0 =
     // keep whatever is stored in the controller's waveform flash).
     int vcom_mv;
-    // The panel's source lines run right to left, so a row has to reach it in
-    // reverse pixel order (the Seeed ED103TC2 does; the M5Paper ED047TC2 and
-    // the ES103TC1 do not). The driver picks the image-load byte order and row
-    // order to match; see driver_it8951.c.
-    bool scan_right_to_left;
-} epaper_config_t;
+};
 
 /**
- * @brief Initialize the E-Paper display
- * @param cfg Configuration structure
+ * @brief Pick the panel epaper_init() brings up, from the board's list
+ *
+ * Called once at boot, before board_hal_init().
+ */
+void epaper_select(const epaper_panel_t *panel);
+
+/**
+ * @brief The selected panel, or NULL before epaper_select()
+ */
+const epaper_panel_t *epaper_get_panel(void);
+
+/**
+ * @brief The selected panel's color model ("spectra6", "gc16", "gc4", "bw")
+ */
+const char *epaper_get_display_type(void);
+
+/**
+ * @brief Initialize the selected panel's controller
+ * @param cfg How the board wires the panel connector
  */
 void epaper_init(const epaper_config_t *cfg);
 
@@ -65,18 +79,6 @@ void epaper_display(uint8_t *image);
  * @param color Color to clear with
  */
 void epaper_clear(uint8_t *image, uint8_t color);
-
-/**
- * @brief Mirror the picture left to right on the panel.
- *
- * For a panel that scans its rows the other way from the one the board was
- * built for (#161). The driver mirrors each row as it sends it, so the image
- * buffer is never modified. Takes effect at the next epaper_display(); safe to
- * call before epaper_init().
- *
- * @param mirror true to mirror
- */
-void epaper_set_mirror(bool mirror);
 
 /**
  * @brief Set the panel temperature in degrees Celsius.

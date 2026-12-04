@@ -1,4 +1,4 @@
-.PHONY: format format-check format-diff test test-host coverage-host test-process-cli help install-hooks
+.PHONY: format format-check format-diff test test-host coverage-host test-process-cli test-scripts help install-hooks
 
 # Use clang-format-18 for consistency with CI
 # On macOS: brew install llvm@18 && brew link llvm@18
@@ -22,6 +22,7 @@ help:
 	@echo "  format-diff   - Show what would change without modifying files"
 	@echo "  test          - Build and run unit tests (requires ESP-IDF environment)"
 	@echo "  test-host     - Build and run the firmware host tests (host_tests/, no ESP-IDF)"
+	@echo "  test-scripts  - Run the build script tests (scripts/test_*.py)"
 	@echo "  coverage-host - Firmware host tests with clang source coverage (summary per file)"
 	@echo "  test-process-cli - Run the process-cli test suite with coverage"
 	@echo "  install-hooks - Enable the git pre-commit formatting hook (.githooks)"
@@ -89,7 +90,14 @@ test:
 	@echo "Running image orientation tests..."
 	@cd process-cli && npm install --silent && npm run test:orientation
 	@echo ""
+	@echo "Running build script tests..."
+	@$(MAKE) --no-print-directory test-scripts
+	@echo ""
 	@echo "✓ All tests passed!"
+
+# The build scripts: manifests, partitions, the board list
+test-scripts:
+	@cd scripts && python3 -m unittest discover -p 'test_*.py'
 
 test-process-cli:
 	@cd process-cli && [ -d node_modules ] || npm ci

@@ -133,4 +133,24 @@ test.describe("WiFi setup page @mock", () => {
       .poll(async () => (await mock.requests({ method: "GET", path: "/api/keep_alive" })).length)
       .toBe(1);
   });
+
+  test.describe("on a board that takes more than one panel", () => {
+    test.use({ profile: "ee04" });
+
+    test("asks which panel is fitted and saves it with the network", async ({ page, mock }) => {
+      await openSetup(page);
+      await selectOption(page, "Panel", '7.5" 4-level gray (800x480), 24-pin');
+      await expect(page.getByText("Check the board's jumper matches")).toBeVisible();
+      await chooseNetwork(page, "HomeNet");
+      await page.getByLabel("WiFi Password").fill("hunter22");
+      await page.getByRole("button", { name: "Connect to WiFi" }).click();
+      await expect.poll(async () => (await mock.state()).provision.saved?.panel).toBe("7in5_gray4");
+    });
+  });
+
+  test("a board built around one panel asks nothing about it", async ({ page }) => {
+    await openSetup(page);
+    await expect(page.getByLabel("Device Name")).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Panel" })).toHaveCount(0);
+  });
 });

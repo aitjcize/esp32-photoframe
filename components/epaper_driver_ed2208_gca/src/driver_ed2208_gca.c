@@ -16,8 +16,8 @@ static const char *TAG = "epaper_ed2208_gca";
 
 static epaper_config_t g_cfg;
 static spi_device_handle_t spi;
-// epaper_set_mirror; may change from the web UI while a frame is being sent,
-// so a refresh reads it once
+// The panel's mirror (epaper_panel_t.mirror), set once at init; a refresh
+// reads it once
 static bool s_mirror = false;
 
 #ifdef CONFIG_PM_ENABLE
@@ -305,17 +305,17 @@ static void display_update_cycle(uint8_t *image)
 
 // --- Public API ---
 
-uint16_t epaper_get_width(void)
+static uint16_t gca_get_width(void)
 {
     return EPD_WIDTH;
 }
 
-uint16_t epaper_get_height(void)
+static uint16_t gca_get_height(void)
 {
     return EPD_HEIGHT;
 }
 
-void epaper_init(const epaper_config_t *cfg)
+static void gca_init(const epaper_config_t *cfg, const epaper_panel_t *panel)
 {
     g_cfg = *cfg;
 
@@ -332,7 +332,7 @@ void epaper_init(const epaper_config_t *cfg)
 #endif
 }
 
-void epaper_clear(uint8_t *image, uint8_t color)
+static void gca_clear(uint8_t *image, uint8_t color)
 {
     uint8_t packed = (color << 4) | color;
     memset(image, packed, EPD_BUF_SIZE);
@@ -342,19 +342,19 @@ void epaper_clear(uint8_t *image, uint8_t color)
     ESP_LOGI(TAG, "Clear complete");
 }
 
-void epaper_set_mirror(bool mirror)
+static void gca_set_mirror(bool mirror)
 {
     s_mirror = mirror;
 }
 
-void epaper_display(uint8_t *image)
+static void gca_display(uint8_t *image)
 {
     ESP_LOGI(TAG, "Starting display update: %d bytes", EPD_BUF_SIZE);
     display_update_cycle(image);
     ESP_LOGI(TAG, "Display update complete");
 }
 
-void epaper_enter_deepsleep(void)
+static void gca_enter_deepsleep(void)
 {
     ESP_LOGI(TAG, "Entering deep sleep");
 
@@ -404,3 +404,22 @@ void epaper_enter_deepsleep(void)
     }
 #endif
 }
+
+const epaper_driver_t epaper_driver_gca = {
+    .init = gca_init,
+    .display = gca_display,
+    .clear = gca_clear,
+    .enter_deepsleep = gca_enter_deepsleep,
+    .set_mirror = gca_set_mirror,
+    .set_temperature = NULL,
+    .get_width = gca_get_width,
+    .get_height = gca_get_height,
+};
+
+const epaper_panel_t epaper_panel_7in3_spectra6 = {
+    .id = "7in3_spectra6",
+    .label = "7.3\" Spectra 6 (800x480)",
+    .display_type = "spectra6",
+    .connector = "50-pin",
+    .driver = &epaper_driver_gca,
+};

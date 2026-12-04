@@ -6,6 +6,7 @@
 #include "board_hal.h"
 #include "cJSON.h"
 #include "config.h"
+#include "display_type.h"
 #include "esp_log.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -32,7 +33,7 @@ static const char *TAG = "processing_settings";
 // grayscale one
 void processing_settings_get_defaults(processing_settings_t *settings)
 {
-    bool grayscale = strncmp(BOARD_HAL_DISPLAY_TYPE, "gc", 2) == 0;
+    bool grayscale = display_type_is_gray(BOARD_HAL_DISPLAY_TYPE);
     settings->exposure = 1.0f;
     settings->saturation = grayscale ? 0.0f : 1.0f;
     snprintf(settings->tone_mode, sizeof(settings->tone_mode), "%s", "contrast");

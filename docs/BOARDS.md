@@ -13,6 +13,38 @@ is in the [README](../README.md#supported-hardware).
 | Seeed Studio reTerminal E1001 / E1002 / E1003 / E1004 | SHT40 | PCF8563 | ADC, SY6974B charger |
 | M5Stack M5Paper v1.1 | SHT30 | BM8563 | ADC |
 
+## Choosing the panel
+
+The XIAO EE03 and EE04 are driver boards: the same firmware drives any of the
+panels below, and you say which one is attached:
+
+- **When you install the firmware**: the [web flasher](https://aitjcize.github.io/esp32-photoframe/#flash)
+  asks for the panel. Pick it there for a new frame with a panel other than
+  the board's default, so it can show its setup screen from the first boot.
+  "Keep the panel it has" leaves an installed frame's choice alone.
+- **When you connect it to WiFi**: the setup page asks.
+- **Later**: **Settings > General > Panel** (the frame restarts to drive the
+  new one).
+
+A factory reset keeps the choice.
+
+| Board | Panels |
+|-------|--------|
+| XIAO EE03 | 10.3" ED103TC2 (Seeed's, the default), 10.3" ES103TC1 |
+| XIAO EE04 | 7.3" Spectra 6 (50-pin, the default), 7.5" 4-level gray (24-pin), 7.5" black and white (24-pin) |
+
+- **EE04**: set the board's jumper to the panel's connector (24-pin or 50-pin)
+  before it restarts. The 7.5" panel (800x480, the one on the reTerminal
+  E1001) shows 4 gray levels, or black and white with a faster, cleaner
+  refresh. Neither 7.5" mode has been tested on an EE04 yet: please
+  [open an issue](https://github.com/aitjcize/esp32-photoframe/issues) with
+  what you see ([#169](https://github.com/aitjcize/esp32-photoframe/issues/169)).
+- **EE03**: some kits come with an ES103TC1, which scans its rows the other
+  way from Seeed's ED103TC2: with the wrong one picked, text reads backwards
+  ([#161](https://github.com/aitjcize/esp32-photoframe/issues/161)). This
+  replaces the "Mirror the picture" setting of earlier firmware; a frame that
+  had it on drives the ES103TC1 after the update.
+
 ## Storage
 
 Every board except the Waveshare PhotoPainter and the M5Paper keeps photos in

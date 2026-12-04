@@ -6,6 +6,7 @@ import GrayscaleCalibration from "./GrayscaleCalibration.vue";
 import ProcessingControls from "./ProcessingControls.vue";
 import RotationSchedule from "./RotationSchedule.vue";
 import LastCrash from "./LastCrash.vue";
+import PanelSelect from "./PanelSelect.vue";
 import { isValidCron } from "../utils/cron";
 import { TIMEZONES } from "../data/timezones";
 import {
@@ -602,6 +603,8 @@ async function performFactoryReset() {
               </v-col>
             </v-row>
 
+            <PanelSelect />
+
             <v-row>
               <v-col cols="12" md="6">
                 <v-text-field
@@ -789,14 +792,6 @@ async function performFactoryReset() {
                     it guards against casual access on a shared network, not against someone who can
                     capture your traffic.
                   </v-alert>
-                  <v-switch
-                    v-model="settingsStore.deviceSettings.displayMirror"
-                    label="Mirror the picture left to right"
-                    color="primary"
-                    class="mt-6"
-                    hint="Turn on if text on the screen reads backwards, e.g. with a replacement panel that scans the other way from the one this board was built for. Applies from the next refresh."
-                    persistent-hint
-                  />
                 </v-expansion-panel-text>
               </v-expansion-panel>
             </v-expansion-panels>

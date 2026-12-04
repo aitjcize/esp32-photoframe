@@ -26,12 +26,14 @@ import {
  *
  * @param {Object|null} devicePalette - Device palette, or null for the defaults
  * @param {boolean} grayscale - Target is a grayscale panel
- * @param {number} [grayLevels] - Gray levels it shows: 16 (GC16) or 4 ("gc4")
+ * @param {number} [grayLevels] - Gray levels it shows: 16 (GC16), 4 ("gc4") or
+ *   2 ("bw")
  * @returns {Object} { theoretical, perceived } palette pair
  */
 export function buildPalette(devicePalette, grayscale, grayLevels = 16) {
   if (grayscale) {
-    // Grayscale (GC16, or a 4-gray panel): dither against the gray ramp. A
+    // Grayscale (GC16, a 4-gray or a black and white panel): dither against
+    // the gray ramp of its levels. A
     // device that reports its measured luminance endpoints gets the ramp the
     // webapp preview uses; otherwise the library's default calibration.
     if (
@@ -46,7 +48,9 @@ export function buildPalette(devicePalette, grayscale, grayLevels = 16) {
         gamma: devicePalette.gamma,
       });
     }
-    return grayLevels === 4 ? GRAYSCALE4 : GRAYSCALE16;
+    if (grayLevels === 4) return GRAYSCALE4;
+    if (grayLevels === 16) return GRAYSCALE16;
+    return makeGrayscale({ levels: grayLevels });
   }
   if (devicePalette) {
     // Use SPECTRA6 theoretical with device-provided perceived palette

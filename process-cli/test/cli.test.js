@@ -477,6 +477,7 @@ describe("--device-config variants", () => {
 
   test.each([
     ["gc4", [], [0, 5, 10, 15]],
+    ["bw", [], [0, 15]],
     ["gc16", ["--gray-levels", "4"], [0, 5, 10, 15]],
   ])(
     "a %s export with %j packs grayscale nibbles",

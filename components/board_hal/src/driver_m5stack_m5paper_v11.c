@@ -175,9 +175,6 @@ esp_err_t board_hal_init(void)
         .panel_w = BOARD_HAL_EPD_PANEL_WIDTH,
         .panel_h = BOARD_HAL_EPD_PANEL_HEIGHT,
         .vcom_mv = BOARD_HAL_EPD_VCOM_MV,
-        // This panel scans left-to-right, unlike the Seeed ED103TC2 (M5Stack's
-        // driver loads 4bpp data big-endian and writes rows straight through).
-        .scan_right_to_left = false,
     };
     epaper_init(&ep_cfg);
 
@@ -397,4 +394,14 @@ esp_err_t board_hal_get_humidity(float *h)
 
     float t_dummy;
     return sensor_read(&t_dummy, h);
+}
+
+static const epaper_panel_t *const s_panels[] = {
+    &epaper_panel_4in7_ed047tc2,
+};
+
+const epaper_panel_t *const *board_hal_get_panels(size_t *count)
+{
+    *count = sizeof(s_panels) / sizeof(s_panels[0]);
+    return s_panels;
 }

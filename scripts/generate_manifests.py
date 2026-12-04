@@ -18,6 +18,7 @@ from pathlib import Path
 # Import version detection functions from get_version module
 import get_version as version_module
 
+import boards
 from boards import SUPPORTED_BOARDS, board_chip_family, board_flash_args
 
 # Flash layout shared by every board (scripts/generate_partitions.py). The web
@@ -29,6 +30,11 @@ PARTITION_TABLE_SIZE = 0x1000
 OTADATA_OFFSET = 0xF000
 OTADATA_SIZE = 0x2000
 APP_OFFSET = 0x20000
+
+# The panel image (main/panel_hint.h): the magic, the panel id and a NUL, the
+# rest of the 4 KiB sector erased
+PANEL_HINT_MAGIC = b"PFPANEL1"
+PANEL_HINT_SIZE = 0x1000
 
 
 def check_firmware_exists(firmware_path):
@@ -128,6 +134,58 @@ def split_merged_firmware(demo_path, merged_file, board):
     return [{"path": name, "offset": offset} for name, offset, _ in parts]
 
 
+def panel_partition_offset(partition_table):
+    """Offset of the "panel" partition in a binary partition table, or None.
+
+    Each entry is 32 bytes: the magic AA 50, type, subtype, offset and size
+    (little-endian), then a 16-byte name. Firmware from before the panel
+    choice has no such partition, so no per-panel manifest is made for it.
+    """
+    for i in range(0, len(partition_table) - 31, 32):
+        entry = partition_table[i : i + 32]
+        if entry[:2] != b"\xaa\x50":
+            break
+        name = entry[12:28].split(b"\0", 1)[0]
+        if name == b"panel":
+            return int.from_bytes(entry[4:8], "little")
+    return None
+
+
+def panel_hint_image(panel_id):
+    """The panel image the firmware reads at boot (main/panel_hint.c)."""
+    data = PANEL_HINT_MAGIC + panel_id.encode("ascii") + b"\0"
+    return data + b"\xff" * (PANEL_HINT_SIZE - len(data))
+
+
+def generate_panel_manifests(demo_path, parts, version, board, is_dev=False):
+    """One manifest per panel, for a board that drives more than one.
+
+    Each writes the firmware plus the panel image, so a new frame drives the
+    panel fitted from its first boot (a 7.5" panel on a XIAO EE04 can't show
+    the setup screen on the board's default driver). Nothing is made for
+    firmware without the "panel" partition.
+    """
+    panels = boards.BOARDS_BY_ID[board].get("panels", [])
+    if len(panels) < 2:
+        return []
+    table_part = next(p for p in parts if p["offset"] == PARTITION_TABLE_OFFSET)
+    offset = panel_partition_offset((demo_path / table_part["path"]).read_bytes())
+    if offset is None:
+        print(f"  No panel partition in this {board} firmware: no per-panel manifests")
+        return []
+    written = []
+    suffix = "-dev" if is_dev else ""
+    for panel in panels:
+        image = f"panel-{panel['id']}.bin"
+        (demo_path / image).write_bytes(panel_hint_image(panel["id"]))
+        path = demo_path / f"manifest{suffix}-{panel['id']}.json"
+        generate_manifest(
+            path, version, parts + [{"path": image, "offset": offset}], board, is_dev
+        )
+        written.append(path)
+    return written
+
+
 def generate_manifest(output_path, version, parts, board, is_dev=False):
     """Generate a manifest.json file."""
 
@@ -182,6 +240,7 @@ def generate_manifests(
     if check_firmware_exists(firmware_path):
         parts = split_merged_firmware(demo_path, firmware_file, board)
         generate_manifest(manifest_path, stable_version, parts, board, is_dev=False)
+        generate_panel_manifests(demo_path, parts, stable_version, board, is_dev=False)
     else:
         print(
             f"  Warning: Stable firmware {firmware_file} not found, skipping stable manifest generation"
@@ -202,6 +261,7 @@ def generate_manifests(
             dev_firmware_file = firmware_file
         parts = split_merged_firmware(demo_path, dev_firmware_file, board)
         generate_manifest(dev_manifest_path, dev_version, parts, board, is_dev=True)
+        generate_panel_manifests(demo_path, parts, dev_version, board, is_dev=True)
 
     return True
 

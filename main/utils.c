@@ -389,6 +389,8 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
         snprintf(height_str, sizeof(height_str), "%d", BOARD_HAL_DISPLAY_HEIGHT);
         esp_http_client_set_header(client, "X-Display-Width", width_str);
         esp_http_client_set_header(client, "X-Display-Height", height_str);
+        // What to dither for: it changes when the owner picks another panel
+        esp_http_client_set_header(client, "X-Display-Type", BOARD_HAL_DISPLAY_TYPE);
         esp_http_client_set_header(
             client, "X-Display-Orientation",
             config_manager_get_display_orientation() == DISPLAY_ORIENTATION_LANDSCAPE ? "landscape"

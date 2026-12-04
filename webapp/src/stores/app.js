@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { ref, computed } from "vue";
+import { grayLevelsOf, isGrayDisplayType } from "../utils/displayType";
 
 export const useAppStore = defineStore("app", () => {
   // State
@@ -50,12 +51,15 @@ export const useAppStore = defineStore("app", () => {
 
   const currentAlbumImages = computed(() => images.value);
 
-  // Grayscale panels ("gc16", or "gc4" for a 4-gray panel) hide the color-only
-  // controls (saturation, 6-color palette calibration).
-  const isGrayscale = computed(() => (systemInfo.value.display_type || "").startsWith("gc"));
-  // Number of gray levels a grayscale panel shows, as epaper-image-convert
-  // reads it from the display type
-  const grayLevels = computed(() => (systemInfo.value.display_type === "gc4" ? 4 : 16));
+  // Grayscale panels ("gc16", "gc4", or "bw" in black and white) hide the
+  // color-only controls (saturation, 6-color palette calibration).
+  const isGrayscale = computed(() => isGrayDisplayType(systemInfo.value.display_type));
+  // Number of gray levels a grayscale panel shows
+  const grayLevels = computed(() => grayLevelsOf(systemInfo.value.display_type) || 16);
+  // The panels the board can drive, and the one it drives: a board that takes
+  // more than one (the XIAO EE03, EE04) lets the owner choose
+  const panels = computed(() => systemInfo.value.panels || []);
+  const currentPanel = computed(() => panels.value.find((p) => p.id === systemInfo.value.panel));
 
   // Actions
   async function loadBatteryStatus() {
@@ -271,6 +275,8 @@ export const useAppStore = defineStore("app", () => {
     currentAlbumImages,
     isGrayscale,
     grayLevels,
+    panels,
+    currentPanel,
     // Actions
     loadBatteryStatus,
     loadAlbums,

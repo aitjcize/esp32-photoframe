@@ -36,7 +36,9 @@ destructive specs, which must never reach a real frame that way.
 | `e1002` (default)   | Spectra 6 800x480 | SD card                 |
 | `e1003`             | gc16 1872x1404    | SD card                 |
 | `e1001`             | gc4 800x480       | SD card                 |
-| `ee02-flash`        | Spectra 6         | internal flash, no slot |
+| `ee02-flash`        | Spectra 6 13.3"   | internal flash, no slot |
+| `ee03`              | gc16, 2 panels    | internal flash, no slot |
+| `ee04`              | 3 panels          | internal flash, no slot |
 | `photopainter-nosd` | Spectra 6         | empty SD slot, no flash |
 
 `test.use({ frameMode: "provision" })` turns it into the setup hotspot, and

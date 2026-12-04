@@ -118,8 +118,6 @@ esp_err_t board_hal_init(void)
         .pin_busy = BOARD_HAL_EPD_BUSY_PIN,      // HRDY
         .pin_cs1 = BOARD_HAL_EPD_CS1_PIN,        // unused
         .pin_enable = BOARD_HAL_EPD_ENABLE_PIN,  // EPD_Drive_EN (TPS65185 bias)
-        // The ED103TC2 scans each row right-to-left.
-        .scan_right_to_left = true,
     };
     epaper_init(&ep_cfg);
 
@@ -357,4 +355,14 @@ esp_err_t board_hal_get_humidity(float *h)
 
     float t_dummy;
     return sensor_read(&t_dummy, h);
+}
+
+static const epaper_panel_t *const s_panels[] = {
+    &epaper_panel_10in3_ed103tc2,
+};
+
+const epaper_panel_t *const *board_hal_get_panels(size_t *count)
+{
+    *count = sizeof(s_panels) / sizeof(s_panels[0]);
+    return s_panels;
 }

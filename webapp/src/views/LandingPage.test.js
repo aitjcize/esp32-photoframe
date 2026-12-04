@@ -109,3 +109,63 @@ describe("LandingPage demo", () => {
     expect(setup.selectedBoardMeta.value).toBe(BOARD);
   });
 });
+
+describe("LandingPage panel choice", () => {
+  const EE04 = "seeedstudio_xiao_ee04";
+
+  it("offers no panel choice on a board built around one panel", async () => {
+    const { wrapper, setup } = await mounted({});
+    expect(setup.boardPanels).toHaveLength(0);
+    expect(wrapper.find("#flash-panel").exists()).toBe(false);
+  });
+
+  it("installs the board's manifest unless a panel is chosen", async () => {
+    const { wrapper, setup } = await mounted({
+      [`GET /${BOARD}/manifest.json`]: { version: "v3" },
+      [`GET /${EE04}/manifest.json`]: { version: "v3" },
+      [`GET /${EE04}/manifest-7in5_gray4.json`]: { version: "v3" },
+    });
+    setup.selectedBoard = EE04;
+    await vi.advanceTimersByTimeAsync(0);
+    const options = wrapper.findAll("#flash-panel option").map((o) => o.text());
+    expect(options).toEqual([
+      'Keep the panel it has (a new frame: 7.3" Spectra 6, 50-pin)',
+      '7.3" Spectra 6, 50-pin',
+      '7.5" 4-level gray, 24-pin',
+      '7.5" black and white, 24-pin',
+    ]);
+    expect(setup.manifestUrl).toBe(`/${EE04}/manifest.json`);
+
+    setup.selectedPanel = "7in5_gray4";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setup.manifestUrl).toBe(`/${EE04}/manifest-7in5_gray4.json`);
+    expect(setup.panelManifestAvailable).toBe(true);
+
+    setup.selectedVersion = "dev";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setup.manifestUrl).toBe(`/${EE04}/manifest-dev-7in5_gray4.json`);
+  });
+
+  it("says so when the version has no manifest for the panel", async () => {
+    const { wrapper, setup } = await mounted({
+      [`GET /${EE04}/manifest.json`]: { version: "v2.22.1" },
+      [`GET /${EE04}/manifest-7in5_bw.json`]: missing,
+    });
+    setup.selectedBoard = EE04;
+    await vi.advanceTimersByTimeAsync(0);
+    setup.selectedPanel = "7in5_bw";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setup.panelManifestAvailable).toBe(false);
+    expect(wrapper.text()).toContain("This version can't be installed with a panel chosen");
+  });
+
+  it("forgets the panel when another board is picked", async () => {
+    const { setup } = await mounted({});
+    setup.selectedBoard = EE04;
+    await vi.advanceTimersByTimeAsync(0);
+    setup.selectedPanel = "7in5_bw";
+    setup.selectedBoard = "seeedstudio_xiao_ee03";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setup.selectedPanel).toBe("");
+  });
+});

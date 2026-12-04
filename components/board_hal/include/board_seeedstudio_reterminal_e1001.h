@@ -11,9 +11,6 @@
 // Spectra 6 one (same pins per both boards' v1.2 schematics), so it shares the
 // E1002's board driver.
 
-// Display color model reported to the server (selects the 4-level gray path).
-#define BOARD_HAL_DISPLAY_TYPE "gc4"
-
 // Button Definitions
 #define BOARD_HAL_WAKEUP_KEY GPIO_NUM_3  // Green Button (Wake/Select)
 #define BOARD_HAL_WAKEUP_KEY_NAME "Green Button"

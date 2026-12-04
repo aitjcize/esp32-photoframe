@@ -5,6 +5,7 @@
 #include <zlib.h>
 
 #include "board_hal.h"
+#include "display_type.h"
 #include "epaper.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -31,7 +32,7 @@ extern const uint8_t wifi_rejected_epdgz_end[] asm("_binary_wifi_rejected_epdgz_
 // drawing the QR with index 1 puts its quiet zone at near-black.
 static inline uint8_t splash_white_nibble(void)
 {
-    return strncmp(BOARD_HAL_DISPLAY_TYPE, "gc", 2) == 0 ? 0x0F : EPD_WHITE;
+    return display_type_is_gray(BOARD_HAL_DISPLAY_TYPE) ? 0x0F : EPD_WHITE;
 }
 
 /**
@@ -160,6 +161,15 @@ static esp_err_t decompress_gzip(const uint8_t *compressed, size_t compressed_si
 
     ESP_LOGI(TAG, "Decompressed %d -> %d bytes", (int) compressed_size,
              (int) (output_size - strm.avail_out));
+
+    // The screens are made for the board's default panel. One made in inks
+    // shown on a grayscale panel the owner picked (a 7.5" on the XIAO EE04)
+    // would put its white at near-black; a grayscale panel showing fewer
+    // levels rounds them itself.
+    if (!display_type_is_gray(SPLASH_DISPLAY_TYPE) &&
+        display_type_is_gray(BOARD_HAL_DISPLAY_TYPE)) {
+        display_type_inks_to_grays(output, output_size);
+    }
     return ESP_OK;
 }
 

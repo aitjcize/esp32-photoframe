@@ -40,6 +40,7 @@
 #include "lwip/sockets.h"
 #include "nvs_flash.h"
 #include "ota_manager.h"
+#include "panel_store.h"
 #include "periodic_tasks.h"
 #include "power_manager.h"
 #include "processing_settings.h"
@@ -1289,7 +1290,6 @@ static esp_err_t config_handler(httpd_req_t *req)
                                                                                       : "portrait");
         cJSON_AddNumberToObject(root, "display_rotation_deg",
                                 config_manager_get_display_rotation_deg());
-        cJSON_AddBoolToObject(root, "display_mirror", config_manager_get_display_mirror());
         cJSON_AddBoolToObject(root, "auto_update", config_manager_get_auto_update());
 
         // Auto Rotate
@@ -1799,6 +1799,7 @@ static esp_err_t system_info_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(response, "height", BOARD_HAL_DISPLAY_HEIGHT);
     cJSON_AddStringToObject(response, "board_name", BOARD_HAL_NAME);
     cJSON_AddStringToObject(response, "display_type", BOARD_HAL_DISPLAY_TYPE);
+    panel_store_add_json(response);
     cJSON_AddStringToObject(response, "wakeup_key_name", BOARD_HAL_WAKEUP_KEY_NAME);
 
     storage_type_t storage_type = storage_get_type();
@@ -1986,6 +1987,47 @@ static void restart_task(void *arg)
     esp_restart();
 }
 
+static char *recv_settings_body(httpd_req_t *req);
+
+// Choose the panel the board drives, on a board that takes more than one; the
+// frame restarts to bring the new one up
+static esp_err_t panel_handler(httpd_req_t *req)
+{
+    char *body = recv_settings_body(req);
+    if (!body) {
+        return ESP_FAIL;
+    }
+    cJSON *root = cJSON_Parse(body);
+    heap_caps_free(body);
+    const cJSON *item = root ? cJSON_GetObjectItem(root, "panel") : NULL;
+    if (!cJSON_IsString(item)) {
+        cJSON_Delete(root);
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing panel");
+        return ESP_FAIL;
+    }
+
+    const epaper_panel_t *current = epaper_get_panel();
+    bool restart = !current || strcmp(current->id, item->valuestring) != 0;
+    esp_err_t err = panel_store_save(item->valuestring);
+    cJSON_Delete(root);
+    if (err == ESP_ERR_NOT_FOUND) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unknown panel");
+        return ESP_FAIL;
+    }
+    if (err != ESP_OK) {
+        httpd_resp_send_500(req);
+        return ESP_FAIL;
+    }
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, restart ? "{\"status\":\"success\",\"restart\":true}"
+                                    : "{\"status\":\"success\",\"restart\":false}");
+    if (restart) {
+        xTaskCreate(restart_task, "restart_task", 2048, NULL, 5, NULL);
+    }
+    return ESP_OK;
+}
+
 static esp_err_t factory_reset_handler(httpd_req_t *req)
 {
     ESP_LOGI(TAG, "Factory reset requested");
@@ -2002,6 +2044,9 @@ static esp_err_t factory_reset_handler(httpd_req_t *req)
     }
 
     ESP_LOGI(TAG, "NVS erased successfully");
+    // The panel is hardware, not a setting: the frame must still drive the
+    // right one when it comes back up
+    panel_store_keep_after_erase();
 
     // Send success response
     httpd_resp_set_type(req, "application/json");
@@ -2315,7 +2360,9 @@ static esp_err_t color_palette_handler(httpd_req_t *req)
 esp_err_t http_server_init(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-    config.max_uri_handlers = 50;
+    // 48 registered; a registration past the limit fails at boot with only a
+    // log line, so leave room
+    config.max_uri_handlers = 56;
     config.stack_size = 12288;       // Increased from 8192 to 12KB
     config.max_open_sockets = 10;    // Limit concurrent connections to prevent memory exhaustion
     config.lru_purge_enable = true;  // Enable LRU purging of connections
@@ -2413,6 +2460,7 @@ esp_err_t http_server_init(void)
         register_uri("/api/settings/palette", HTTP_DELETE, color_palette_handler);
 
         register_uri("/api/factory-reset", HTTP_POST, factory_reset_handler);
+        register_uri("/api/panel", HTTP_POST, panel_handler);
 
         register_uri("/api/calibration/display", HTTP_POST, display_calibration_handler);
 

@@ -74,8 +74,6 @@ esp_err_t board_hal_init(void)
         .pin_busy = BOARD_HAL_EPD_BUSY_PIN,  // HRDY
         .pin_cs1 = BOARD_HAL_EPD_CS1_PIN,    // unused (single panel)
         .pin_enable = BOARD_HAL_PWR_EN_PIN,  // PWR_EN: master peripheral power
-        // The ED103TC2 scans each row right-to-left.
-        .scan_right_to_left = true,
     };
     epaper_init(&ep_cfg);
 
@@ -301,4 +299,17 @@ void board_hal_led_set(board_hal_led_t led, bool on)
     // Single user LED (GPIO21, active-low); both POWER and ACTIVITY map to it.
     (void) led;
     gpio_set_level(BOARD_HAL_LED_PIN, BOARD_HAL_LED_INVERTED ? !on : on);
+}
+
+// Seeed's ED103TC2, then the ES103TC1 some kits come with, which scans its
+// rows the other way (#161)
+static const epaper_panel_t *const s_panels[] = {
+    &epaper_panel_10in3_ed103tc2,
+    &epaper_panel_10in3_es103tc1,
+};
+
+const epaper_panel_t *const *board_hal_get_panels(size_t *count)
+{
+    *count = sizeof(s_panels) / sizeof(s_panels[0]);
+    return s_panels;
 }

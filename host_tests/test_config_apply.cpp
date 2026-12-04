@@ -59,11 +59,6 @@ Calls g;
 
 extern "C" {
 
-void epaper_set_mirror(bool mirror)
-{
-    (void) mirror;
-}
-
 esp_err_t mdns_service_update_hostname(void)
 {
     g.mdns_hostname++;
@@ -171,7 +166,6 @@ class ConfigApplyTest : public ::testing::Test
         // Live values init leaves alone when nothing is stored: without these
         // a test that turned them on would leak into the next one
         config_manager_set_auto_rotate(false);
-        config_manager_set_display_mirror(false);
         const char *rules[] = {"0 * *"};
         config_manager_set_cron_rules(rules, 1);
         utils_consume_config_error();
@@ -226,13 +220,12 @@ TEST_F(ConfigApplyTest, DeviceNameChangeUpdatesHostnames)
 TEST_F(ConfigApplyTest, WrongTypesAreIgnored)
 {
     EXPECT_EQ(Apply(R"({"device_name":5,"auto_rotate":"yes","display_rotation_deg":"180",
-                        "low_battery_threshold":"20","display_mirror":1})"),
+                        "low_battery_threshold":"20"})"),
               ESP_OK);
     EXPECT_STREQ(config_manager_get_device_name(), "Frame");
     EXPECT_FALSE(config_manager_get_auto_rotate());
     EXPECT_EQ(config_manager_get_display_rotation_deg(), 0);
     EXPECT_EQ(config_manager_get_low_battery_threshold(), 10);
-    EXPECT_FALSE(config_manager_get_display_mirror());
 }
 
 TEST_F(ConfigApplyTest, TimezoneIsValidatedAndActivated)
@@ -373,12 +366,9 @@ TEST_F(ConfigApplyTest, WifiSsidAloneKeepsTheStoredPassword)
 
 TEST_F(ConfigApplyTest, DisplaySettings)
 {
-    EXPECT_EQ(Apply(R"({"display_orientation":"portrait","display_rotation_deg":180,
-                        "display_mirror":true})"),
-              ESP_OK);
+    EXPECT_EQ(Apply(R"({"display_orientation":"portrait","display_rotation_deg":180})"), ESP_OK);
     EXPECT_EQ(config_manager_get_display_orientation(), DISPLAY_ORIENTATION_PORTRAIT);
     EXPECT_EQ(config_manager_get_display_rotation_deg(), 180);
-    EXPECT_TRUE(config_manager_get_display_mirror());
     EXPECT_EQ(g.paint_inits, 1);
 
     // Anything but "portrait" is landscape

@@ -12,9 +12,10 @@
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { isValidCron } from "../../src/utils/cron.js";
+import { isGrayDisplayType } from "../../src/utils/displayType.js";
 import { AuthLimiter, checkAuth, foreignRequestError } from "./guard.mjs";
 import { boundaryOf, parseMultipart } from "./multipart.mjs";
-import { createState, defaultPalette, defaultProcessing } from "./state.mjs";
+import { createState, defaultPalette, defaultProcessing, panelFields } from "./state.mjs";
 
 const MAX_CRON_RULES = 7;
 const HTTP_PASSWORD_MAX_BYTES = 63;
@@ -149,7 +150,7 @@ function processingFromJson(json, displayType) {
 const COLOR_NAMES = ["black", "white", "yellow", "red", "blue", "green"];
 
 function paletteToJson(palette, displayType) {
-  if (displayType.startsWith("gc")) {
+  if (isGrayDisplayType(displayType)) {
     return { black_y: palette.black_y, white_y: palette.white_y, gamma: palette.gamma };
   }
   return Object.fromEntries(COLOR_NAMES.map((n) => [n, { ...palette[n] }]));
@@ -285,7 +286,6 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       }
     }
     for (const key of [
-      "display_mirror",
       "auto_update",
       "auto_rotate",
       "save_downloaded_images",
@@ -618,6 +618,29 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       state.system.storage_used = 0;
       sendJson(res, { status: "success", message: "Storage formatted successfully" });
     },
+    // main/http_server.c panel_handler: the frame restarts to drive another
+    // panel, which here is at once
+    "POST /api/panel": async (req, res) => {
+      const body = await readBody(req);
+      let id;
+      try {
+        id = JSON.parse(body.toString("utf8")).panel;
+      } catch {
+        id = undefined;
+      }
+      if (typeof id !== "string") throw new HttpError(400, "Missing panel");
+      if (!state.boardPanels.includes(id)) throw new HttpError(400, "Unknown panel");
+      const restart = id !== state.system.panel;
+      if (restart) {
+        state.panelChanges++;
+        Object.assign(state.system, panelFields(id));
+        state.provision.info.panel = id;
+        // Defaults are worked out at boot for the panel driven; saved
+        // settings stay (processing_settings.c)
+        if (!state.processingSaved) state.processing = defaultProcessing(state.system.display_type);
+      }
+      sendJson(res, { status: "success", restart });
+    },
     "POST /api/factory-reset": (req, res) => {
       state.factoryResets++;
       sendJson(
@@ -642,10 +665,12 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       const json = parseJson(body);
       if (!isPlainObject(json)) throw new HttpError(400, "Invalid JSON");
       state.processing = processingFromJson(json, state.system.display_type);
+      state.processingSaved = true;
       sendJson(res, '{"success":true}');
     },
     "DELETE /api/settings/processing": (req, res) => {
       state.processing = defaultProcessing(state.system.display_type);
+      state.processingSaved = false;
       sendJson(res, processingToJson(state.processing));
     },
     "GET /api/settings/palette": (req, res) =>
@@ -765,6 +790,8 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       }
       const dns = form.get("dnsServer");
       if (dns && !isIpv4(dns)) throw new HttpError(400, "Invalid DNS server address");
+      const panel = form.get("panel") || "";
+      if (panel && !state.boardPanels.includes(panel)) throw new HttpError(400, "Unknown panel");
       const password = form.get("password") ?? "";
       const expected = state.provision.joinable[ssid];
       if (expected === undefined || expected !== password) {
@@ -785,6 +812,7 @@ export function createMockFrame({ profile = "e1002" } = {}) {
         staticNetmask: form.get("staticNetmask") ?? "",
         staticGateway: form.get("staticGateway") ?? "",
         dnsServer: dns ?? "",
+        panel,
       };
       sendText(
         res,

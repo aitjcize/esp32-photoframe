@@ -3,6 +3,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -11,7 +12,7 @@ extern "C" {
 
 extern int test_board_display_width;
 extern int test_board_display_height;
-extern const char *test_board_display_type;  // "spectra6", "gc16" or "gc4"
+extern const char *test_board_display_type;  // "spectra6", "gc16", "gc4" or "bw"
 
 #define BOARD_HAL_DISPLAY_WIDTH test_board_display_width
 #define BOARD_HAL_DISPLAY_HEIGHT test_board_display_height
@@ -22,8 +23,9 @@ extern const char *test_board_display_type;  // "spectra6", "gc16" or "gc4"
 #define BOARD_HAL_DISPLAY_ROTATION_DEG 180
 #define BOARD_HAL_NAME "host_board"
 
-// epaper.h, which the real board_hal.h includes
-void epaper_set_mirror(bool mirror);
+// The board's panels (epaper_panel.h); defined by the tests that need it
+typedef struct epaper_panel epaper_panel_t;
+const epaper_panel_t *const *board_hal_get_panels(size_t *count);
 
 #ifdef __cplusplus
 }

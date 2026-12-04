@@ -30,10 +30,14 @@ menu "Board Configuration"
                 AI rotation mode disabled due to limited PSRAM.
 
         config BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE04
-            bool "Seeed XIAO EE04 (7.3in Spectra 6)"
+            bool "Seeed XIAO EE04 (24-pin and 50-pin panels)"
             select EP_DRIVER_ED2208_GCA
+            select EP_DRIVER_UC8179
             help
-                Driver for Seeed Studio XIAO EE04 board (7.3" 6-color).
+                Driver for Seeed Studio XIAO EE04 board, which takes 24-pin and
+                50-pin panels (a jumper picks the connector). The owner picks
+                the panel: the 7.3" Spectra 6, or the 7.5" 800x480 in 4-level
+                gray or black and white.
                 Uses BQ24070 Linear Charger.
                 Voltage is read via ADC. Percentage is estimated.
                 Charging status via GPIO.

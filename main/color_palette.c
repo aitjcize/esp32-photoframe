@@ -5,6 +5,7 @@
 #include "board_hal.h"
 #include "cJSON.h"
 #include "config.h"
+#include "display_type.h"
 #include "esp_log.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -144,7 +145,7 @@ char *color_palette_to_json(const color_palette_t *palette)
         return NULL;
     }
 
-    if (strncmp(BOARD_HAL_DISPLAY_TYPE, "gc", 2) == 0) {
+    if (display_type_is_gray(BOARD_HAL_DISPLAY_TYPE)) {
         // Grayscale (GC16): no per-color calibration. Report the two measured
         // luminance endpoints (Y of full black/white); the 16-level perceived
         // ramp is derived from these by epaper-image-convert.

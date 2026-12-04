@@ -102,7 +102,11 @@ test.describe("HTTPS from the real frame @device", () => {
 
     const { status, body } = await rotate(request);
     expect(status, JSON.stringify(body)).toBe(200);
-    expect(server.requests.map((r) => `${r.method} ${r.path}`)).toContain("GET /self-signed");
+    const fetched = server.requests.find((r) => r.method === "GET" && r.path === "/self-signed");
+    expect(fetched, "the frame's image request").toBeTruthy();
+    // what to dither for: it follows the panel the owner picked
+    const info = await frame.get("/api/system-info");
+    expect(fetched.headers["x-display-type"]).toBe(info.display_type);
   });
 
   test("a new certificate is refused until it is trusted", async ({ request, frame }) => {

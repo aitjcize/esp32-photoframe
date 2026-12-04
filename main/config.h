@@ -126,6 +126,10 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 
 // General
 #define NVS_NAMESPACE "photoframe"
+// The panel the board drives: kept in its own namespace, which a factory reset
+// writes back after erasing the rest (the panel is hardware, not a setting)
+#define NVS_PANEL_NAMESPACE "panel"
+#define NVS_PANEL_ID_KEY "id"
 #define NVS_SETUP_COMPLETE_KEY "setup_complete"
 // Set once the "Wi-Fi password rejected" screen is on the panel, so scheduled
 // wakes don't redraw it; cleared when WiFi connects again
@@ -134,6 +138,8 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 #define NVS_TIMEZONE_KEY "timezone"
 #define NVS_DISPLAY_ORIENTATION_KEY "disp_orient"
 #define NVS_DISPLAY_ROTATION_DEG_KEY "disp_rot_deg"
+// The old "mirror the picture" setting: only read once, to pick the panel that
+// needed it (panel_store.c)
 #define NVS_DISPLAY_MIRROR_KEY "disp_mirror"
 #define NVS_AUTO_UPDATE_KEY "auto_update"
 

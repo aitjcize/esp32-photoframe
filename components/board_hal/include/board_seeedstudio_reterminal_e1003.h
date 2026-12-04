@@ -7,9 +7,6 @@
 #define BOARD_HAL_NAME "seeedstudio_reterminal_e1003"
 #define BOARD_HAL_TYPE BOARD_TYPE_SEEEDSTUDIO_RETERMINAL_E1003
 
-// Display color model reported to the server (selects the GC16 grayscale path).
-#define BOARD_HAL_DISPLAY_TYPE "gc16"
-
 // Button Definitions (active-low). The E1003 wires its Wake and Rotate buttons
 // to swapped GPIOs relative to the E1004, so they're swapped here (vs the E1004
 // pinout) to keep the same button behavior:

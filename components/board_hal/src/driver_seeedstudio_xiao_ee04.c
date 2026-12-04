@@ -199,3 +199,17 @@ void board_hal_led_set(board_hal_led_t led, bool on)
     (void) led;
     (void) on;
 }
+
+// The 50-pin 7.3" Spectra 6 the board was first sold with, then the 24-pin
+// 7.5" panel in either of its modes (#169); a jumper picks the connector
+static const epaper_panel_t *const s_panels[] = {
+    &epaper_panel_7in3_spectra6,
+    &epaper_panel_7in5_gray4,
+    &epaper_panel_7in5_bw,
+};
+
+const epaper_panel_t *const *board_hal_get_panels(size_t *count)
+{
+    *count = sizeof(s_panels) / sizeof(s_panels[0]);
+    return s_panels;
+}

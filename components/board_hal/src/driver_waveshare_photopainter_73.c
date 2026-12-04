@@ -266,3 +266,13 @@ void board_hal_led_set(board_hal_led_t led, bool on)
         break;
     }
 }
+
+static const epaper_panel_t *const s_panels[] = {
+    &epaper_panel_7in3_spectra6,
+};
+
+const epaper_panel_t *const *board_hal_get_panels(size_t *count)
+{
+    *count = sizeof(s_panels) / sizeof(s_panels[0]);
+    return s_panels;
+}

@@ -63,3 +63,19 @@ void epaper_row_gray4_planes(uint8_t *old_plane, uint8_t *new_plane, const uint8
         new_plane[i] = (uint8_t) ~hi;
     }
 }
+
+void epaper_row_bw_plane(uint8_t *dst, const uint8_t *src, size_t width, bool mirror)
+{
+    for (size_t i = 0; i < width / 8; i++) {
+        uint8_t bits = 0;
+        for (size_t bit = 0; bit < 8; bit++) {
+            size_t x = i * 8 + bit;
+            if (mirror) {
+                x = width - 1 - x;
+            }
+            uint8_t v = (x % 2 == 0) ? (src[x / 2] >> 4) : (src[x / 2] & 0x0F);
+            bits = (uint8_t) ((bits << 1) | (v >= 8 ? 1 : 0));
+        }
+        dst[i] = bits;
+    }
+}

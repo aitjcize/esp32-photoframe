@@ -141,14 +141,21 @@ export function parseDeviceConfig(data) {
     orientation = config.display_orientation;
   }
 
-  // Same rule as the webapp's appStore.isGrayscale ("gc16", or "gc4" for a
-  // 4-gray panel). Without system_info the palette shape still tells: only a
-  // grayscale panel reports luminance endpoints.
+  // Same rule as the webapp's appStore.isGrayscale ("gc16", "gc4" for a
+  // 4-gray panel, "bw" for one in black and white). Without system_info the
+  // palette shape still tells: only a grayscale panel reports luminance
+  // endpoints.
+  const displayType = (systemInfo && systemInfo.display_type) || "";
   const grayscale = systemInfo
-    ? (systemInfo.display_type || "").startsWith("gc")
+    ? displayType.startsWith("gc") || displayType === "bw"
     : isGrayCalibration(palette);
-  const grayLevels =
-    grayscale && systemInfo && systemInfo.display_type === "gc4" ? 4 : 16;
+  const grayLevels = !grayscale
+    ? 16
+    : displayType === "gc4"
+      ? 4
+      : displayType === "bw"
+        ? 2
+        : 16;
 
   return {
     processing: processing ?? null,

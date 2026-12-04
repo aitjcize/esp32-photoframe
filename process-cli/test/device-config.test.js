@@ -248,6 +248,24 @@ describe("palette from an export matches the live --device-parameters path", () 
     );
     expect(buildPalette(null, true, 4).perceived.grays).toHaveLength(4);
   });
+
+  test("black and white panel (bw): black and white only", () => {
+    const raw = readJson(GRAYSCALE);
+    raw.system_info = { ...raw.system_info, display_type: "bw" };
+    const cfg = parseDeviceConfig(raw);
+    expect(cfg.grayscale).toBe(true);
+    expect(cfg.grayLevels).toBe(2);
+    const pal = buildPalette(cfg.palette, cfg.grayscale, cfg.grayLevels);
+    expect(pal.theoretical.grays).toEqual([
+      [0, 0, 0],
+      [255, 255, 255],
+    ]);
+    // and without a calibration: the default black and white
+    expect(buildPalette(null, true, 2).theoretical.grays).toEqual([
+      [0, 0, 0],
+      [255, 255, 255],
+    ]);
+  });
 });
 
 describe("--serve with a grayscale export", () => {

@@ -392,6 +392,7 @@ def generate_meta_header(
     setup_qr_x: int,
     setup_qr_y: int,
     setup_qr_size: int,
+    display_type: str,
     output_path: str,
 ):
     """Generate C header with QR position metadata for both screens."""
@@ -408,6 +409,10 @@ def generate_meta_header(
         f"#define SETUP_COMPLETE_QR_X {setup_qr_x}\n"
         f"#define SETUP_COMPLETE_QR_Y {setup_qr_y}\n"
         f"#define SETUP_COMPLETE_QR_SIZE {setup_qr_size}\n"
+        "\n"
+        "// What the screens were dithered for: on a board whose owner picks\n"
+        "// the panel, the firmware adapts them to a grayscale one\n"
+        f'#define SPLASH_DISPLAY_TYPE "{display_type}"\n'
     )
     with open(output_path, "w") as f:
         f.write(content)
@@ -436,6 +441,8 @@ def main():
     w, h = BOARD_DIMENSIONS[args.board]
     # Grayscale ("gc16", "gc4") boards pack the splash as gray levels so
     # white stays white on the panel (Spectra packing would render it near-black).
+    # A board whose owner picks the panel is packed for its default one; the
+    # firmware adapts the screens to a grayscale panel (SPLASH_DISPLAY_TYPE).
     display_type = BOARD_DISPLAY_TYPE[args.board]
     gray_levels = (
         (4 if display_type == "gc4" else 16) if display_type.startswith("gc") else 0
@@ -505,6 +512,7 @@ def main():
         setup_meta[0],
         setup_meta[1],
         setup_meta[2],
+        display_type,
         meta_path,
     )
     print(f"\n  Metadata: {meta_path}")

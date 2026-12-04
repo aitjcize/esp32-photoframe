@@ -269,6 +269,7 @@ add_executable(
   image_pipeline_test
   test_image_pipeline.cpp
   ../main/image_processor.c
+  ../main/display_type.c
   ../main/jpeg_header.c
   stubs/esp_stubs.c
   stubs/fake_platform.c
@@ -302,6 +303,7 @@ add_executable(
   test_display_flow.cpp
   ../main/display_flow.c
   ../main/image_processor.c
+  ../main/display_type.c
   ../main/jpeg_header.c
   stubs/esp_stubs.c
   stubs/fake_platform.c
@@ -415,6 +417,7 @@ firmware_test(
 firmware_test(
   settings_store_test
   SOURCES test_settings_store.cpp ../main/processing_settings.c ../main/color_palette.c
+          ../main/display_type.c
           ../main/periodic_tasks.c stubs/fake_nvs.cpp
 )
 
@@ -441,6 +444,23 @@ firmware_test(
   SOURCES test_ota_policy.cpp ../main/ota_policy.c ../main/version.c
 )
 
+# Which of a board's panels is driven, and epaper.h reaching its driver
+firmware_test(
+  epaper_panel_test
+  SOURCES test_epaper_panel.cpp ../components/epaper/src/epaper.c
+          ../components/epaper/src/epaper_panel.c
+)
+
+# The panel remembered across boots and factory resets
+firmware_test(
+  panel_store_test
+  SOURCES test_panel_store.cpp ../main/panel_store.c ../components/epaper/src/epaper.c
+          ../components/epaper/src/epaper_panel.c stubs/fake_nvs.cpp
+)
+
+# The panel image the web flasher writes
+firmware_test(panel_hint_test SOURCES test_panel_hint.cpp ../main/panel_hint_format.c)
+
 # Putting the E1003's unused touch controller to sleep before deep sleep
 firmware_test(
   gt911_sleep_test
@@ -449,6 +469,9 @@ firmware_test(
 target_include_directories(
   gt911_sleep_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../components/touch_driver_gt911/include
 )
+
+# Panel color models
+firmware_test(display_type_test SOURCES test_display_type.cpp ../main/display_type.c)
 
 # Which failed TLS handshakes were the server's certificate
 firmware_test(tls_error_test SOURCES test_tls_error.cpp ../main/tls_error.c)
@@ -476,7 +499,8 @@ firmware_test(
 # PNG layouts, size limits and file-to-file processing
 firmware_test(
   image_formats_test
-  SOURCES test_image_formats.cpp ../main/image_processor.c ../main/jpeg_header.c
+  SOURCES test_image_formats.cpp ../main/image_processor.c ../main/display_type.c
+          ../main/jpeg_header.c
           stubs/esp_stubs.c stubs/fake_display_manager.c stubs/fake_config_manager.c
           stubs/fake_processing_settings.c
   LIBS PNG::PNG m

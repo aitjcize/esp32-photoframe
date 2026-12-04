@@ -361,3 +361,18 @@ esp_err_t board_hal_get_humidity(float *h)
     float t_dummy;
     return sensor_read(&t_dummy, h);
 }
+
+// The E1001 is this board with the 7.5" panel, driven in 4-level gray
+static const epaper_panel_t *const s_panels[] = {
+#ifdef CONFIG_BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1001
+    &epaper_panel_7in5_gray4,
+#else
+    &epaper_panel_7in3_spectra6,
+#endif
+};
+
+const epaper_panel_t *const *board_hal_get_panels(size_t *count)
+{
+    *count = sizeof(s_panels) / sizeof(s_panels[0]);
+    return s_panels;
+}

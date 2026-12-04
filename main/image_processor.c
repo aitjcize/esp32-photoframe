@@ -13,6 +13,7 @@
 #include "color_palette.h"
 #include "config_manager.h"
 #include "display_manager.h"
+#include "display_type.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_task_wdt.h"
@@ -81,16 +82,16 @@ static rgb_t gray_measured[16];
 
 static bool board_is_grayscale(void)
 {
-    return strncmp(BOARD_HAL_DISPLAY_TYPE, "gc", 2) == 0;
+    return display_type_is_gray(BOARD_HAL_DISPLAY_TYPE);
 }
 
 // Spacing between the ramp levels a grayscale panel shows: every level on a
-// GC16 panel, levels 0, 5, 10 and 15 on a 4-gray ("gc4") one. Measured and
-// theoretical ramps stay 16 entries long either way, so a level is always
-// the framebuffer nibble.
+// GC16 panel, levels 0, 5, 10 and 15 on a 4-gray ("gc4") one, 0 and 15 in
+// black and white. Measured and theoretical ramps stay 16 entries long either
+// way, so a level is always the framebuffer nibble.
 static int gray_step(void)
 {
-    return strcmp(BOARD_HAL_DISPLAY_TYPE, "gc4") == 0 ? 5 : 1;
+    return display_type_gray_step(BOARD_HAL_DISPLAY_TYPE);
 }
 
 // CIE L* (0..100) of a relative luminance Y (0..1)

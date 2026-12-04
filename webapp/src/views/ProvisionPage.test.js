@@ -119,6 +119,54 @@ describe("ProvisionPage", () => {
     expect(sent.dnsServer).toBeUndefined();
   });
 
+  it("asks which panel is fitted on a board that takes more than one", async () => {
+    const panels = [
+      {
+        id: "7in3_spectra6",
+        label: '7.3" Spectra 6 (800x480)',
+        display_type: "spectra6",
+        connector: "50-pin",
+      },
+      {
+        id: "7in5_bw",
+        label: '7.5" black and white (800x480)',
+        display_type: "bw",
+        connector: "24-pin",
+      },
+    ];
+    const { wrapper, fetch } = await mounted({
+      "GET /api/provision/info": { ...INFO, panel: "7in3_spectra6", panels },
+      "POST /save": textResponse("ok", 200),
+    });
+    const select = wrapper
+      .findAllComponents({ name: "VSelect" })
+      .find((c) => c.props("label") === "Panel");
+    expect(select.props("items")).toEqual([
+      { value: "7in3_spectra6", title: '7.3" Spectra 6 (800x480), 50-pin' },
+      { value: "7in5_bw", title: '7.5" black and white (800x480), 24-pin' },
+    ]);
+    expect(wrapper.text()).toContain("Check the board's jumper matches the panel's connector");
+
+    await submit(wrapper, { ssid: "Home", panel: "7in5_bw" });
+    expect(new URLSearchParams(fetch.to("POST /save")[0].body).get("panel")).toBe("7in5_bw");
+  });
+
+  it("asks nothing about the panel on a board built around one", async () => {
+    const { wrapper, fetch } = await mounted({
+      "GET /api/provision/info": {
+        ...INFO,
+        panel: "7in3_spectra6",
+        panels: [{ id: "7in3_spectra6", label: "7.3", display_type: "spectra6", connector: null }],
+      },
+      "POST /save": textResponse("ok", 200),
+    });
+    expect(
+      wrapper.findAllComponents({ name: "VSelect" }).some((c) => c.props("label") === "Panel")
+    ).toBe(false);
+    await submit(wrapper, { ssid: "Home" });
+    expect(new URLSearchParams(fetch.to("POST /save")[0].body).has("panel")).toBe(false);
+  });
+
   it("after saving, points at the frame's new .local name", async () => {
     const { wrapper } = await mounted({ "POST /save": textResponse("ok", 200) });
     await submit(wrapper, { ssid: "Home", deviceName: "My  Frame" });

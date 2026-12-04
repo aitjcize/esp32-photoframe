@@ -2,6 +2,7 @@
 
 #include <hal/gpio_types.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <time.h>
 
@@ -52,11 +53,20 @@ typedef enum {
 #error "No board selected! Please define CONFIG_BOARD_DRIVER_..."
 #endif
 
-// Display color model reported to the server (selects the dithering palette).
-// Boards override this in their header; Spectra-6 color panels use the default.
-#ifndef BOARD_HAL_DISPLAY_TYPE
-#define BOARD_HAL_DISPLAY_TYPE "spectra6"
-#endif
+// The selected panel's color model, reported to the server (it picks the
+// dithering palette): "spectra6", "gc16", "gc4" or "bw"
+#define BOARD_HAL_DISPLAY_TYPE epaper_get_display_type()
+
+/**
+ * @brief The panels this board can drive, its default first
+ *
+ * A board built around one panel lists just that one; a driver board that
+ * takes several (the XIAO EE03 and EE04) lists each, and the owner picks.
+ *
+ * @param[out] count How many
+ * @return The list
+ */
+const epaper_panel_t *const *board_hal_get_panels(size_t *count);
 
 /**
  * @brief Initialize the Board HAL

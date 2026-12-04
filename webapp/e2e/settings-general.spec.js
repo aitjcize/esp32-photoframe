@@ -125,26 +125,19 @@ test.describe("settings: General", () => {
     expect((await mock.state()).config.ip_mode).toBe("dhcp");
   });
 
-  test("orientation, rotation and mirroring are saved together @mock", async ({ page, mock }) => {
+  test("orientation and rotation are saved together @mock", async ({ page, mock }) => {
     await openApp(page);
     await selectOption(page, "Display Orientation", "Portrait (480×800)");
     await selectOption(page, "Display Rotation (deg)", "0°");
-    await openAdvanced(page);
-    await page.getByLabel("Mirror the picture left to right").check();
     const patch = nextConfigPatch(page);
     await saveSettings(page);
 
     expect(await patch).toEqual({
       display_orientation: "portrait",
       display_rotation_deg: 0,
-      display_mirror: true,
     });
     const { config } = await mock.state();
-    expect([
-      config.display_orientation,
-      config.display_rotation_deg,
-      config.display_mirror,
-    ]).toEqual(["portrait", 0, true]);
+    expect([config.display_orientation, config.display_rotation_deg]).toEqual(["portrait", 0]);
   });
 });
 
@@ -248,5 +241,70 @@ test.describe("settings: WiFi network @mock @destructive", () => {
     });
     expect((await mock.state()).config.wifi_ssid).toBe("HomeNet");
     await expect(page.getByLabel("WiFi SSID")).toHaveValue("HomeNet");
+  });
+});
+
+test.describe("settings: the panel of the EE04 @mock", () => {
+  test.use({ profile: "ee04" });
+
+  test("restarts the frame with the panel chosen, and the UI follows it", async ({
+    page,
+    mock,
+  }) => {
+    await openApp(page);
+    // a color panel calibrates its inks
+    await expect(page.getByRole("tab", { name: "Palette" })).toBeVisible();
+    await selectOption(page, "Panel", '7.5" black and white (800x480), 24-pin');
+    await expect(page.getByText("Set the board's jumper to the panel's connector")).toBeVisible();
+    await page.getByRole("button", { name: "Restart with this panel" }).click();
+
+    await expect(page.getByText('Driving the 7.5" black and white (800x480).')).toBeVisible({
+      timeout: 10_000,
+    });
+    const state = await mock.state();
+    expect(state.panelChanges).toBe(1);
+    expect(state.system).toMatchObject({ panel: "7in5_bw", display_type: "bw" });
+    // black and white is grayscale: the gray calibration and preset
+    await expect(page.getByRole("tab", { name: "Grayscale" })).toBeVisible();
+    expect(Object.keys(await (await page.request.get("/api/settings/palette")).json())).toEqual([
+      "black_y",
+      "white_y",
+      "gamma",
+    ]);
+    const processing = await (await page.request.get("/api/settings/processing")).json();
+    expect(processing.saturation).toBe(0);
+  });
+});
+
+test.describe("settings: the panel of the EE03 @mock", () => {
+  test.use({ profile: "ee03" });
+
+  test("offers the ES103TC1 that scans the other way (#161)", async ({ page, mock }) => {
+    await openApp(page);
+    const field = page.getByRole("combobox", { name: "Panel" });
+    await field.focus();
+    await field.press("Enter");
+    await expect(page.getByRole("option")).toHaveText([
+      '10.3" ED103TC2 (1872x1404)',
+      '10.3" ES103TC1 (1872x1404)',
+    ]);
+    await page.getByRole("option", { name: '10.3" ES103TC1 (1872x1404)' }).click();
+    // no connector to set on this board
+    await expect(page.getByText("jumper")).toHaveCount(0);
+    await page.getByRole("button", { name: "Restart with this panel" }).click();
+    await expect(page.getByText('Driving the 10.3" ES103TC1 (1872x1404).')).toBeVisible({
+      timeout: 10_000,
+    });
+    expect((await mock.state()).system.panel).toBe("10in3_es103tc1");
+  });
+});
+
+test.describe("settings: a board built around one panel @mock", () => {
+  test.use({ profile: "e1002" });
+
+  test("asks nothing about the panel", async ({ page }) => {
+    await openApp(page);
+    await expect(page.getByLabel("Display Orientation")).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Panel" })).toHaveCount(0);
   });
 });

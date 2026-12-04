@@ -24,15 +24,6 @@ extern bool test_storage_persistent;
 extern int test_semaphore_create_fails;
 }
 
-static bool g_epaper_mirror = false;
-static int g_epaper_mirror_calls = 0;
-
-extern "C" void epaper_set_mirror(bool mirror)
-{
-    g_epaper_mirror = mirror;
-    g_epaper_mirror_calls++;
-}
-
 namespace
 {
 
@@ -46,8 +37,6 @@ class ConfigManagerTest : public ::testing::Test
         fake_nvs_reset();
         test_storage_persistent = true;
         test_semaphore_create_fails = 0;
-        g_epaper_mirror = false;
-        g_epaper_mirror_calls = 0;
     }
 
     // The namespace exists once anything was saved; seed one unrelated key
@@ -169,7 +158,6 @@ TEST_F(ConfigManagerTest, LoadsEveryStoredSetting)
     fake_nvs_put_str(NS, NVS_DNS_SERVER_KEY, "1.1.1.1");
     fake_nvs_put_u8(NS, NVS_DISPLAY_ORIENTATION_KEY, DISPLAY_ORIENTATION_PORTRAIT);
     fake_nvs_put_i32(NS, NVS_DISPLAY_ROTATION_DEG_KEY, 0);
-    fake_nvs_put_u8(NS, NVS_DISPLAY_MIRROR_KEY, 1);
     fake_nvs_put_u8(NS, NVS_AUTO_UPDATE_KEY, 1);
     fake_nvs_put_str(NS, NVS_WIFI_SSID_KEY, "HomeNet");
     fake_nvs_put_str(NS, NVS_WIFI_PASS_KEY, "wifipass");
@@ -207,8 +195,6 @@ TEST_F(ConfigManagerTest, LoadsEveryStoredSetting)
     EXPECT_STREQ(config_manager_get_dns_server(), "1.1.1.1");
     EXPECT_EQ(config_manager_get_display_orientation(), DISPLAY_ORIENTATION_PORTRAIT);
     EXPECT_EQ(config_manager_get_display_rotation_deg(), 0);
-    EXPECT_TRUE(config_manager_get_display_mirror());
-    EXPECT_TRUE(g_epaper_mirror);  // handed to the panel driver at boot
     EXPECT_TRUE(config_manager_get_auto_update());
     EXPECT_STREQ(config_manager_get_wifi_ssid(), "HomeNet");
     EXPECT_STREQ(config_manager_get_wifi_password(), "wifipass");
@@ -484,7 +470,6 @@ TEST_F(ConfigManagerTest, BoolAndNumberSettersPersist)
     config_manager_set_ip_mode(IP_MODE_STATIC);
     config_manager_set_display_orientation(DISPLAY_ORIENTATION_PORTRAIT);
     config_manager_set_display_rotation_deg(0);
-    config_manager_set_display_mirror(true);
     config_manager_set_auto_update(true);
     config_manager_set_auto_rotate(true);
     config_manager_set_sd_rotation_mode(SD_ROTATION_SEQUENTIAL);
@@ -495,11 +480,6 @@ TEST_F(ConfigManagerTest, BoolAndNumberSettersPersist)
     config_manager_set_low_battery_threshold(30);
     config_manager_set_debug_log_enabled(true);
     config_manager_set_config_last_updated(1234);
-    EXPECT_TRUE(g_epaper_mirror);
-
-    uint8_t u8 = 0;
-    ASSERT_TRUE(fake_nvs_get_u8_value(NS, NVS_DISPLAY_MIRROR_KEY, &u8));
-    EXPECT_EQ(u8, 1);
     int32_t i32 = 0;
     ASSERT_TRUE(fake_nvs_get_i32_value(NS, NVS_LAST_INDEX_KEY, &i32));
     EXPECT_EQ(i32, 7);
@@ -508,7 +488,6 @@ TEST_F(ConfigManagerTest, BoolAndNumberSettersPersist)
     EXPECT_EQ(config_manager_get_ip_mode(), IP_MODE_STATIC);
     EXPECT_EQ(config_manager_get_display_orientation(), DISPLAY_ORIENTATION_PORTRAIT);
     EXPECT_EQ(config_manager_get_display_rotation_deg(), 0);
-    EXPECT_TRUE(config_manager_get_display_mirror());
     EXPECT_TRUE(config_manager_get_auto_update());
     EXPECT_TRUE(config_manager_get_auto_rotate());
     EXPECT_EQ(config_manager_get_sd_rotation_mode(), SD_ROTATION_SEQUENTIAL);
@@ -520,7 +499,6 @@ TEST_F(ConfigManagerTest, BoolAndNumberSettersPersist)
     EXPECT_TRUE(config_manager_get_debug_log_enabled());
     EXPECT_EQ(config_manager_get_config_last_updated(), 1234);
 
-    config_manager_set_display_mirror(false);
     config_manager_set_auto_update(false);
     config_manager_set_auto_rotate(false);
     config_manager_set_save_downloaded_images(false);
@@ -528,8 +506,6 @@ TEST_F(ConfigManagerTest, BoolAndNumberSettersPersist)
     config_manager_set_low_battery_indicator(true);
     config_manager_set_debug_log_enabled(false);
     Init();
-    EXPECT_FALSE(config_manager_get_display_mirror());
-    EXPECT_FALSE(g_epaper_mirror);
     EXPECT_FALSE(config_manager_get_auto_update());
     EXPECT_FALSE(config_manager_get_auto_rotate());
     EXPECT_FALSE(config_manager_get_save_downloaded_images());

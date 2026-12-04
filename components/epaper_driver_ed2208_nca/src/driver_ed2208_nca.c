@@ -16,8 +16,8 @@ static const char *TAG = "epaper_ed2208_nca";
 
 static epaper_config_t g_cfg;
 static spi_device_handle_t spi;
-// epaper_set_mirror; may change from the web UI while a frame is being sent,
-// so a refresh reads it once
+// The panel's mirror (epaper_panel_t.mirror), set once at init; a refresh
+// reads it once
 static bool s_mirror = false;
 
 #ifdef CONFIG_PM_ENABLE
@@ -75,7 +75,7 @@ static void cmd_data_internal(uint8_t cmd, const uint8_t *data, size_t len)
 // between the command byte and its data gets clocked into the panel while CS
 // is still low. On the dual-CS E1004 that desyncs one controller and its half
 // of the panel then misses the update. Same reasoning as the pixel transfer in
-// epaper_display(); this is the command path that fix left open.
+// nca_display(); this is the command path that fix left open.
 static void cmd_data(uint8_t cmd, const uint8_t *data, size_t len)
 {
     spi_device_acquire_bus(spi, portMAX_DELAY);
@@ -265,17 +265,17 @@ static void fill_line(uint8_t *line_buf, const uint8_t *row, size_t row_bytes, s
 
 // --- Public API ---
 
-uint16_t epaper_get_width(void)
+static uint16_t nca_get_width(void)
 {
     return EPD_WIDTH;
 }
 
-uint16_t epaper_get_height(void)
+static uint16_t nca_get_height(void)
 {
     return EPD_HEIGHT;
 }
 
-void epaper_init(const epaper_config_t *cfg)
+static void nca_init(const epaper_config_t *cfg, const epaper_panel_t *panel)
 {
     g_cfg = *cfg;
 
@@ -290,26 +290,28 @@ void epaper_init(const epaper_config_t *cfg)
         ESP_LOGE(TAG, "Failed to create PM lock: %s", esp_err_to_name(ret));
     }
 #endif
-    // No reset or init here: epaper_display() runs them before every refresh.
+    // No reset or init here: nca_display() runs them before every refresh.
 }
 
-void epaper_clear(uint8_t *image, uint8_t color)
+static void nca_display(uint8_t *image);
+
+static void nca_clear(uint8_t *image, uint8_t color)
 {
     uint8_t c = color_get(color);
     uint8_t packed = (c << 4) | c;
     memset(image, packed, EPD_BUF_SIZE);
 
     ESP_LOGI(TAG, "Clearing display with color 0x%02x", color);
-    epaper_display(image);
+    nca_display(image);
     ESP_LOGI(TAG, "Clear complete");
 }
 
-void epaper_set_mirror(bool mirror)
+static void nca_set_mirror(bool mirror)
 {
     s_mirror = mirror;
 }
 
-void epaper_display(uint8_t *image)
+static void nca_display(uint8_t *image)
 {
 #ifdef CONFIG_PM_ENABLE
     if (pm_lock) {
@@ -416,7 +418,7 @@ out:
     return;
 }
 
-void epaper_enter_deepsleep(void)
+static void nca_enter_deepsleep(void)
 {
     ESP_LOGI(TAG, "Entering deep sleep");
 
@@ -464,3 +466,21 @@ void epaper_enter_deepsleep(void)
     }
 #endif
 }
+
+const epaper_driver_t epaper_driver_nca = {
+    .init = nca_init,
+    .display = nca_display,
+    .clear = nca_clear,
+    .enter_deepsleep = nca_enter_deepsleep,
+    .set_mirror = nca_set_mirror,
+    .set_temperature = NULL,
+    .get_width = nca_get_width,
+    .get_height = nca_get_height,
+};
+
+const epaper_panel_t epaper_panel_13in3_spectra6 = {
+    .id = "13in3_spectra6",
+    .label = "13.3\" Spectra 6 (1200x1600)",
+    .display_type = "spectra6",
+    .driver = &epaper_driver_nca,
+};
