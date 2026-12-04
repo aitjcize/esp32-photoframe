@@ -1,5 +1,13 @@
 import { readFileSync } from "node:fs";
 import { expect, FRAME_URL, test } from "./support/fixtures.js";
+import { startDns, TEST_DOMAIN } from "./support/dns.mjs";
+import {
+  FRAME_SERIAL,
+  frameAnswers,
+  isNativeUsb,
+  resetFrame,
+  waitForFrame,
+} from "./support/serial.mjs";
 import { CertFactory, localAddressFacing, startServer } from "./support/tls.mjs";
 
 // The frame fetching over HTTPS from servers on this machine: self-signed and
@@ -9,7 +17,8 @@ import { CertFactory, localAddressFacing, startServer } from "./support/tls.mjs"
 // from the start, since every rotation notifies it, and downloaded pictures
 // aren't saved to the frame's albums; the settings the suite changes go back
 // at the end, and the frame fetches its own picture again so the panel isn't
-// left on the test's.
+// left on the test's. The last test puts the frame to sleep, so it runs only
+// with FRAME_SERIAL, the port that resets the frame awake again.
 test.describe("HTTPS from the real frame @device", () => {
   test.describe.configure({ mode: "serial" });
   // Every rotation repaints the panel
@@ -23,6 +32,21 @@ test.describe("HTTPS from the real frame @device", () => {
   let heartbeat;
   // What the suite changes, and puts back
   const SETTINGS = ["image_url", "ha_url", "rotation_mode", "save_downloaded_images"];
+
+  // Waits out a cold boot's update check, which starts up to 15 s after the
+  // frame answers (the saved status can't tell). False if it never ends.
+  async function bootUpdateCheckDone(request) {
+    await new Promise((resolve) => setTimeout(resolve, 40_000));
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+      const res = await request.get("/api/ota/status").catch(() => null);
+      if (res?.ok() && (await res.json()).state !== "checking") {
+        return true;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+    return false;
+  }
 
   async function rotate(request) {
     const res = await request.post("/api/rotate", { timeout: 150_000 });
@@ -153,6 +177,95 @@ test.describe("HTTPS from the real frame @device", () => {
       expect(JSON.parse(notify.body).state).toBe("update");
     } finally {
       await plain.close();
+    }
+  });
+
+  // #179: the CA bundle check for a public Home Assistant overflowed the
+  // sleep task's stack. The name resolves through a DNS server here.
+  test("Home Assistant on a public name over HTTPS doesn't crash the frame going to sleep", async ({
+    request,
+    frame,
+  }) => {
+    test.skip(!FRAME_SERIAL, "needs FRAME_SERIAL: only a reset wakes the frame again");
+    // Four cold boots, a sleep and the last boot's update check
+    test.setTimeout(480_000);
+    const name = `ha.${TEST_DOMAIN}`;
+    let dns;
+    try {
+      dns = await startDns(server.ip);
+    } catch (err) {
+      test.skip(true, `can't serve DNS on port 53 here: ${err.message}`);
+    }
+    const ha = await startServer({ image, tls: certs.publicLookalike(name) });
+    const before = await frame.config();
+    // The owner's crash record stays: a crash here would replace it
+    const crashBefore = (await frame.get("/api/system-info")).last_crash;
+    let changed = false;
+    try {
+      // A reset's update check mustn't install anything
+      await frame.patchConfig({ auto_update: false });
+      // A reset through the chip's own USB can't wake it
+      const report = resetFrame();
+      await waitForFrame(FRAME_URL);
+      test.skip(
+        isNativeUsb(report),
+        "FRAME_SERIAL is the chip's own USB, off in deep sleep: use a USB-to-UART bridge"
+      );
+
+      // No scheduled wake: it would bring the frame back up as a crash does
+      changed = true;
+      await frame.patchConfig({
+        dns_server: server.ip,
+        ha_url: `https://${name}:${ha.port}`,
+        auto_rotate: false,
+      });
+      // The DNS server applies from the next connection
+      resetFrame();
+      await waitForFrame(FRAME_URL);
+      expect((await frame.get("/api/system-info")).last_crash).toEqual(crashBefore);
+      // The boot's "online" notice is refused the same way: let it pass first
+      await expect.poll(() => ha.tlsErrors.length, { timeout: 30_000 }).toBeGreaterThan(0);
+
+      const refusedBefore = ha.tlsErrors.length;
+      const sleep = await request.post("/api/sleep");
+      expect(sleep.ok(), await sleep.text()).toBe(true);
+      // The frame got through the notify (and refused the certificate)
+      await expect
+        .poll(() => ha.tlsErrors.length, { timeout: 30_000 })
+        .toBeGreaterThan(refusedBefore);
+      expect(dns.queries).toContain(name);
+      // and then slept rather than crashing back up
+      await new Promise((resolve) => setTimeout(resolve, 15_000));
+      expect(await frameAnswers(FRAME_URL), "a crash restarts the frame; sleep doesn't").toBe(
+        false
+      );
+
+      resetFrame();
+      await waitForFrame(FRAME_URL);
+      expect((await frame.get("/api/system-info")).last_crash).toEqual(crashBefore);
+    } finally {
+      if (!(await frameAnswers(FRAME_URL))) {
+        resetFrame();
+        await waitForFrame(FRAME_URL);
+      }
+      if (changed) {
+        // The reset drops this machine's DNS server
+        await frame.patchConfig({
+          dns_server: before.dns_server,
+          ha_url: `https://${server.ip}:${server.port}`,
+          auto_rotate: before.auto_rotate,
+        });
+        resetFrame();
+        await waitForFrame(FRAME_URL);
+      }
+      // Restore auto_update only once the last boot's check is done
+      const checked = await bootUpdateCheckDone(request);
+      await ha.close();
+      await dns.close();
+      if (!checked && before.auto_update) {
+        throw new Error("the frame's update check didn't finish: auto_update is left off");
+      }
+      await frame.patchConfig({ auto_update: before.auto_update });
     }
   });
 });

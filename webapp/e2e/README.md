@@ -74,6 +74,16 @@ The dev server proxies to the frame instead (any `FRAME_HOST` also works for
   must be able to connect to this machine (mind the firewall). It skips itself
   when the frame's own image URL is HTTPS, whose pin it couldn't put back, and
   restores the image URL, Home Assistant URL and rotation mode afterwards.
+  Its last test puts the frame to sleep with Home Assistant on a public
+  name over HTTPS (#179), and runs only with `FRAME_SERIAL` set to the
+  frame's USB serial port, which resets the frame awake again through
+  `esptool` (on `PATH` after ESP-IDF's `export.sh`, or set `ESPTOOL`). That
+  has to be a USB-to-UART bridge (the reTerminal's CH340, say): the ESP32-S3's
+  own USB is off in deep sleep, and the test skips itself on one. It leaves
+  the frame's crash record as it was, and fails if a crash replaces it. The
+  name resolves through a DNS server the test runs on this machine's port 53
+  (macOS allows that; the test skips itself where it can't), so it briefly
+  sets the frame's DNS server and restores it, with a reset, afterwards.
 - `@destructive` (factory reset, formatting storage, changing WiFi,
   installing firmware) is skipped unless you also set `E2E_DESTRUCTIVE=1`.
   Do not set it on a frame you care about.
