@@ -17,6 +17,7 @@
 #include "debug_log.h"
 #include "display_flow.h"
 #include "display_manager.h"
+#include "download_name.h"
 #include "esp_app_desc.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
@@ -120,6 +121,7 @@ typedef struct {
     char *thumbnail_url;     // Optional thumbnail URL from X-Thumbnail-URL header
     char *config_payload;    // Optional config JSON from X-Config-Payload header
     char *etag;              // Optional ETag buffer (HTTP_ETAG_MAX_LEN bytes) for 304 caching
+    char *image_id;          // Optional X-Image-Id (DOWNLOAD_IMAGE_ID_MAX_LEN + 1 bytes)
     bool tls_verify_failed;  // The server's certificate was rejected by this attempt's trust anchor
 } download_context_t;
 
@@ -146,6 +148,12 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
         }
         break;
     }
+    case HTTP_EVENT_HEADERS_SENT:
+        // Each redirect hop is a new request: only the final response names the image
+        if (ctx->image_id) {
+            ctx->image_id[0] = '\0';
+        }
+        break;
     case HTTP_EVENT_ON_DATA:
         if (ctx->file) {
             fwrite(evt->data, 1, evt->data_len, ctx->file);
@@ -168,6 +176,11 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
                 strncpy(ctx->thumbnail_url, evt->header_value, 511);
                 ctx->thumbnail_url[511] = '\0';
                 ESP_LOGI(TAG, "Thumbnail URL provided: %s", ctx->thumbnail_url);
+            }
+        } else if (strcasecmp(evt->header_key, "X-Image-Id") == 0) {
+            // Names the album copy; an unusable id falls back to a time-based name
+            if (ctx->image_id && !download_image_id_take(ctx->image_id, evt->header_value)) {
+                ESP_LOGW(TAG, "Ignoring unusable X-Image-Id");
             }
         } else if (strcasecmp(evt->header_key, "X-Config-Payload") == 0) {
             // Capture config payload for remote sync
@@ -205,11 +218,12 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
 // detects the image format (falling back to the Content-Type header) and
 // hands out the optional thumbnail URL and remote-config payload the server
 // sent along, and the response ETag (heap strings, caller frees; NULL/empty
-// when absent).
+// when absent). image_id (DOWNLOAD_IMAGE_ID_MAX_LEN + 1 bytes) gets a valid
+// X-Image-Id, or "".
 static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trigger,
                                         bool *not_modified, image_format_t *format,
                                         char **thumbnail_url_out, char **config_payload_out,
-                                        char **etag_out)
+                                        char **etag_out, char *image_id)
 {
     // Reset per-fetch; the HTTP event handler sets it if the server sends the
     // X-Post-Rotate-Wait-Sec header (on either a 200 or a 304 response).
@@ -301,13 +315,15 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
         memset(content_type, 0, 128);
         memset(config_payload_buffer, 0, 2048);
         memset(etag_buffer, 0, HTTP_ETAG_MAX_LEN);
+        image_id[0] = '\0';
 
         download_context_t ctx = {.file = file,
                                   .total_read = 0,
                                   .content_type = content_type,
                                   .thumbnail_url = thumbnail_url_buffer,
                                   .config_payload = config_payload_buffer,
-                                  .etag = etag_buffer};
+                                  .etag = etag_buffer,
+                                  .image_id = image_id};
 
         esp_http_client_config_t config = {
             .url = url,
@@ -755,13 +771,36 @@ static void fetch_apply_remote_config(const char *config_payload)
     }
 }
 
+static bool path_exists(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) == 0;
+}
+
+// Whether a download belongs in the Downloads album: saving is on, and a
+// photo the server names by X-Image-Id isn't there already
+static bool fetch_should_save_to_album(const char *image_id)
+{
+    if (!storage_has_persistent_storage() || !config_manager_get_save_downloaded_images()) {
+        return false;
+    }
+    char downloads_path[256];
+    snprintf(downloads_path, sizeof(downloads_path), "%s/Downloads", IMAGE_DIRECTORY);
+    if (download_album_has_copy(downloads_path, image_id, path_exists)) {
+        ESP_LOGI(TAG, "Downloads album already has this photo; not saving it again");
+        return false;
+    }
+    return true;
+}
+
 // Stream a downloaded PNG/JPG straight to the display -- no processed file
 // and no process-to-file round-trip (the old flow zlib-encoded a panel-size
 // PNG only for show_image to re-decode it). A pre-processed PNG displays in
 // a single validating decode; anything else is processed. With album saving
 // on, the finished 4bpp frame is snapshotted to the album as .epdgz right
 // after the refresh, while the display mutex is still held.
-static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnail_downloaded)
+static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnail_downloaded,
+                                      const char *image_id)
 {
     const char *temp_upload_path = CURRENT_UPLOAD_PATH;
     const char *temp_jpg_path = CURRENT_JPG_PATH;
@@ -770,7 +809,7 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
     dither_algorithm_t algo = processing_settings_get_dithering_algorithm();
 
     bool persistent = storage_has_persistent_storage();
-    bool save_to_album = persistent && config_manager_get_save_downloaded_images();
+    bool save_to_album = fetch_should_save_to_album(image_id);
 
     // Album paths are decided before display so the current-image link
     // records the final logical name atomically with the refresh
@@ -784,11 +823,11 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
             ESP_LOGW(TAG, "Failed to create Downloads directory, not saving to album");
             save_to_album = false;
         } else {
-            time_t now = time(NULL);
-            snprintf(album_image_path, sizeof(album_image_path), "%s/download_%lld.epdgz",
-                     downloads_path, (long long) now);
-            snprintf(album_thumb_path, sizeof(album_thumb_path), "%s/download_%lld.jpg",
-                     downloads_path, (long long) now);
+            char base[96];
+            download_album_base_name(image_id, (long long) time(NULL), base, sizeof(base));
+            snprintf(album_image_path, sizeof(album_image_path), "%s/%s.epdgz", downloads_path,
+                     base);
+            snprintf(album_thumb_path, sizeof(album_thumb_path), "%s/%s.jpg", downloads_path, base);
         }
     }
 
@@ -935,7 +974,8 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
 
 // Display a downloaded EPDGZ/BMP from its file (these formats are already
 // display-ready), optionally moving it into the Downloads album first
-static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_fresh)
+static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_fresh,
+                                    const char *image_id)
 {
     // Staging replaces the previous .current.{epdgz,bmp} original, but its
     // .jpg preview is untouched until the panel shows the new image, so on a
@@ -953,7 +993,8 @@ static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_
 
     // Optionally move into the Downloads album (with the downloaded
     // thumbnail alongside, so the album entry has a preview)
-    if (storage_has_persistent_storage() && config_manager_get_save_downloaded_images()) {
+    char album_thumb_path[512] = {0};  // set once a thumbnail joins an id-named copy
+    if (fetch_should_save_to_album(image_id)) {
         char downloads_path[256];
         snprintf(downloads_path, sizeof(downloads_path), "%s/Downloads", IMAGE_DIRECTORY);
 
@@ -961,9 +1002,9 @@ static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_
         if (stat(downloads_path, &st) != 0 && mkdir(downloads_path, 0755) != 0) {
             ESP_LOGW(TAG, "Failed to create Downloads directory, using temp path");
         } else {
-            time_t now = time(NULL);
-            char filename_base[64];
-            snprintf(filename_base, sizeof(filename_base), "download_%lld", (long long) now);
+            char filename_base[96];
+            download_album_base_name(image_id, (long long) time(NULL), filename_base,
+                                     sizeof(filename_base));
 
             const char *save_ext = (image_format == IMAGE_FORMAT_EPD_GZ) ? ".epdgz" : ".bmp";
             char final_image_path[512];
@@ -984,6 +1025,10 @@ static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_
                     if (rename(CURRENT_THUMB_UPLOAD_PATH, final_thumb_path) == 0) {
                         thumbnail_saved_to_album = true;
                         thumb_staged = false;
+                        if (download_image_id_is_valid(image_id)) {
+                            snprintf(album_thumb_path, sizeof(album_thumb_path), "%s",
+                                     final_thumb_path);
+                        }
                     } else {
                         ESP_LOGW(TAG, "Failed to move thumbnail to Downloads album");
                     }
@@ -1003,9 +1048,13 @@ static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_
         ESP_LOGE(TAG, "Failed to display fetched image");
         // Drop a file still in its staged .current.* slot: a previous
         // display's link may point at this name, and it must not resolve to
-        // the failed download. An album-moved file is left in the album.
-        if (strcmp(display_path, staged) == 0) {
+        // the failed download. An album-moved file is left in the album,
+        // except an id-named one: it would stop the photo being saved again.
+        if (strcmp(display_path, staged) == 0 || download_image_id_is_valid(image_id)) {
             unlink(display_path);
+        }
+        if (album_thumb_path[0]) {
+            unlink(album_thumb_path);
         }
         unlink(CURRENT_THUMB_UPLOAD_PATH);
         utils_set_last_fetch_error("Failed to display fetched image");
@@ -1045,9 +1094,10 @@ esp_err_t fetch_and_display_image_from_url(const char *url, rotation_trigger_t t
     char *thumbnail_url = NULL;
     char *config_payload = NULL;
     char *etag = NULL;
+    char image_id[DOWNLOAD_IMAGE_ID_MAX_LEN + 1] = {0};
     bool was_not_modified = false;
     esp_err_t err = fetch_perform_download(url, trigger, &was_not_modified, &image_format,
-                                           &thumbnail_url, &config_payload, &etag);
+                                           &thumbnail_url, &config_payload, &etag, image_id);
     if (err != ESP_OK) {
         return err;
     }
@@ -1074,11 +1124,11 @@ esp_err_t fetch_and_display_image_from_url(const char *url, rotation_trigger_t t
     switch (image_format) {
     case IMAGE_FORMAT_PNG:
     case IMAGE_FORMAT_JPG:
-        shown = fetch_stream_display(image_format, thumbnail_downloaded);
+        shown = fetch_stream_display(image_format, thumbnail_downloaded, image_id);
         break;
     case IMAGE_FORMAT_EPD_GZ:
     case IMAGE_FORMAT_BMP:
-        shown = fetch_display_file(image_format, thumbnail_downloaded);
+        shown = fetch_display_file(image_format, thumbnail_downloaded, image_id);
         break;
     default:
         ESP_LOGE(TAG, "Unsupported image format: %d", image_format);

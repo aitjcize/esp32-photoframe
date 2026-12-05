@@ -318,7 +318,7 @@ Get current device configuration.
   [Authentication](#authentication)). Read-only; the password itself is never
   returned — set or clear it with `http_password` on `PATCH /api/config`
 - `http_header_key`/`http_header_value`: Custom HTTP header for image fetches
-- `save_downloaded_images`: Save fetched images to Downloads album
+- `save_downloaded_images`: Save fetched images to Downloads album (once per photo when the server sends `X-Image-Id`, see [Response Headers](#response-headers))
 - `ha_url`: Home Assistant URL for integration
 - `openai_api_key`/`google_api_key`: AI API keys for client-side generation
 - `deep_sleep_enabled`: Enable deep sleep between rotations
@@ -765,6 +765,7 @@ The server can include these headers on a `200` response:
 |--------|-------------|
 | `X-Thumbnail-URL` | URL the device fetches next to store a companion thumbnail (30s timeout, no retries, no custom headers) |
 | `X-Config-Payload` | JSON blob of config to merge into device state — see [Config Payload Structure](#config-payload-structure) |
+| `X-Image-Id` | Optional. A stable id for the source photo, the same each time that photo is served (1–64 characters of `A-Z a-z 0-9 _ -`; ids differing only in case count as one photo on FAT). With `save_downloaded_images` on, the album copy is named `download_id_<id>`, and a photo the album already holds is shown but not saved again (the first copy stays, with its overlay). Without the header, or if it is unusable, every download is saved under a time-based name. Omit it for content with no stable identity (generated pictures, a URL whose content changes) |
 | `ETag` | Opaque validator cached by the device and echoed back as `If-None-Match` on the next fetch. It is persisted only once the picture is on the panel — after a failed decode or display the previous ETag stays, so the next fetch asks for this image again instead of getting a `304` for one it never showed — and only if a config push in the same response did not change `image_url` (the new URL starts without one). If the server drops the header on a later `200`, the device clears its cached value |
 
 ### HTTP 304 Not Modified

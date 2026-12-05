@@ -377,6 +377,26 @@ target_include_directories(
 )
 gtest_discover_tests(album_name_test)
 
+# Downloads album names from the server's X-Image-Id
+add_executable(
+  download_name_test
+  test_download_name.cpp
+  ../main/download_name.c
+)
+
+target_link_libraries(
+  download_name_test
+  GTest::gtest_main
+)
+
+target_include_directories(
+  download_name_test
+  PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/../main
+)
+gtest_discover_tests(download_name_test)
+
 # Small pure helpers: remote config keys, same-server URLs, versions, Wi-Fi QR
 add_executable(
   small_helpers_test
