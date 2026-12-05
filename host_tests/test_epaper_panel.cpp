@@ -64,28 +64,18 @@ const epaper_panel_t *const kOnePanel[] = {&kColor};
 
 TEST(EpaperPanel, NothingStoredIsTheBoardDefault)
 {
-    EXPECT_EQ(epaper_panel_choose(kBoard, 3, nullptr, false), &kColor);
-    EXPECT_EQ(epaper_panel_choose(kBoard, 3, "", false), &kColor);
+    EXPECT_EQ(epaper_panel_choose(kBoard, 3, nullptr), &kColor);
+    EXPECT_EQ(epaper_panel_choose(kBoard, 3, ""), &kColor);
 }
 
 TEST(EpaperPanel, TheStoredChoiceIsDriven)
 {
-    EXPECT_EQ(epaper_panel_choose(kBoard, 3, "gray", false), &kGray);
-    // the old mirror setting no longer matters once a panel is chosen
-    EXPECT_EQ(epaper_panel_choose(kBoard, 3, "gray", true), &kGray);
+    EXPECT_EQ(epaper_panel_choose(kBoard, 3, "gray"), &kGray);
 }
 
 TEST(EpaperPanel, APanelTheBoardDoesntListFallsBackToTheDefault)
 {
-    EXPECT_EQ(epaper_panel_choose(kBoard, 3, "13in3_spectra6", false), &kColor);
-}
-
-// #161: the mirror setting was for an ES103TC1 on an EE03
-TEST(EpaperPanel, TheOldMirrorSettingPicksThePanelThatNeededIt)
-{
-    EXPECT_EQ(epaper_panel_choose(kBoard, 3, nullptr, true), &kMirrored);
-    // a board with no such panel keeps its default
-    EXPECT_EQ(epaper_panel_choose(kOnePanel, 1, nullptr, true), &kColor);
+    EXPECT_EQ(epaper_panel_choose(kBoard, 3, "13in3_spectra6"), &kColor);
 }
 
 TEST(EpaperPanel, FindByIdOnly)

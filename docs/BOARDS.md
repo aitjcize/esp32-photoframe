@@ -41,8 +41,8 @@ A factory reset keeps the choice.
 - **EE03**: some kits come with an ES103TC1, which scans its rows the other
   way from Seeed's ED103TC2: with the wrong one picked, text reads backwards
   ([#161](https://github.com/aitjcize/esp32-photoframe/issues/161)). This
-  replaces the "Mirror the picture" setting of earlier firmware; a frame that
-  had it on drives the ES103TC1 after the update.
+  replaces the "Mirror the picture" setting of earlier firmware, which isn't
+  carried over: pick the ES103TC1 once after the update.
 
 ## Storage
 

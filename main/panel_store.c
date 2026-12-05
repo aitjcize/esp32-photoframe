@@ -15,28 +15,6 @@ static const char *TAG = "panel_store";
 
 #define PANEL_ID_MAX_LEN 32
 
-static bool read_legacy_mirror(void)
-{
-    nvs_handle_t handle;
-    uint8_t mirror = 0;
-    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) == ESP_OK) {
-        nvs_get_u8(handle, NVS_DISPLAY_MIRROR_KEY, &mirror);
-        nvs_close(handle);
-    }
-    return mirror != 0;
-}
-
-static void erase_legacy_mirror(void)
-{
-    nvs_handle_t handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle) == ESP_OK) {
-        if (nvs_erase_key(handle, NVS_DISPLAY_MIRROR_KEY) == ESP_OK) {
-            nvs_commit(handle);
-        }
-        nvs_close(handle);
-    }
-}
-
 static void forget_image_etag(void)
 {
     nvs_handle_t handle;
@@ -97,24 +75,7 @@ void panel_store_select(void)
         }
     }
 
-    bool legacy_mirror = read_legacy_mirror();
-    const epaper_panel_t *panel = epaper_panel_choose(panels, count, stored, legacy_mirror);
-    if (legacy_mirror && stored[0]) {
-        // Migrated on an earlier boot whose clean-up didn't stick
-        erase_legacy_mirror();
-    } else if (legacy_mirror) {
-        // Once: the mirror setting becomes the panel it was for, or goes
-        if (!panel->mirror) {
-            ESP_LOGW(TAG, "The mirror setting was on, but no panel of this board needs it");
-            erase_legacy_mirror();
-        } else if (write_id(panel->id) == ESP_OK) {
-            ESP_LOGI(TAG, "The mirror setting was on: driving the %s", panel->label);
-            erase_legacy_mirror();
-        } else {
-            // Kept, so the next boot tries again rather than forgetting the panel
-            ESP_LOGW(TAG, "Couldn't store the %s; keeping the mirror setting", panel->label);
-        }
-    }
+    const epaper_panel_t *panel = epaper_panel_choose(panels, count, stored);
     if (stored[0] && strcmp(stored, panel->id) != 0) {
         ESP_LOGW(TAG, "Stored panel '%s' isn't one of this board's", stored);
     }

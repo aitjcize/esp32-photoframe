@@ -5,9 +5,8 @@
 #include "esp_err.h"
 
 // Pick the panel this boot drives, from the board's list: the stored choice,
-// or the board's default. A frame that had the old "mirror the picture"
-// setting on gets the panel that needed it, stored, and the setting is
-// dropped. Call after nvs_flash_init() and before board_hal_init().
+// or the board's default. Call after nvs_flash_init() and before
+// board_hal_init().
 void panel_store_select(void);
 
 // Remember the panel to drive from the next boot. ESP_ERR_NOT_FOUND if the

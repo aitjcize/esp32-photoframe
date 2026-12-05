@@ -66,12 +66,9 @@ extern const epaper_panel_t epaper_panel_10in3_es103tc1;  // IT8951
 extern const epaper_panel_t epaper_panel_4in7_ed047tc2;   // IT8951
 
 // The panel to drive, from the board's list (n >= 1; the first is the board's
-// default): the stored choice if the list has it, otherwise -- nothing stored
-// yet -- the first that mirrors when the frame had the old "mirror the
-// picture" setting on (it was only ever needed for a panel scanning the other
-// way, #161), otherwise the default.
+// default): the stored choice if the list has it, otherwise the default.
 const epaper_panel_t *epaper_panel_choose(const epaper_panel_t *const *panels, size_t n,
-                                          const char *stored_id, bool legacy_mirror);
+                                          const char *stored_id);
 
 // Whether the board's panels include both a color and a grayscale one, so a
 // picture stored for one may be shown on the other (the XIAO EE04)

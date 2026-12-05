@@ -138,9 +138,6 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 #define NVS_TIMEZONE_KEY "timezone"
 #define NVS_DISPLAY_ORIENTATION_KEY "disp_orient"
 #define NVS_DISPLAY_ROTATION_DEG_KEY "disp_rot_deg"
-// The old "mirror the picture" setting: only read once, to pick the panel that
-// needed it (panel_store.c)
-#define NVS_DISPLAY_MIRROR_KEY "disp_mirror"
 #define NVS_AUTO_UPDATE_KEY "auto_update"
 
 // Advanced network settings (collapsed section in the UI): custom NTP server,

@@ -1,5 +1,5 @@
 // Tests for panel_store.c: the panel remembered across boots and factory
-// resets, and the old mirror setting turned into the panel it was for (#161)
+// resets, and the one picked in the web flasher
 #include <gtest/gtest.h>
 
 #include <string>
@@ -104,39 +104,6 @@ TEST_F(PanelStoreTest, OnlyTheBoardsOwnPanelsCanBeSaved)
     EXPECT_EQ(StoredPanel(), "");
 }
 
-TEST_F(PanelStoreTest, TheMirrorSettingBecomesTheMirroredPanelOnce)
-{
-    fake_nvs_put_u8(NS, NVS_DISPLAY_MIRROR_KEY, 1);
-    panel_store_select();
-    EXPECT_EQ(epaper_get_panel(), &kEs103);
-    EXPECT_EQ(StoredPanel(), "10in3_es103tc1");
-    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_DISPLAY_MIRROR_KEY));
-
-    // and the owner can still choose the other panel afterwards
-    EXPECT_EQ(panel_store_save("10in3_ed103tc2"), ESP_OK);
-    panel_store_select();
-    EXPECT_EQ(epaper_get_panel(), &kEd103);
-}
-
-TEST_F(PanelStoreTest, TheMirrorSettingIsDroppedWhereNoPanelNeedsIt)
-{
-    g_panels = kE1003;
-    g_count = 1;
-    fake_nvs_put_u8(NS, NVS_DISPLAY_MIRROR_KEY, 1);
-    panel_store_select();
-    EXPECT_EQ(epaper_get_panel(), &kEd103);
-    EXPECT_EQ(StoredPanel(), "");
-    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_DISPLAY_MIRROR_KEY));
-}
-
-TEST_F(PanelStoreTest, AMirrorSettingThatWasOffIsLeftAlone)
-{
-    fake_nvs_put_u8(NS, NVS_DISPLAY_MIRROR_KEY, 0);
-    panel_store_select();
-    EXPECT_EQ(epaper_get_panel(), &kEd103);
-    EXPECT_EQ(StoredPanel(), "");
-}
-
 TEST_F(PanelStoreTest, AFactoryResetKeepsThePanel)
 {
     EXPECT_EQ(panel_store_save("10in3_es103tc1"), ESP_OK);
@@ -165,20 +132,6 @@ TEST_F(PanelStoreTest, TheApiListsTheBoardsPanelsAndTheOneDriven)
         R"({"id":"10in3_es103tc1","label":"ES103TC1","display_type":"gc16","connector":null}]})");
     free(json);
     cJSON_Delete(obj);
-}
-
-TEST_F(PanelStoreTest, AFailedMigrationKeepsTheMirrorSettingForTheNextBoot)
-{
-    fake_nvs_put_u8(NS, NVS_DISPLAY_MIRROR_KEY, 1);
-    fake_nvs_fail_commit(ESP_FAIL);
-    panel_store_select();
-    EXPECT_EQ(epaper_get_panel(), &kEs103);  // this boot still drives it
-    EXPECT_TRUE(fake_nvs_has(NVS_NAMESPACE, NVS_DISPLAY_MIRROR_KEY));
-
-    fake_nvs_fail_commit(ESP_OK);
-    panel_store_select();
-    EXPECT_EQ(StoredPanel(), "10in3_es103tc1");
-    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_DISPLAY_MIRROR_KEY));
 }
 
 // A 304 for the old panel's picture would leave the new one blank

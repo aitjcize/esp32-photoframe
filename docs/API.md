@@ -709,8 +709,8 @@ new panel up, and keeps it through a factory reset.
 board's jumper must be set to the panel's `connector` as well.
 
 Replaces the `display_mirror` setting of earlier firmware, which was for an
-ES103TC1 on a XIAO EE03: that panel is now one of the EE03's, and a frame that
-had the setting on drives it after the update.
+ES103TC1 on a XIAO EE03: that panel is now one of the EE03's. The setting isn't
+carried over, so such a frame needs the ES103TC1 picked once.
 
 ---
 
