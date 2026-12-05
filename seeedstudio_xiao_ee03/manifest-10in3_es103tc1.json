@@ -1,0 +1,34 @@
+{
+  "name": "ESP32 PhotoFrame Seeed Studio XIAO EE03 (10.3\" 16-level grayscale)",
+  "version": "v2.23.0",
+  "home_assistant_domain": "esphome",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 15,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "photoframe-firmware-seeedstudio_xiao_ee03-bootloader.bin",
+          "offset": 0
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_xiao_ee03-partition-table.bin",
+          "offset": 32768
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_xiao_ee03-otadata.bin",
+          "offset": 61440
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_xiao_ee03-app.bin",
+          "offset": 131072
+        },
+        {
+          "path": "panel-10in3_es103tc1.bin",
+          "offset": 126976
+        }
+      ]
+    }
+  ]
+}

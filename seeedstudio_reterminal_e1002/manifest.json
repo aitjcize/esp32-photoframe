@@ -1,0 +1,30 @@
+{
+  "name": "ESP32 PhotoFrame Seeed Studio reTerminal E1002 (7.3\" 6-color)",
+  "version": "v2.23.0",
+  "home_assistant_domain": "esphome",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 15,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "photoframe-firmware-seeedstudio_reterminal_e1002-bootloader.bin",
+          "offset": 0
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_reterminal_e1002-partition-table.bin",
+          "offset": 32768
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_reterminal_e1002-otadata.bin",
+          "offset": 61440
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_reterminal_e1002-app.bin",
+          "offset": 131072
+        }
+      ]
+    }
+  ]
+}
