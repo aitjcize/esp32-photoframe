@@ -175,6 +175,14 @@ describe("OtaUpdate: install from a file", () => {
     await vi.advanceTimersByTimeAsync(0);
   }
 
+  it("lines its switch up with the auto update switch", async () => {
+    const { wrapper } = await withFile();
+    const [auto, upload] = wrapper.findAll(".v-switch").map((s) => s.classes());
+    expect(upload.filter((c) => c.startsWith("v-input--density"))).toEqual(
+      auto.filter((c) => c.startsWith("v-input--density"))
+    );
+  });
+
   it("is hidden until its switch is turned on", async () => {
     const { wrapper } = await withFile();
     expect(wrapper.find('input[type="file"]').exists()).toBe(false);

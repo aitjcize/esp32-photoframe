@@ -299,7 +299,7 @@ onUnmounted(() => {
         v-model="showUpload"
         label="Install firmware from a file"
         color="primary"
-        density="compact"
+        class="mt-2"
         hint="For a frame that can't reach GitHub."
         persistent-hint
       />
