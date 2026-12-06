@@ -306,6 +306,7 @@ export function createState(profileName = "e1002") {
       checkFails: false,
     },
     otaInstalls: 0,
+    otaUploads: 0,
     factoryResets: 0,
     sleeps: 0,
     keepAlives: 0,

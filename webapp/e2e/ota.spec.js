@@ -43,6 +43,37 @@ test.describe("firmware update card", () => {
     expect((await mock.state()).otaInstalls).toBe(1);
   });
 
+  test("installs a firmware file from the hidden switch @mock @destructive", async ({
+    page,
+    mock,
+  }) => {
+    const image = Buffer.alloc(4096);
+    image[0] = 0xe9;
+    image.writeUInt32LE(0xabcd5432, 32);
+    await openApp(page);
+    const card = otaCard(page);
+    const fileInput = card.locator('input[type="file"]');
+    await expect(fileInput).toHaveCount(0);
+
+    await card.getByLabel("Install firmware from a file").check();
+    await fileInput.setInputFiles({
+      name: "esp32-photoframe-merged.bin",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from("not an app image"),
+    });
+    await card.getByRole("button", { name: "Install file" }).click();
+    await expect(card.getByText("Failed to install the file: Not an app image")).toBeVisible();
+
+    await fileInput.setInputFiles({
+      name: "esp32-photoframe-waveshare_photopainter_73.bin",
+      mimeType: "application/octet-stream",
+      buffer: image,
+    });
+    await card.getByRole("button", { name: "Install file" }).click();
+    await expect(card.getByText("Update successful! Device will reboot...")).toBeVisible();
+    expect((await mock.state()).otaUploads).toBe(1);
+  });
+
   test("shows the reason of a failed update @mock", async ({ page, mock }) => {
     await mock.patch({ ota: { state: "error", error_message: "Download failed: HTTP 404" } });
     await openApp(page);

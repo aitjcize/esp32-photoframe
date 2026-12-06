@@ -1,5 +1,8 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from "vue";
+import { useAppStore } from "../stores";
+
+const appStore = useAppStore();
 
 const currentVersion = ref("Loading...");
 const latestVersion = ref("-");
@@ -12,6 +15,14 @@ const savingAutoUpdate = ref(false);
 // The frame has no "up to date" state: a check that finds nothing leaves it
 // idle, which after a check asked for here means it's on the latest release
 const checkRequested = ref(false);
+// Installing from a file is for frames that can't reach GitHub (#181), so it
+// stays out of the way until asked for
+const showUpload = ref(false);
+const firmwareFile = ref(null);
+const uploading = ref(false);
+const firmwareFileName = computed(
+  () => `esp32-photoframe-${appStore.systemInfo.board_name || "<board>"}.bin`
+);
 
 let statusPollInterval = null;
 
@@ -33,6 +44,8 @@ const statusMessage = computed(() => {
       return "Downloading firmware...";
     case "installing":
       return "Installing firmware...";
+    case "uploading":
+      return "Sending the file to the frame and installing it...";
     case "success":
       return "Update successful! Device will reboot...";
     case "error":
@@ -54,6 +67,7 @@ const statusType = computed(() => {
     case "checking":
     case "downloading":
     case "installing":
+    case "uploading":
       return "info";
     default:
       return "info";
@@ -146,6 +160,37 @@ async function installUpdate() {
   } catch (error) {
     errorMessage.value = "Failed to install update: " + error.message;
     otaState.value = "error";
+  }
+}
+
+// The frame reads the whole file before answering, and restarts once it is
+// installed, so its answer is the result
+async function uploadFirmware() {
+  const file = Array.isArray(firmwareFile.value) ? firmwareFile.value[0] : firmwareFile.value;
+  if (!file) return;
+  uploading.value = true;
+  otaState.value = "uploading";
+  try {
+    const response = await fetch("/api/ota/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file,
+    });
+    let message = "";
+    try {
+      message = (await response.json()).message || "";
+    } catch {
+      // not JSON: an older firmware without this endpoint, or a proxy's page
+    }
+    if (!response.ok) {
+      throw new Error(message || `HTTP ${response.status}`);
+    }
+    otaState.value = "success";
+  } catch (error) {
+    errorMessage.value = "Failed to install the file: " + error.message;
+    otaState.value = "error";
+  } finally {
+    uploading.value = false;
   }
 }
 
@@ -249,6 +294,48 @@ onUnmounted(() => {
         persistent-hint
         @update:model-value="saveAutoUpdate"
       />
+
+      <v-switch
+        v-model="showUpload"
+        label="Install firmware from a file"
+        color="primary"
+        density="compact"
+        hint="For a frame that can't reach GitHub."
+        persistent-hint
+      />
+
+      <v-expand-transition>
+        <div v-if="showUpload" class="mt-4">
+          <p class="text-body-2 mb-2">
+            Download <code>{{ firmwareFileName }}</code> from a
+            <a href="https://github.com/aitjcize/esp32-photoframe/releases" target="_blank"
+              >release</a
+            >
+            (not the merged file), choose it here and install. The frame restarts into it, and goes
+            back to the firmware it has now if the new one keeps crashing.
+          </p>
+          <div class="d-flex align-center ga-2">
+            <v-file-input
+              v-model="firmwareFile"
+              accept=".bin"
+              label="Firmware file"
+              variant="outlined"
+              density="compact"
+              prepend-icon="mdi-upload"
+              hide-details
+              :disabled="uploading"
+            />
+            <v-btn
+              color="primary"
+              :loading="uploading"
+              :disabled="!firmwareFile || (Array.isArray(firmwareFile) && !firmwareFile.length)"
+              @click="uploadFirmware"
+            >
+              Install file
+            </v-btn>
+          </div>
+        </div>
+      </v-expand-transition>
 
       <v-alert
         v-if="rolledBackVersion"

@@ -155,3 +155,73 @@ describe("OtaUpdate", () => {
     expect(wrapper.find('input[type="checkbox"]').element.checked).toBe(true);
   });
 });
+
+describe("OtaUpdate: install from a file", () => {
+  const firmware = () => new File([new Uint8Array([0xe9, 1, 2])], "esp32-photoframe-x.bin");
+
+  async function withFile(routes) {
+    const fetch = frame([status("idle")], routes);
+    const wrapper = await mounted();
+    return { fetch, wrapper };
+  }
+
+  async function openAndChoose(wrapper) {
+    const switches = wrapper.findAll(".v-switch input");
+    await switches[switches.length - 1].setValue(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const input = wrapper.find('input[type="file"]');
+    Object.defineProperty(input.element, "files", { value: [firmware()] });
+    await input.trigger("change");
+    await vi.advanceTimersByTimeAsync(0);
+  }
+
+  it("is hidden until its switch is turned on", async () => {
+    const { wrapper } = await withFile();
+    expect(wrapper.find('input[type="file"]').exists()).toBe(false);
+    expect(buttonNamed(wrapper, "Install file")).toBeUndefined();
+    const switches = wrapper.findAll(".v-switch input");
+    await switches[switches.length - 1].setValue(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.find('input[type="file"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain("esp32-photoframe-waveshare_photopainter_73.bin");
+  });
+
+  it("sends the file as the request body and reports the install", async () => {
+    const { fetch, wrapper } = await withFile({
+      "POST /api/ota/upload": { status: "success", message: "Firmware installed, restarting" },
+    });
+    await openAndChoose(wrapper);
+    await buttonNamed(wrapper, "Install file").trigger("click");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(fetch.to("POST /api/ota/upload")).toHaveLength(1);
+    const [, init] = fetch.mock.calls.find(([url]) => String(url).endsWith("/api/ota/upload"));
+    expect(init.body).toBeInstanceOf(File);
+    expect(init.headers["Content-Type"]).toBe("application/octet-stream");
+    expect(wrapper.find(".v-alert").text()).toBe("Update successful! Device will reboot...");
+  });
+
+  it("shows why the frame refused the file", async () => {
+    const { wrapper } = await withFile({
+      "POST /api/ota/upload": textResponse(
+        JSON.stringify({ status: "error", message: "The firmware is for another board" }),
+        400,
+        "application/json"
+      ),
+    });
+    await openAndChoose(wrapper);
+    await buttonNamed(wrapper, "Install file").trigger("click");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.find(".v-alert").text()).toBe(
+      "Failed to install the file: The firmware is for another board"
+    );
+  });
+
+  it("names the HTTP status when an older frame has no such endpoint", async () => {
+    const { wrapper } = await withFile();
+    await openAndChoose(wrapper);
+    await buttonNamed(wrapper, "Install file").trigger("click");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.find(".v-alert").text()).toBe("Failed to install the file: HTTP 404");
+  });
+});

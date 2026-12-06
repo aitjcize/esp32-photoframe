@@ -733,6 +733,27 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       state.otaInstalls++;
       sendJson(res, { status: "success", message: "OTA update started" });
     },
+    // ota_install_upload(): an app image of this project, installed as it
+    // streams in (the board marker check isn't mocked)
+    "POST /api/ota/upload": async (req, res) => {
+      const body = await readBody(req);
+      const isApp = body.length >= 112 && body[0] === 0xe9 && body.readUInt32LE(32) === 0xabcd5432;
+      if (!isApp) {
+        sendJson(
+          res,
+          {
+            status: "error",
+            message:
+              "Not an app image: use the esp32-photoframe-<board>.bin file, not the merged one",
+          },
+          400
+        );
+        return;
+      }
+      state.ota.state = "success";
+      state.otaUploads++;
+      sendJson(res, { status: "success", message: "Firmware installed, restarting" });
+    },
   };
 
   async function configWrite(req, res) {
