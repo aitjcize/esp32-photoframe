@@ -1,6 +1,7 @@
 #include "ota_manager.h"
 
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
@@ -23,6 +24,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "ha_integration.h"
+#include "http_upload.h"
 #include "nvs.h"
 #include "ota_policy.h"
 #include "periodic_tasks.h"
@@ -52,6 +54,9 @@ static ota_status_t ota_status = {.state = OTA_STATE_IDLE,
                                   .latest_version = "",
                                   .error_message = "",
                                   .progress_percent = 0};
+
+// Found in an uploaded image by ota_board_scan_feed (see OTA_BOARD_MARKER)
+static const char s_board_marker[] = OTA_BOARD_MARKER BOARD_HAL_NAME;
 
 static SemaphoreHandle_t ota_status_mutex = NULL;
 static bool update_available = false;
@@ -293,10 +298,12 @@ static bool reserve(ota_state_t busy_state)
     bool reserved = false;
     if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
         // Nothing more once an install has finished: the restart into it is due
-        if (!ota_busy() && !s_installed && (busy_state == OTA_STATE_CHECKING || update_available)) {
+        // Installing a release needs one found by a check; an upload doesn't
+        if (!ota_busy() && !s_installed &&
+            (busy_state != OTA_STATE_DOWNLOADING || update_available)) {
             ota_status.state = busy_state;
             ota_status.error_message[0] = '\0';
-            if (busy_state == OTA_STATE_DOWNLOADING) {
+            if (busy_state != OTA_STATE_CHECKING) {
                 s_install_cancelled = false;
             }
             reserved = true;
@@ -551,6 +558,27 @@ static void trial_timer_cb(void *arg)
     ota_mark_healthy();
 }
 
+// An install about to switch the boot partition claims it, unless a wake
+// about to sleep gave up on it (ota_wait_for_install)
+static bool claim_finish(void)
+{
+    bool cancelled = true;
+    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
+        cancelled = s_install_cancelled;
+        s_install_finishing = !cancelled;
+        xSemaphoreGive(ota_status_mutex);
+    }
+    return !cancelled;
+}
+
+static void end_finish(void)
+{
+    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
+        s_install_finishing = false;
+        xSemaphoreGive(ota_status_mutex);
+    }
+}
+
 static void ota_update_task(void *pvParameter)
 {
     ESP_LOGI(TAG, "Starting OTA update...");
@@ -621,13 +649,7 @@ static void ota_update_task(void *pvParameter)
         return;
     }
 
-    bool cancelled = true;
-    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
-        cancelled = s_install_cancelled;
-        s_install_finishing = !cancelled;
-        xSemaphoreGive(ota_status_mutex);
-    }
-    if (cancelled) {
+    if (!claim_finish()) {
         ESP_LOGW(TAG, "OTA update cancelled before it could finish");
         esp_https_ota_abort(https_ota_handle);
         set_ota_state(OTA_STATE_ERROR, "Firmware update took too long");
@@ -640,10 +662,7 @@ static void ota_update_task(void *pvParameter)
         s_installed = true;
         start_trial();
     }
-    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
-        s_install_finishing = false;
-        xSemaphoreGive(ota_status_mutex);
-    }
+    end_finish();
     if (err != ESP_OK) {
         if (err == ESP_ERR_OTA_VALIDATE_FAILED) {
             ESP_LOGE(TAG, "Image validation failed");
@@ -692,6 +711,9 @@ esp_err_t ota_manager_init(void)
         ESP_LOGE(TAG, "Failed to create OTA status mutex");
         return ESP_ERR_NO_MEM;
     }
+
+    // Also keeps the board marker in the image
+    ESP_LOGI(TAG, "Board %s", s_board_marker + strlen(OTA_BOARD_MARKER));
 
     // Get current firmware version
     const esp_app_desc_t *app_desc = esp_app_get_description();
@@ -821,6 +843,188 @@ esp_err_t ota_start_update(void)
         return ESP_ERR_NO_MEM;
     }
 
+    return ESP_OK;
+}
+
+static void restart_task(void *arg)
+{
+    vTaskDelay(pdMS_TO_TICKS(3000));
+    esp_restart();
+}
+
+// Read exactly len bytes of the upload, allowing a few idle timeouts
+static bool recv_full(int (*recv)(void *, char *, size_t), void *ctx, uint8_t *buf, size_t len)
+{
+    int idle_timeouts = 0;
+    size_t got = 0;
+    while (got < len) {
+        int ret = recv(ctx, (char *) buf + got, len - got);
+        if (ret == HTTP_UPLOAD_RECV_TIMEOUT && ++idle_timeouts < UPLOAD_MAX_IDLE_TIMEOUTS) {
+            continue;
+        }
+        if (ret <= 0) {
+            return false;
+        }
+        idle_timeouts = 0;
+        got += ret;
+    }
+    return true;
+}
+
+static esp_err_t upload_failed(esp_ota_handle_t handle, esp_err_t err, const char *message,
+                               const char **error)
+{
+    if (handle) {
+        esp_ota_abort(handle);
+    }
+    ESP_LOGE(TAG, "Firmware upload: %s", message);
+    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
+        ota_status.progress_percent = 0;
+        xSemaphoreGive(ota_status_mutex);
+    }
+    set_ota_state(OTA_STATE_ERROR, message);
+    *error = message;
+    return err;
+}
+
+esp_err_t ota_install_upload(int (*recv)(void *, char *, size_t), void *ctx, size_t len,
+                             const char **error)
+{
+    if (!reserve(OTA_STATE_INSTALLING)) {
+        *error = "A firmware check or update is already running";
+        return ESP_ERR_INVALID_STATE;
+    }
+    power_manager_reset_sleep_timer();
+    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
+        ota_status.progress_percent = 0;
+        xSemaphoreGive(ota_status_mutex);
+    }
+
+    const esp_partition_t *partition = esp_ota_get_next_update_partition(NULL);
+    if (partition == NULL) {
+        return upload_failed(0, ESP_FAIL, "No partition to install into", error);
+    }
+    if (len < OTA_UPLOAD_HEADER_LEN || len > partition->size) {
+        return upload_failed(0, ESP_ERR_INVALID_SIZE, "The file is not a firmware for this frame",
+                             error);
+    }
+
+    const size_t chunk_size = 4096;
+    uint8_t *buf = malloc(chunk_size);
+    if (buf == NULL) {
+        return upload_failed(0, ESP_ERR_NO_MEM, "Out of memory", error);
+    }
+    esp_ota_handle_t handle = 0;
+    esp_err_t err = ESP_OK;
+    const char *message = NULL;
+    bool finishing = false;
+    ota_board_scan_t *scan = malloc(sizeof(*scan));
+    char version[32] = "";
+    if (scan == NULL) {
+        err = ESP_ERR_NO_MEM;
+        message = "Out of memory";
+        goto out;
+    }
+    ota_board_scan_init(scan);
+
+    for (size_t done = 0; done < len;) {
+        size_t n = len - done < chunk_size ? len - done : chunk_size;
+        if (!recv_full(recv, ctx, buf, n)) {
+            err = ESP_FAIL;
+            message = "The upload was interrupted";
+            goto out;
+        }
+        if (done == 0) {
+            // The first chunk holds the whole header (n >= OTA_UPLOAD_HEADER_LEN)
+            switch (ota_upload_check_header(buf, n, esp_app_get_description()->project_name,
+                                            version, sizeof(version))) {
+            case OTA_UPLOAD_IMAGE_OK:
+                break;
+            case OTA_UPLOAD_IMAGE_NOT_APP:
+                err = ESP_ERR_INVALID_ARG;
+                message =
+                    "Not an app image: use the esp32-photoframe-<board>.bin file, "
+                    "not the merged one";
+                goto out;
+            case OTA_UPLOAD_IMAGE_OTHER_PROJECT:
+                err = ESP_ERR_INVALID_ARG;
+                message = "The file is not a PhotoFrame firmware";
+                goto out;
+            }
+            ESP_LOGI(TAG, "Installing uploaded firmware %s (%u bytes)", version, (unsigned) len);
+            err = esp_ota_begin(partition, OTA_WITH_SEQUENTIAL_WRITES, &handle);
+            if (err != ESP_OK) {
+                message = "Failed to start the install";
+                goto out;
+            }
+        }
+        ota_board_scan_feed(scan, buf, n);
+        err = esp_ota_write(handle, buf, n);
+        if (err != ESP_OK) {
+            message = "Failed to write the firmware";
+            goto out;
+        }
+        done += n;
+        power_manager_reset_sleep_timer();
+        if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
+            ota_status.progress_percent = (int) (done * 100 / len);
+            xSemaphoreGive(ota_status_mutex);
+        }
+    }
+
+    if (!ota_upload_board_ok(scan->board, BOARD_HAL_NAME)) {
+        ESP_LOGE(TAG, "Uploaded firmware is for %s", scan->board);
+        err = ESP_ERR_INVALID_ARG;
+        message = "The firmware is for another board";
+        goto out;
+    }
+    finishing = claim_finish();
+    if (!finishing) {
+        err = ESP_ERR_TIMEOUT;
+        message = "Firmware update took too long";
+        goto out;
+    }
+    // Checks the image (chip, segments, checksum) before it can be booted
+    err = esp_ota_end(handle);
+    handle = 0;
+    if (err != ESP_OK) {
+        message = err == ESP_ERR_OTA_VALIDATE_FAILED ? "Firmware validation failed"
+                                                     : "Failed to finish the install";
+        goto out;
+    }
+    err = esp_ota_set_boot_partition(partition);
+    if (err != ESP_OK) {
+        message = "Failed to switch to the new firmware";
+        goto out;
+    }
+
+    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
+        snprintf(ota_status.latest_version, sizeof(ota_status.latest_version), "%s", version);
+        ota_status.progress_percent = 100;
+        xSemaphoreGive(ota_status_mutex);
+    }
+    s_installed = true;
+    start_trial();
+    set_ota_state(OTA_STATE_SUCCESS, NULL);
+    if (s_wake_mode) {
+        // The wake restarts once it sees the install finish (ota_restart_if_installed)
+        ESP_LOGI(TAG, "Uploaded firmware %s installed; restarting when the wake ends", version);
+    } else {
+        ESP_LOGI(TAG, "Uploaded firmware %s installed; restarting in 3 seconds", version);
+        if (xTaskCreate(restart_task, "ota_restart", 2048, NULL, 5, NULL) != pdPASS) {
+            esp_restart();  // without the answer, but into the new firmware
+        }
+    }
+
+out:
+    if (finishing) {
+        end_finish();
+    }
+    free(scan);
+    free(buf);
+    if (message) {
+        return upload_failed(handle, err == ESP_OK ? ESP_FAIL : err, message, error);
+    }
     return ESP_OK;
 }
 

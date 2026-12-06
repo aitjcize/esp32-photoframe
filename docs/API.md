@@ -671,6 +671,30 @@ when no update has been found or an update is already running, and
 `{ "status": "error", "message": "Failed to start OTA update" }` when the update
 task could not be created.
 
+### `POST /api/ota/upload`
+
+Install firmware sent as the request body, for a frame that can't reach GitHub
+(the web UI's "Install firmware from a file"). The body is the board's app
+image, `esp32-photoframe-<board>.bin` from a release, sent as
+`application/octet-stream` with a `Content-Length`. It is written to the next
+app partition as it arrives and goes on trial like a release installed with
+`POST /api/ota/update`. The frame answers once the file is installed, then
+restarts into it 3 seconds later.
+
+The frame refuses, with `400`, a file that is not an app image (the merged
+`photoframe-firmware-<board>-merged.bin` is not one), an app image of another
+project, firmware built for another board, or an image that fails validation.
+A check or update already running gives `409`.
+
+**Response:**
+```json
+{ "status": "success", "message": "Firmware installed, restarting" }
+```
+or, for example:
+```json
+{ "status": "error", "message": "The firmware is for another board" }
+```
+
 ---
 
 ## Storage Management

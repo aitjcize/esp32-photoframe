@@ -4,8 +4,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <string>
+#include <vector>
 
 extern "C" {
 #include "config.h"
@@ -417,4 +420,116 @@ TEST(OtaCheckAndWait, NoTimeLeftStillTriesAnIdleFrame)
     FakeFrame f;
     EXPECT_EQ(RequestCheck(f, 0), OTA_CHECK_TIMED_OUT);
     EXPECT_EQ(f.starts, 1);
+}
+
+// --- Firmware uploaded from the web UI (#181) ---
+
+namespace
+{
+
+// The start of an app image: image header, segment header, esp_app_desc_t
+std::vector<uint8_t> AppImage(const char *project = "esp32-photoframe",
+                              const char *version = "v2.24.0")
+{
+    std::vector<uint8_t> image(4096, 0);
+    image[0] = 0xE9;
+    const uint32_t magic = 0xABCD5432;
+    memcpy(&image[32], &magic, 4);  // little-endian, like the target
+    strncpy(reinterpret_cast<char *>(&image[48]), version, 32);
+    strncpy(reinterpret_cast<char *>(&image[80]), project, 32);
+    return image;
+}
+
+ota_upload_image_t Check(const std::vector<uint8_t> &image, std::string *version = nullptr,
+                         size_t len = 0)
+{
+    char v[32] = "unset";
+    ota_upload_image_t r = ota_upload_check_header(image.data(), len ? len : image.size(),
+                                                   "esp32-photoframe", v, sizeof(v));
+    if (version) {
+        *version = v;
+    }
+    return r;
+}
+
+std::string Scan(const std::string &data, size_t piece)
+{
+    ota_board_scan_t scan;
+    ota_board_scan_init(&scan);
+    for (size_t i = 0; i < data.size(); i += piece) {
+        ota_board_scan_feed(&scan, reinterpret_cast<const uint8_t *>(data.data()) + i,
+                            std::min(piece, data.size() - i));
+    }
+    return scan.board;
+}
+
+}  // namespace
+
+TEST(OtaUpload, AcceptsThisProjectsAppImageAndReadsItsVersion)
+{
+    std::string version;
+    EXPECT_EQ(Check(AppImage(), &version), OTA_UPLOAD_IMAGE_OK);
+    EXPECT_EQ(version, "v2.24.0");
+}
+
+TEST(OtaUpload, RefusesTheMergedImage)
+{
+    // The merged file starts with the bootloader: an image, but no app description
+    auto merged = AppImage();
+    memset(&merged[32], 0x50, 4);
+    EXPECT_EQ(Check(merged), OTA_UPLOAD_IMAGE_NOT_APP);
+}
+
+TEST(OtaUpload, RefusesWhatIsNotAnImage)
+{
+    auto png = AppImage();
+    png[0] = 0x89;
+    EXPECT_EQ(Check(png), OTA_UPLOAD_IMAGE_NOT_APP);
+    EXPECT_EQ(Check(AppImage(), nullptr, OTA_UPLOAD_HEADER_LEN - 1), OTA_UPLOAD_IMAGE_NOT_APP);
+}
+
+TEST(OtaUpload, RefusesAnotherProjectsFirmware)
+{
+    EXPECT_EQ(Check(AppImage("esphome")), OTA_UPLOAD_IMAGE_OTHER_PROJECT);
+    // A longer name that only starts the same
+    EXPECT_EQ(Check(AppImage("esp32-photoframe-x")), OTA_UPLOAD_IMAGE_OTHER_PROJECT);
+}
+
+TEST(OtaUpload, AFullLengthVersionIsCutToFit)
+{
+    std::string version;
+    EXPECT_EQ(Check(AppImage("esp32-photoframe", "0123456789abcdef0123456789abcdefXX"), &version),
+              OTA_UPLOAD_IMAGE_OK);
+    EXPECT_EQ(version, "0123456789abcdef0123456789abcde");
+}
+
+TEST(OtaUpload, FindsTheBoardMarkerInPiecesOfAnySize)
+{
+    std::string image = std::string("\xE9junk PHOTO", 11) + '\0' + "more" +
+                        std::string(OTA_BOARD_MARKER) + '\0' +  // the scanner's own constant
+                        "x" OTA_BOARD_MARKER "seeedstudio_xiao_ee04" + '\0' + "tail";
+    for (size_t piece : {1, 2, 3, 7, 64, 4096}) {
+        EXPECT_EQ(Scan(image, piece), "seeedstudio_xiao_ee04") << piece;
+    }
+}
+
+TEST(OtaUpload, AMarkerRestartsAfterAPartialMatch)
+{
+    EXPECT_EQ(Scan("PHOTOFRAPHOTOFRAME_BOARD:m5stack_m5paper_v11", 5), "");  // no terminator yet
+    EXPECT_EQ(Scan(std::string("PHOTOFRAPHOTOFRAME_BOARD:m5stack_m5paper_v11") + '\0', 5),
+              "m5stack_m5paper_v11");
+}
+
+TEST(OtaUpload, ImageWithoutAMarkerHasNoBoard)
+{
+    EXPECT_EQ(Scan(std::string(1000, 'A'), 100), "");
+    // A name too long for a board is not taken
+    EXPECT_EQ(Scan(std::string(OTA_BOARD_MARKER) + std::string(100, 'b') + '\0', 9), "");
+}
+
+TEST(OtaUpload, OnlyThisBoardsOrAnUnmarkedFirmwareIsInstalled)
+{
+    EXPECT_TRUE(ota_upload_board_ok("seeedstudio_xiao_ee04", "seeedstudio_xiao_ee04"));
+    EXPECT_TRUE(ota_upload_board_ok("", "seeedstudio_xiao_ee04"));  // built before the marker
+    EXPECT_FALSE(ota_upload_board_ok("seeedstudio_xiao_ee03", "seeedstudio_xiao_ee04"));
 }

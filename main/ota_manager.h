@@ -121,6 +121,22 @@ bool ota_take_sleep_after_update(void);
  */
 void ota_mark_healthy(void);
 esp_err_t ota_start_update(void);
+
+/**
+ * @brief Install firmware uploaded from the web UI (#181), then restart
+ *
+ * Reads len bytes of an app image (esp32-photoframe-<board>.bin) through recv
+ * (an http_upload_recv_fn) straight into the next app partition. It goes on
+ * trial like a downloaded release. Refuses a merged image, another project's
+ * or another board's.
+ *
+ * @return ESP_OK once installed (the restart follows in 3 s); otherwise
+ *         *error says why, ESP_ERR_INVALID_STATE if a check or update is
+ *         running, ESP_ERR_INVALID_ARG or ESP_ERR_INVALID_SIZE for a file
+ *         that isn't this frame's firmware
+ */
+esp_err_t ota_install_upload(int (*recv)(void *, char *, size_t), void *ctx, size_t len,
+                             const char **error);
 void ota_get_status(ota_status_t *status);
 const char *ota_get_current_version(void);
 bool ota_should_check_daily(void);

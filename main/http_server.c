@@ -28,6 +28,7 @@
 #include "esp_littlefs.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_ota_ops.h"
 #include "esp_timer.h"
 #include "esp_vfs.h"
 #include "esp_vfs_fat.h"
@@ -1932,6 +1933,38 @@ static esp_err_t ota_check_handler(httpd_req_t *req)
     return ESP_FAIL;
 }
 
+// POST /api/ota/upload: the body is esp32-photoframe-<board>.bin, for a frame
+// that can't reach GitHub (#181)
+static esp_err_t ota_upload_handler(httpd_req_t *req)
+{
+    const char *message = NULL;
+    esp_err_t err = ota_install_upload(upload_recv, req, req->content_len, &message);
+
+    if (err != ESP_OK) {
+        // Read what's left, so the browser gets the answer instead of a reset
+        char sink[512];
+        int ret, idle_timeouts = 0;
+        while ((ret = httpd_req_recv(req, sink, sizeof(sink))) > 0 ||
+               (ret == HTTPD_SOCK_ERR_TIMEOUT && ++idle_timeouts < UPLOAD_MAX_IDLE_TIMEOUTS)) {
+        }
+        httpd_resp_set_status(req, err == ESP_ERR_INVALID_STATE ? "409 Conflict"
+                                   : err == ESP_ERR_INVALID_ARG || err == ESP_ERR_INVALID_SIZE ||
+                                           err == ESP_ERR_OTA_VALIDATE_FAILED
+                                       ? "400 Bad Request"
+                                       : "500 Internal Server Error");
+    }
+    cJSON *response = cJSON_CreateObject();
+    cJSON_AddStringToObject(response, "status", err == ESP_OK ? "success" : "error");
+    cJSON_AddStringToObject(response, "message",
+                            err == ESP_OK ? "Firmware installed, restarting" : message);
+    char *json_str = cJSON_PrintUnformatted(response);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, json_str);
+    free(json_str);
+    cJSON_Delete(response);
+    return ESP_OK;
+}
+
 static esp_err_t ota_update_handler(httpd_req_t *req)
 {
     if (req->method == HTTP_POST) {
@@ -2422,6 +2455,8 @@ esp_err_t http_server_init(void)
         register_uri("/api/ota/check", HTTP_POST, ota_check_handler);
 
         register_uri("/api/ota/update", HTTP_POST, ota_update_handler);
+
+        register_uri("/api/ota/upload", HTTP_POST, ota_upload_handler);
 
         register_uri("/api/keep_alive", HTTP_POST, keep_alive_handler);
 

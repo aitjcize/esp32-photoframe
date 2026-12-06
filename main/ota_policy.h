@@ -79,3 +79,44 @@ ota_trial_action_t ota_trial_decide(const char *running_label, const char *curre
                                     const char *from_label, const char *from_version,
                                     const char *trial_version, bool (*has_invalid_partition)(void),
                                     bool reset_was_crash, uint8_t *crashes);
+
+// --- Firmware uploaded from the web UI (#181) ---
+
+// How many of an uploaded file's first bytes ota_upload_check_header reads:
+// the image header, the first segment's header and the app description up to
+// the end of its project name
+#define OTA_UPLOAD_HEADER_LEN 112
+
+typedef enum {
+    OTA_UPLOAD_IMAGE_OK,
+    // Not an app image: the merged file (bootloader first) or something else
+    OTA_UPLOAD_IMAGE_NOT_APP,
+    // An app image of another project
+    OTA_UPLOAD_IMAGE_OTHER_PROJECT,
+} ota_upload_image_t;
+
+// Whether the first len bytes of an upload are an app image of `project`; its
+// version goes into version. Fewer than OTA_UPLOAD_HEADER_LEN bytes is not one.
+ota_upload_image_t ota_upload_check_header(const uint8_t *buf, size_t len, const char *project,
+                                           char *version, size_t version_len);
+
+// Each firmware carries OTA_BOARD_MARKER followed by its board's name, so an
+// upload built for another board is caught before it is booted
+#define OTA_BOARD_MARKER "PHOTOFRAME_BOARD:"
+#define OTA_BOARD_NAME_MAX 48
+
+typedef struct {
+    size_t matched;  // bytes of OTA_BOARD_MARKER matched so far
+    bool in_name;    // reading the name after the marker
+    size_t name_len;
+    char name[OTA_BOARD_NAME_MAX];
+    char board[OTA_BOARD_NAME_MAX];  // the first name found, or empty
+} ota_board_scan_t;
+
+void ota_board_scan_init(ota_board_scan_t *scan);
+// Feed the image as it streams in, in pieces of any size
+void ota_board_scan_feed(ota_board_scan_t *scan, const uint8_t *data, size_t len);
+
+// Whether an upload whose board marker names image_board may replace this
+// board's firmware; empty means it was built before the marker existed
+bool ota_upload_board_ok(const char *image_board, const char *board);
