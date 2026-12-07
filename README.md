@@ -27,7 +27,7 @@ Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio and M
 | &nbsp;&nbsp;└ ES103TC1 | | | | Community |
 | [Seeed Studio XIAO EE04](https://www.seeedstudio.com/XIAO-ePaper-EE04-DIY-Bundle-Kit.html) | 7.3" 6-color or 7.5" grayscale\* | Internal flash | `seeedstudio_xiao_ee04` | |
 | &nbsp;&nbsp;└ 7.3" Spectra 6, 50-pin (the default) | | | | Community |
-| &nbsp;&nbsp;└ 7.5" 4-level gray, 24-pin | | | | Untested |
+| &nbsp;&nbsp;└ 7.5" 4-level gray, 24-pin | | | | [Community](https://github.com/aitjcize/esp32-photoframe/issues/169#issuecomment-7438845361) |
 | &nbsp;&nbsp;└ 7.5" black and white, 24-pin | | | | Untested |
 | [Seeed Studio reTerminal E1001](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/) | 7.5" 4-level grayscale | SD card (SPI) + Internal flash | `seeedstudio_reterminal_e1001` | Community |
 | [Seeed Studio reTerminal E1002](https://www.seeedstudio.com/reTerminal-E1002-p-6533.html) | 7.3" 6-color | SD card (SPI) + Internal flash | `seeedstudio_reterminal_e1002` | Official |
