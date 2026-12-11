@@ -173,7 +173,7 @@ async function submitForm() {
             :disabled="loading"
           >
             <v-btn value="sta">Home WiFi</v-btn>
-            <v-btn value="hotspot">Standalone hotspot</v-btn>
+            <v-btn value="hotspot">Hotspot</v-btn>
           </v-btn-toggle>
 
           <p v-if="mode === 'hotspot'" class="text-body-2 mb-4">

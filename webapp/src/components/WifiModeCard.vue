@@ -145,7 +145,7 @@ const sameNetwork = computed(
           :disabled="state === 'saving' || state === 'done'"
         >
           <v-btn value="sta">Home WiFi</v-btn>
-          <v-btn value="hotspot">Standalone hotspot</v-btn>
+          <v-btn value="hotspot">Hotspot</v-btn>
         </v-btn-toggle>
 
         <template v-if="targetMode === 'sta'">
