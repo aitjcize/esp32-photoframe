@@ -486,7 +486,7 @@ static void start_standalone_hotspot(void)
     xTaskCreate(button_task, "button_task", 8192, NULL, 5, NULL);
     ESP_ERROR_CHECK(http_server_init());
     http_server_set_ready();
-    ESP_LOGI(TAG, "Standalone hotspot %s up: web UI on http://192.168.4.1", get_setup_ap_ssid());
+    ESP_LOGI(TAG, "Hotspot %s up: web UI on http://192.168.4.1", get_setup_ap_ssid());
 }
 
 void deep_sleep_wake_main(wakeup_source_t wakeup_src)

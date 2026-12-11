@@ -217,7 +217,7 @@ Get device time.
 
 ### `POST /api/time`
 
-Set the clock from the client's: only a frame in standalone hotspot mode,
+Set the clock from the client's: only a frame in hotspot mode,
 which has no time server, accepts it, and only a time after 2024. The web
 interface sends it when it opens on such a frame.
 
@@ -384,7 +384,7 @@ The setup hotspot's page uses the same endpoint.
 
 ### `POST /api/wifi/mode`
 
-Switch between joining a WiFi network (`"sta"`) and the standalone hotspot
+Switch between joining a WiFi network (`"sta"`) and hotspot mode
 (`"hotspot"`); the frame restarts into the new mode. Leaving the hotspot
 names the network, which the frame joins (keeping its hotspot up) before
 anything changes. Without a password, the saved network uses its saved one.

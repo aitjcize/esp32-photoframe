@@ -30,9 +30,9 @@ your network. The frame only joins **2.4 GHz** networks.
 4. Pick your network and enter its password. The frame tests the connection
    and saves it only if it works.
 
-## Standalone hotspot (no WiFi network)
+## Hotspot mode (no WiFi network)
 
-Where there is no WiFi to join, choose **Standalone hotspot** on the setup
+Where there is no WiFi to join, choose **Hotspot** on the setup
 page. The frame then keeps its own hotspot instead:
 
 - Press the wake key and it starts the hotspot, with the same name; the

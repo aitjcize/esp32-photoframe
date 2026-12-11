@@ -68,7 +68,7 @@ async function switchToHotspot() {
     state.value = "done";
     restarting.value = true;
     message.value =
-      "The frame is restarting as a standalone hotspot. Join its WiFi below (the QR code is " +
+      "The frame is restarting in hotspot mode. Join its WiFi below (the QR code is " +
       "on the frame's screen too), then open http://192.168.4.1.";
     if (result.ssid && result.password) {
       hotspot.value = { ssid: result.ssid, password: result.password };
@@ -125,7 +125,7 @@ const sameNetwork = computed(
       <div class="d-flex align-center flex-wrap ga-4">
         <div class="flex-grow-1">
           <div class="text-caption text-medium-emphasis">
-            {{ isHotspot ? "Standalone hotspot" : "Home WiFi" }}
+            {{ isHotspot ? "Hotspot" : "Home WiFi" }}
           </div>
           <div class="text-body-1 wifi-current">{{ currentNetwork }}</div>
         </div>
@@ -191,7 +191,7 @@ const sameNetwork = computed(
             :loading="state === 'saving'"
             @click="confirming = true"
           >
-            Switch to Standalone Hotspot
+            Switch to Hotspot
           </v-btn>
         </template>
         <p v-else class="mb-2">The frame already makes its own hotspot.</p>
@@ -229,7 +229,7 @@ const sameNetwork = computed(
 
     <v-dialog v-model="confirming" max-width="440">
       <v-card>
-        <v-card-title>Switch to standalone hotspot?</v-card-title>
+        <v-card-title>Switch to hotspot mode?</v-card-title>
         <v-card-text>
           The frame leaves your WiFi and restarts as its own hotspot. Image URL rotation, Home
           Assistant and automatic updates stop until it is back on a WiFi network.

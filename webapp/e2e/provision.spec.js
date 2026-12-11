@@ -86,7 +86,7 @@ test.describe("WiFi setup page @mock", () => {
     await expect(ssidField(page)).toHaveCount(0);
     await expect(page.getByLabel("WiFi Password")).toHaveCount(0);
     await page.getByLabel("Device Name").fill("Booth");
-    await page.getByRole("button", { name: "Use Standalone Hotspot" }).click();
+    await page.getByRole("button", { name: "Use Hotspot" }).click();
 
     await expect(page.getByText("Hotspot mode set!")).toBeVisible();
     expect((await mock.state()).provision.saved).toEqual({ mode: "hotspot", deviceName: "Booth" });

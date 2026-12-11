@@ -43,7 +43,7 @@ describe("WifiModeCard on a frame on WiFi", () => {
     expect(wrapper.text()).toContain("Home WiFi");
     expect(wrapper.text()).toContain("Dynosaur");
     expect(fetch.to("GET /api/wifi/scan")).toHaveLength(0);
-    expect(button(wrapper, "Switch to Standalone Hotspot")).toBeUndefined();
+    expect(button(wrapper, "Switch to Hotspot")).toBeUndefined();
 
     await changeTo(wrapper, setup, "sta");
     await vi.advanceTimersByTimeAsync(0);
@@ -85,19 +85,19 @@ describe("WifiModeCard on a frame on WiFi", () => {
       },
     });
     await changeTo(wrapper, setup, "hotspot");
-    await button(wrapper, "Switch to Standalone Hotspot").trigger("click");
+    await button(wrapper, "Switch to Hotspot").trigger("click");
     expect(setup.confirming).toBe(true);
     expect(fetch.to("POST /api/wifi/mode")).toHaveLength(0);
 
     await setup.switchToHotspot();
     expect(fetch.to("POST /api/wifi/mode")[0].body).toEqual({ mode: "hotspot" });
     await wrapper.vm.$nextTick();
-    expect(wrapper.text()).toContain("restarting as a standalone hotspot");
+    expect(wrapper.text()).toContain("restarting in hotspot mode");
     // Its network and new password, to join from here
     expect(wrapper.text()).toContain("PhotoFrame - 15790");
     expect(wrapper.text()).toContain("3dv53jnpkpwx");
     expect(wrapper.find("img.hotspot-qr").attributes("src")).toMatch(/^data:image\/gif;/);
-    expect(button(wrapper, "Switch to Standalone Hotspot").attributes("disabled")).toBeDefined();
+    expect(button(wrapper, "Switch to Hotspot").attributes("disabled")).toBeDefined();
     // Restarting into the hotspot: nothing more to change here
     expect(setup.restarting).toBe(true);
   });
@@ -117,7 +117,7 @@ describe("WifiModeCard on a hotspot frame", () => {
     const { wrapper } = await mounted("hotspot");
     useAppStore().systemInfo.device_id = "3c84271a2b3c";
     await wrapper.vm.$nextTick();
-    expect(wrapper.text()).toContain("Standalone hotspot");
+    expect(wrapper.find(".text-caption").text()).toBe("Hotspot");
     expect(wrapper.text()).toContain("PhotoFrame - A2B3C");
   });
 

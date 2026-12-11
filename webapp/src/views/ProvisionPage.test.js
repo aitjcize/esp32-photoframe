@@ -152,7 +152,7 @@ describe("ProvisionPage", () => {
     const labels = wrapper.findAll(".v-label").map((l) => l.text());
     expect(labels).not.toContain("WiFi Password");
     expect(wrapper.text()).not.toContain("Advanced network settings");
-    expect(wrapper.find("button[type=submit]").text()).toBe("Use Standalone Hotspot");
+    expect(wrapper.find("button[type=submit]").text()).toBe("Use Hotspot");
 
     await submit(wrapper, { deviceName: "Den", ssid: "Home", password: "pw" });
     expect(Object.fromEntries(new URLSearchParams(fetch.to("POST /save")[0].body))).toEqual({

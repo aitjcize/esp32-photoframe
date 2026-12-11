@@ -116,9 +116,9 @@ test.describe("settings: General", () => {
     await openApp(page);
     await wifiCard(page).getByRole("button", { name: "Change" }).click();
     await wifiCard(page).getByRole("button", { name: "Hotspot", exact: true }).click();
-    await page.getByRole("button", { name: "Switch to Standalone Hotspot" }).click();
+    await page.getByRole("button", { name: "Switch to Hotspot" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Switch" }).click();
-    await expect(page.getByText("restarting as a standalone hotspot")).toBeVisible();
+    await expect(page.getByText("restarting in hotspot mode")).toBeVisible();
     await expect(page.getByText("mockhotspot2")).toBeVisible();
     await expect(page.getByAltText("QR code to join the frame's hotspot")).toBeVisible();
     expect((await mock.state()).config.wifi_mode).toBe("hotspot");

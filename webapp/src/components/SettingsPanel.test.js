@@ -307,7 +307,7 @@ describe("SettingsPanel on a standalone hotspot frame (#90)", () => {
 
   it("shows the WiFi as it is, scanning nothing until asked to change it", async () => {
     const { wrapper, fetch } = await hotspot();
-    expect(wrapper.text()).toContain("Standalone hotspot");
+    expect(wrapper.find(".wifi-settings .text-caption").text()).toBe("Hotspot");
     expect(wrapper.findAll("button").some((b) => b.text() === "Change")).toBe(true);
     expect(fetch.to("GET /api/wifi/scan")).toHaveLength(0);
   });

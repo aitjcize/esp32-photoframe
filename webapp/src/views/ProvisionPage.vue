@@ -291,7 +291,7 @@ async function submitForm() {
           </div>
 
           <v-btn type="submit" color="primary" size="large" block :loading="loading">
-            {{ mode === "sta" ? "Connect to WiFi" : "Use Standalone Hotspot" }}
+            {{ mode === "sta" ? "Connect to WiFi" : "Use Hotspot" }}
           </v-btn>
         </v-form>
 

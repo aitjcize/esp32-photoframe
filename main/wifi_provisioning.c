@@ -448,7 +448,7 @@ static esp_err_t provision_save_handler(httpd_req_t *req)
         // Keep the setup password so the phone rejoins after the restart
         config_manager_set_hotspot_password(get_setup_ap_password());
         config_manager_set_wifi_op_mode(WIFI_OP_MODE_HOTSPOT);
-        ESP_LOGI(TAG, "Standalone hotspot chosen; device name: %s", device_name);
+        ESP_LOGI(TAG, "Hotspot mode chosen; device name: %s", device_name);
         const char *response =
             "<html><body><h1>Hotspot Mode Set!</h1>"
             "<p>Device will restart in 3 seconds...</p></body></html>";
@@ -732,7 +732,7 @@ static const char *hotspot_password(void)
 
 esp_err_t wifi_provisioning_start_hotspot(bool *new_password)
 {
-    ESP_LOGI(TAG, "Starting the standalone hotspot");
+    ESP_LOGI(TAG, "Starting hotspot mode");
     esp_err_t err = start_softap(hotspot_password);
     *new_password = s_hotspot_password_new;
     if (err != ESP_OK) {

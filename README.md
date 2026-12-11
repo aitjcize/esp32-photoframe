@@ -58,7 +58,7 @@ The frame starts a setup hotspot and shows a **Scan to connect WiFi** QR code. E
 
 The frame only joins 2.4 GHz networks. [WiFi Setup](docs/WIFI_SETUP.md) has the details, setup from an SD card, and how to change the network later.
 
-**No WiFi where the frame hangs?** Choose **Standalone hotspot** on the setup page instead. The frame then joins no network: press its wake button and it starts its own hotspot, which your phone remembers from setup, and serves the web interface at `http://192.168.4.1`. The picture stays on the screen. It rotates the photos stored on it, and takes its clock from your phone or computer when you open the web interface. Switch it to your WiFi later under **Settings > General**.
+**No WiFi where the frame hangs?** Choose **Hotspot** on the setup page instead. The frame then joins no network: press its wake button and it starts its own hotspot, which your phone remembers from setup, and serves the web interface at `http://192.168.4.1`. The picture stays on the screen. It rotates the photos stored on it, and takes its clock from your phone or computer when you open the web interface. Switch it to your WiFi later under **Settings > General**.
 
 ### 3. Open the web interface
 
@@ -80,7 +80,7 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 - **Rotate**: shows the next image (from deep sleep: wakes, rotates, sleeps again)
 - **Clear**: clears the display to white (from deep sleep: wakes, clears, sleeps again)
 
-**Setting up WiFi again**: for a new network or a changed password, hold the Wake button for 5 seconds while the frame is awake (press it once first if the frame is sleeping). The frame forgets only its WiFi network and password (and leaves standalone hotspot mode), keeps every other setting, and restarts into the setup hotspot from [step 2](#2-connect-it-to-wifi). On a standalone hotspot frame this is also how another phone gets in: setting it up again as a hotspot keeps the new QR code's password.
+**Setting up WiFi again**: for a new network or a changed password, hold the Wake button for 5 seconds while the frame is awake (press it once first if the frame is sleeping). The frame forgets only its WiFi network and password (and leaves hotspot mode), keeps every other setting, and restarts into the setup hotspot from [step 2](#2-connect-it-to-wifi). On a frame in hotspot mode this is also how another phone gets in: setting it up again as a hotspot keeps the new QR code's password.
 
 ## Power and Rotation
 
