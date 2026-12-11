@@ -648,6 +648,7 @@ async function performFactoryReset() {
                       :aria-label="`Use this browser's time zone (${browserZone})`"
                       :disabled="selectedZone === browserZone"
                       @mousedown.stop
+                      @keydown.stop
                       @click.stop="selectedZone = browserZone"
                     >
                       <v-icon>mdi-web</v-icon>
@@ -661,6 +662,7 @@ async function performFactoryReset() {
                       size="small"
                       aria-label="Advanced: POSIX TZ rule"
                       @mousedown.stop
+                      @keydown.stop
                       @click.stop="showAdvancedTz = !showAdvancedTz"
                     >
                       <v-icon>mdi-pencil</v-icon>

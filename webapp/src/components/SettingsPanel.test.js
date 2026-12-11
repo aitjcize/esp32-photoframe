@@ -67,6 +67,18 @@ describe("SettingsPanel device clock", () => {
   });
 });
 
+describe("SettingsPanel time zone", () => {
+  it("Enter on a button inside the field is the button's, not the zone list's", async () => {
+    const { wrapper, setup } = await mounted();
+    const button = wrapper.find('[aria-label="Advanced: POSIX TZ rule"]');
+    expect(button.exists()).toBe(true);
+    await button.trigger("keydown", { key: "Enter" });
+    expect(wrapper.find(".v-autocomplete--active-menu").exists()).toBe(false);
+    await button.trigger("click");
+    expect(setup.showAdvancedTz).toBe(true);
+  });
+});
+
 describe("SettingsPanel save gate", () => {
   it.each([
     [{ rotateCron: ["61 * *"] }, "Fix the rotation schedule first"],

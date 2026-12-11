@@ -98,6 +98,7 @@ defineExpose({ scanNetworks, networks });
         :disabled="disabled"
         aria-label="Scan for networks"
         @mousedown.stop.prevent
+        @keydown.stop
         @click.stop="scanNetworks"
       >
         <svg viewBox="0 0 24 24" class="btn-icon">
