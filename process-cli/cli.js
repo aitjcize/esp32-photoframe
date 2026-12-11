@@ -841,7 +841,7 @@ program
   )
   .option(
     "--scurve-shadow <value>",
-    "S-curve shadow boost (0.0-1.0)",
+    "S-curve shadow boost (-1.0-1.0; negative compresses shadows)",
     parseFloat,
   )
   .option(

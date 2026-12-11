@@ -182,7 +182,7 @@ Options:
   --contrast <value>              Contrast multiplier for simple mode (0.5-2.0,
                                   1.0=normal)
   --scurve-strength <value>       S-curve overall strength (0.0-1.0)
-  --scurve-shadow <value>         S-curve shadow boost (0.0-1.0)
+  --scurve-shadow <value>         S-curve shadow boost (-1.0-1.0; negative compresses shadows)
   --scurve-highlight <value>      S-curve highlight compress (0.5-5.0)
   --scurve-midpoint <value>       S-curve midpoint (0.3-0.7)
   --color-method <method>         Color matching: rgb or lab

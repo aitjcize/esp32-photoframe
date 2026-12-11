@@ -74,6 +74,16 @@ describe("ProcessingControls", () => {
     expect(labels(wrapper).includes("Saturation")).toBe(shown);
   });
 
+  it("shadow boost goes from -1 (compress) to 1 (lift)", () => {
+    const wrapper = mounted({ toneMode: "scurve" });
+    const slider = wrapper
+      .findAll(".v-slider")
+      .find((s) => s.find(".v-label").text() === "Shadow Boost");
+    const thumb = slider.find('[role="slider"]');
+    expect(thumb.attributes("aria-valuemin")).toBe("-1");
+    expect(thumb.attributes("aria-valuemax")).toBe("1");
+  });
+
   it("shows slider values to two places", () => {
     const wrapper = mounted({ exposure: 1.234 });
     expect(wrapper.text()).toContain("1.23");

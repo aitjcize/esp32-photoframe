@@ -55,6 +55,11 @@ describe("toneCurveAt, S-curve mode", () => {
     expect(toneCurveAt(0.25, scurve({ shadowBoost: 0.5 }))).toBeGreaterThan(0.25);
   });
 
+  it("a negative shadow boost compresses the shadows and leaves the highlights", () => {
+    expect(toneCurveAt(0.25, scurve({ shadowBoost: -0.5 }))).toBeLessThan(0.25);
+    expect(toneCurveAt(0.75, scurve({ shadowBoost: -0.5 }))).toBe(toneCurveAt(0.75, scurve()));
+  });
+
   it("follows the midpoint", () => {
     expect(toneCurveAt(0.3, scurve({ midpoint: 0.3 }))).toBeCloseTo(0.3, 10);
   });

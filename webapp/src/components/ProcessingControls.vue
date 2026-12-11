@@ -249,7 +249,7 @@ function updateParam(key, value) {
             <v-col cols="12" md="6">
               <v-slider
                 :model-value="params.shadowBoost"
-                :min="0"
+                :min="-1"
                 :max="1"
                 :step="0.01"
                 label="Shadow Boost"
