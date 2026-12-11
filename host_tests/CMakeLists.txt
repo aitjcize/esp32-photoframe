@@ -429,7 +429,8 @@ firmware_test(
 # Settings: what a boot loads from NVS, defaults, migrations, setters
 firmware_test(
   config_manager_test
-  SOURCES test_config_manager.cpp ../main/config_manager.c ../main/cron.c stubs/fake_nvs.cpp
+  SOURCES test_config_manager.cpp ../main/config_manager.c ../main/cron.c ../main/wifi_mode.c
+          stubs/fake_nvs.cpp
           stubs/fake_storage.c
 )
 
@@ -455,6 +456,7 @@ firmware_test(
 firmware_test(
   config_apply_test
   SOURCES test_config_apply.cpp ../main/config_apply.c ../main/config_manager.c ../main/cron.c
+          ../main/wifi_mode.c
           ../main/remote_config.c stubs/fake_nvs.cpp stubs/fake_storage.c
 )
 
@@ -541,3 +543,6 @@ firmware_test(
   image_routes_test
   SOURCES test_image_routes.cpp ../main/image_routes.c ../main/http_upload.c ../main/album_name.c
 )
+
+# The standalone-hotspot decisions and the hotspot password generator (#90)
+firmware_test(wifi_mode_test SOURCES test_wifi_mode.cpp ../main/wifi_mode.c)

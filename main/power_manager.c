@@ -403,9 +403,20 @@ esp_err_t power_manager_init(void)
     return ESP_OK;
 }
 
+static void (*s_before_sleep)(void) = NULL;
+
+void power_manager_set_before_sleep(void (*fn)(void))
+{
+    s_before_sleep = fn;
+}
+
 void power_manager_enter_sleep(void)
 {
     power_manager_disable_auto_light_sleep();
+
+    if (s_before_sleep) {
+        s_before_sleep();
+    }
 
     // How long this wake kept the chip up: the number that battery life
     // actually depends on, and the first thing to compare between a frame

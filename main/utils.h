@@ -5,6 +5,7 @@
 
 #include "cJSON.h"
 #include "esp_err.h"
+#include "wifi_mode.h"
 
 // Apply config values from a parsed cJSON object.
 // Handles all config fields including side effects (WiFi, mDNS, timers, etc.).
@@ -85,11 +86,6 @@ const char *get_device_id(void);
 // Get the unique AP SSID for provisioning (e.g. "PhotoFrame - A1B2C")
 // Returns pointer to static buffer
 const char *get_setup_ap_ssid(void);
-
-// Length of the setup hotspot's password, and the characters it is drawn
-// from: no 0/o, 1/l/i, should anyone type it from the serial log
-#define SETUP_AP_PASSWORD_LEN 12
-#define SETUP_AP_PASSWORD_ALPHABET "23456789abcdefghjkmnpqrstuvwxyz"
 
 // The setup hotspot's WPA2 password: random, new on every boot, and handed
 // out only in the setup screen's WiFi QR code. Without one, anyone nearby

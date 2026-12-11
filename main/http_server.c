@@ -7,6 +7,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -29,6 +30,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_ota_ops.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_vfs.h"
 #include "esp_vfs_fat.h"
@@ -46,10 +48,12 @@
 #include "power_manager.h"
 #include "processing_settings.h"
 #include "request_guard.h"
+#include "rtc_clock.h"
 #include "sdcard.h"
 #include "storage.h"
 #include "utils.h"
 #include "wifi_manager.h"
+#include "wifi_provisioning.h"
 
 #ifndef MIN
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -459,10 +463,8 @@ static esp_err_t display_received_image(httpd_req_t *req, const char *image_path
             }
         }
 
+        // Kept on an SD card, for a hotspot session to put back (#90)
         display_flow_drop_stale_current(display_path, has_thumbnail);
-        // EPDGZ is not servable by /api/current_image and is deleted as
-        // before
-        unlink(CURRENT_EPD_PATH);
     } else {
         // Raw PNG or JPG: process and stream rows straight to the display --
         // no rendered-file round-trip. /api/current_image tries the .jpg
@@ -1284,6 +1286,8 @@ static esp_err_t config_handler(httpd_req_t *req)
 
         const char *wifi_ssid = config_manager_get_wifi_ssid();
         cJSON_AddStringToObject(root, "wifi_ssid", wifi_ssid ? wifi_ssid : "");
+        cJSON_AddStringToObject(root, "wifi_mode",
+                                wifi_mode_name(config_manager_get_wifi_op_mode()));
 
         cJSON_AddStringToObject(
             root, "display_orientation",
@@ -2061,6 +2065,117 @@ static esp_err_t panel_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+static void send_json_error(httpd_req_t *req, const char *status, const char *message)
+{
+    cJSON *body = cJSON_CreateObject();
+    cJSON_AddStringToObject(body, "error", message);
+    char *json = cJSON_PrintUnformatted(body);
+    cJSON_Delete(body);
+    httpd_resp_set_status(req, status);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, json ? json : "{}");
+    free(json);
+}
+
+// Switch between the owner's network and the standalone hotspot (#90); the
+// frame restarts into the new mode. {"mode":"hotspot"}, or from the hotspot
+// {"mode":"sta","ssid":"...","password":"..."}: the network is joined first,
+// with the hotspot kept up, and nothing changes if that fails.
+static esp_err_t wifi_mode_handler(httpd_req_t *req)
+{
+    char *body = recv_settings_body(req);
+    if (!body) {
+        return ESP_FAIL;
+    }
+    cJSON *root = cJSON_Parse(body);
+    heap_caps_free(body);
+    wifi_op_mode_t mode;
+    const cJSON *mode_item = root ? cJSON_GetObjectItem(root, "mode") : NULL;
+    if (!cJSON_IsString(mode_item) || !wifi_mode_parse(mode_item->valuestring, &mode)) {
+        cJSON_Delete(root);
+        send_json_error(req, "400 Bad Request", "mode must be \"sta\" or \"hotspot\"");
+        return ESP_OK;
+    }
+
+    wifi_op_mode_t current = config_manager_get_wifi_op_mode();
+    if (mode == current) {
+        cJSON_Delete(root);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"success\",\"restart\":false}");
+        return ESP_OK;
+    }
+
+    if (mode == WIFI_OP_MODE_STA) {
+        const cJSON *ssid = cJSON_GetObjectItem(root, "ssid");
+        const cJSON *password = cJSON_GetObjectItem(root, "password");
+        const char *pass = NULL;
+        if (cJSON_IsString(ssid)) {
+            pass = wifi_mode_sta_password(
+                ssid->valuestring, cJSON_IsString(password) ? password->valuestring : NULL,
+                config_manager_get_wifi_ssid(), config_manager_get_wifi_password());
+        }
+        if (!pass || ssid->valuestring[0] == '\0' ||
+            strlen(ssid->valuestring) >= WIFI_SSID_MAX_LEN || strlen(pass) >= WIFI_PASS_MAX_LEN) {
+            cJSON_Delete(root);
+            send_json_error(req, "400 Bad Request", "A WiFi network name is required");
+            return ESP_OK;
+        }
+        // pass may be the saved one, which saving overwrites
+        char pass_copy[WIFI_PASS_MAX_LEN];
+        strlcpy(pass_copy, pass, sizeof(pass_copy));
+        pass = pass_copy;
+        if (!wifi_provisioning_test_sta(ssid->valuestring, pass)) {
+            cJSON_Delete(root);
+            send_json_error(req, "400 Bad Request",
+                            "Could not join that network. Check the name and password, and "
+                            "that it is a 2.4 GHz network.");
+            return ESP_OK;
+        }
+        esp_err_t err = wifi_manager_save_credentials(ssid->valuestring, pass);
+        cJSON_Delete(root);
+        if (err != ESP_OK) {
+            httpd_resp_send_500(req);
+            return ESP_FAIL;
+        }
+    } else {
+        cJSON_Delete(root);
+    }
+
+    char hotspot_pass[SETUP_AP_PASSWORD_LEN + 1] = {0};
+    if (mode == WIFI_OP_MODE_HOTSPOT) {
+        // A new password (a kept one may belong to another phone), drawn now
+        // that the radio is on: returned for the web UI or app to show, and
+        // shown as a join QR on the first hotspot start
+        wifi_mode_make_password(hotspot_pass, SETUP_AP_PASSWORD_LEN, esp_random);
+        config_manager_set_hotspot_password(hotspot_pass);
+        config_manager_set_hotspot_qr_pending(true);
+    }
+    config_manager_set_wifi_op_mode(mode);
+    if (mode == WIFI_OP_MODE_STA) {
+        // Once on the network, the frame shows where to find it, as after setup
+        nvs_handle_t nvs_handle;
+        if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+            nvs_set_u8(nvs_handle, NVS_SETUP_COMPLETE_KEY, 1);
+            nvs_commit(nvs_handle);
+            nvs_close(nvs_handle);
+        }
+    }
+    cJSON *reply = cJSON_CreateObject();
+    cJSON_AddStringToObject(reply, "status", "success");
+    cJSON_AddBoolToObject(reply, "restart", true);
+    if (mode == WIFI_OP_MODE_HOTSPOT) {
+        cJSON_AddStringToObject(reply, "ssid", get_setup_ap_ssid());
+        cJSON_AddStringToObject(reply, "password", hotspot_pass);
+    }
+    char *json = cJSON_PrintUnformatted(reply);
+    cJSON_Delete(reply);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, json ? json : "{\"status\":\"success\",\"restart\":true}");
+    free(json);
+    xTaskCreate(restart_task, "restart_task", 2048, NULL, 5, NULL);
+    return ESP_OK;
+}
+
 static esp_err_t factory_reset_handler(httpd_req_t *req)
 {
     ESP_LOGI(TAG, "Factory reset requested");
@@ -2314,6 +2429,46 @@ static esp_err_t time_sync_handler(httpd_req_t *req)
     return ESP_FAIL;
 }
 
+// Set the clock from the browser: {"timestamp": seconds since the epoch}. Only
+// a hotspot frame takes it; one on a network keeps its time server (#90).
+static esp_err_t time_set_handler(httpd_req_t *req)
+{
+    char *body = recv_settings_body(req);
+    if (!body) {
+        return ESP_FAIL;
+    }
+    cJSON *root = cJSON_Parse(body);
+    heap_caps_free(body);
+    const cJSON *item = root ? cJSON_GetObjectItem(root, "timestamp") : NULL;
+    time_t timestamp = cJSON_IsNumber(item) ? (time_t) item->valuedouble : 0;
+    cJSON_Delete(root);
+
+    if (!wifi_mode_clock_settable(config_manager_get_wifi_op_mode(), timestamp)) {
+        send_json_error(req, "409 Conflict",
+                        "The clock is set from the browser only in hotspot mode, to a time after "
+                        "2024");
+        return ESP_OK;
+    }
+
+    struct timeval tv = {.tv_sec = timestamp, .tv_usec = 0};
+    settimeofday(&tv, NULL);
+    // An always-on frame's next rotation was timed by the old clock
+    power_manager_reset_rotate_timer();
+    ESP_LOGI(TAG, "Clock set from the browser: epoch %lld", (long long) timestamp);
+    if (board_hal_rtc_is_available() && board_hal_rtc_set_time(timestamp) == ESP_OK) {
+        nvs_handle_t nvs_handle;
+        if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+            nvs_set_u8(nvs_handle, NVS_RTC_UTC_KEY, 1);
+            nvs_commit(nvs_handle);
+            nvs_close(nvs_handle);
+        }
+    }
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, "{\"status\":\"success\"}");
+    return ESP_OK;
+}
+
 static esp_err_t color_palette_handler(httpd_req_t *req)
 {
     if (req->method == HTTP_GET) {
@@ -2393,9 +2548,9 @@ static esp_err_t color_palette_handler(httpd_req_t *req)
 esp_err_t http_server_init(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-    // 48 registered; a registration past the limit fails at boot with only a
-    // log line, so leave room
-    config.max_uri_handlers = 56;
+    // 52 registered (55 with a hotspot's captive portal); a registration past
+    // the limit fails at boot with only a log line, so leave room
+    config.max_uri_handlers = 64;
     config.stack_size = 12288;       // Increased from 8192 to 12KB
     config.max_open_sockets = 10;    // Limit concurrent connections to prevent memory exhaustion
     config.lru_purge_enable = true;  // Enable LRU purging of connections
@@ -2447,6 +2602,10 @@ esp_err_t http_server_init(void)
         register_uri("/api/system-info", HTTP_GET, system_info_handler);
 
         register_uri("/api/time", HTTP_GET, time_handler);
+        register_uri("/api/time", HTTP_POST, time_set_handler);
+
+        register_uri("/api/wifi/scan", HTTP_GET, wifi_provisioning_scan_handler);
+        register_uri("/api/wifi/mode", HTTP_POST, wifi_mode_handler);
 
         register_uri("/api/time/sync", HTTP_POST, time_sync_handler);
 
@@ -2498,6 +2657,13 @@ esp_err_t http_server_init(void)
         register_uri("/api/panel", HTTP_POST, panel_handler);
 
         register_uri("/api/calibration/display", HTTP_POST, display_calibration_handler);
+
+        // A phone joining the standalone hotspot opens the web UI. Outside the
+        // auth gate and Host check: the checks name the phone maker's host,
+        // and the answer is only a page pointing at this one.
+        if (config_manager_get_wifi_op_mode() == WIFI_OP_MODE_HOTSPOT) {
+            wifi_provisioning_register_captive_portal(server, "/");
+        }
 
         ESP_LOGI(TAG, "HTTP server started");
         return ESP_OK;

@@ -215,6 +215,16 @@ Get device time.
 }
 ```
 
+### `POST /api/time`
+
+Set the clock from the client's: only a frame in standalone hotspot mode,
+which has no time server, accepts it, and only a time after 2024. The web
+interface sends it when it opens on such a frame.
+
+**Request:** `{"timestamp": 1796957956}`
+
+**Response:** `{"status": "success"}`, or 409 with `{"error": "..."}`.
+
 ### `POST /api/time/sync`
 
 Trigger NTP time sync.
@@ -253,6 +263,7 @@ Get current device configuration.
   "timezone": "PST8PDT,M3.2.0,M11.1.0",
   "ntp_server": "pool.ntp.org",
   "wifi_ssid": "MyNetwork",
+  "wifi_mode": "sta",
   "display_orientation": "landscape",
   "display_rotation_deg": 180,
   "auto_update": false,
@@ -360,6 +371,28 @@ arrives in a server-pushed config (see
 ### `PATCH /api/config`
 
 Same as `POST /api/config`. Both methods accept partial updates.
+
+### `GET /api/wifi/scan`
+
+The WiFi networks the frame can see, strongest first, one entry per name.
+The setup hotspot's page uses the same endpoint.
+
+**Response:**
+```json
+[{"ssid": "MyNetwork", "rssi": -48, "auth": "WPA2"}]
+```
+
+### `POST /api/wifi/mode`
+
+Switch between joining a WiFi network (`"sta"`) and the standalone hotspot
+(`"hotspot"`); the frame restarts into the new mode. Leaving the hotspot
+names the network, which the frame joins (keeping its hotspot up) before
+anything changes. Without a password, the saved network uses its saved one.
+
+**Request:** `{"mode": "hotspot"}` or `{"mode": "sta", "ssid": "MyNetwork", "password": "..."}`
+
+**Response:** `{"status": "success", "restart": true}` (`false` when already
+in that mode), or 400 with `{"error": "..."}` when the network can't be joined.
 
 ### `POST /api/trust-certificate`
 

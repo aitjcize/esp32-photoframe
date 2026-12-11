@@ -5,6 +5,7 @@
 #include <zlib.h>
 
 #include "board_hal.h"
+#include "config_manager.h"
 #include "display_type.h"
 #include "epaper.h"
 #include "esp_heap_caps.h"
@@ -173,7 +174,8 @@ static esp_err_t decompress_gzip(const uint8_t *compressed, size_t compressed_si
     return ESP_OK;
 }
 
-esp_err_t splash_screen_display(void)
+// The splash art with a WiFi QR that joins the frame's hotspot with password
+static esp_err_t display_join_screen(const char *ap_password)
 {
     int width = BOARD_HAL_DISPLAY_WIDTH;
     int height = BOARD_HAL_DISPLAY_HEIGHT;
@@ -205,7 +207,6 @@ esp_err_t splash_screen_display(void)
     // WiFi QR code for the device's unique hotspot, password included: a
     // phone camera joins with it filled in
     const char *ap_ssid = get_setup_ap_ssid();
-    const char *ap_password = get_setup_ap_password();
     char wifi_qr_data[128];
     wifi_qr_payload(wifi_qr_data, sizeof(wifi_qr_data), ap_ssid, ap_password);
 
@@ -244,6 +245,16 @@ esp_err_t splash_screen_display(void)
     heap_caps_free(epd_buffer);
     ESP_LOGI(TAG, "Splash screen displayed successfully");
     return ESP_OK;
+}
+
+esp_err_t splash_screen_display(void)
+{
+    return display_join_screen(get_setup_ap_password());
+}
+
+esp_err_t splash_screen_display_hotspot(void)
+{
+    return display_join_screen(config_manager_get_hotspot_password());
 }
 
 esp_err_t splash_screen_display_setup_complete(const char *hostname)

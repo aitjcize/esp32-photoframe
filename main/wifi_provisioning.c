@@ -10,6 +10,7 @@
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_random.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -138,20 +139,34 @@ static esp_err_t provision_icon_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-// Handler for captive portal detection URLs
+// A phone's connectivity check: answered with a page that sends it to the
+// web UI (user_ctx, e.g. "/provision"), so the phone opens it on joining
 static esp_err_t captive_portal_handler(httpd_req_t *req)
 {
     ESP_LOGI(TAG, "Captive portal detection request: %s", req->uri);
 
-    // Redirect to /provision route
-    const char *success_response =
-        "<!DOCTYPE html><html><head>"
-        "<meta http-equiv='refresh' content='0;url=http://192.168.4.1/provision'>"
-        "</head><body>Success</body></html>";
-
+    char page[192];
+    snprintf(page, sizeof(page),
+             "<!DOCTYPE html><html><head>"
+             "<meta http-equiv='refresh' content='0;url=http://192.168.4.1%s'>"
+             "</head><body>Success</body></html>",
+             (const char *) req->user_ctx);
     httpd_resp_set_type(req, "text/html");
-    httpd_resp_send(req, success_response, strlen(success_response));
+    httpd_resp_sendstr(req, page);
     return ESP_OK;
+}
+
+void wifi_provisioning_register_captive_portal(httpd_handle_t server, const char *target)
+{
+    // iOS, Android and Windows connectivity checks
+    static const char *const uris[] = {"/hotspot-detect.html", "/generate_204", "/connecttest.txt"};
+    for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
+        httpd_uri_t u = {.uri = uris[i],
+                         .method = HTTP_GET,
+                         .handler = captive_portal_handler,
+                         .user_ctx = (void *) target};
+        httpd_register_uri_handler(server, &u);
+    }
 }
 
 // Error handler for 404 - acts as catch-all
@@ -193,7 +208,7 @@ static const char *auth_mode_str(wifi_auth_mode_t authmode)
     }
 }
 
-static esp_err_t provision_scan_handler(httpd_req_t *req)
+esp_err_t wifi_provisioning_scan_handler(httpd_req_t *req)
 {
     ESP_LOGI(TAG, "WiFi scan requested");
 
@@ -331,6 +346,7 @@ static esp_err_t provision_info_handler(httpd_req_t *req)
     cJSON_AddStringToObject(info, "static_netmask", config_manager_get_static_netmask());
     cJSON_AddStringToObject(info, "static_gateway", config_manager_get_static_gateway());
     cJSON_AddStringToObject(info, "dns_server", config_manager_get_dns_server());
+    cJSON_AddStringToObject(info, "wifi_mode", wifi_mode_name(config_manager_get_wifi_op_mode()));
     char *json = cJSON_PrintUnformatted(info);
     cJSON_Delete(info);
     if (!json) {
@@ -341,6 +357,55 @@ static esp_err_t provision_info_handler(httpd_req_t *req)
     httpd_resp_sendstr(req, json);
     free(json);
     return ESP_OK;
+}
+
+bool wifi_provisioning_test_sta(const char *ssid, const char *password)
+{
+    ESP_LOGI(TAG, "Testing WiFi connection in APSTA mode...");
+
+    // Switch to APSTA mode to test connection while keeping AP running
+    esp_wifi_set_mode(WIFI_MODE_APSTA);
+
+    // Configure STA with provided credentials
+    wifi_config_t sta_config = {0};
+    strncpy((char *) sta_config.sta.ssid, ssid, sizeof(sta_config.sta.ssid));
+    strncpy((char *) sta_config.sta.password, password, sizeof(sta_config.sta.password) - 1);
+    sta_config.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+    sta_config.sta.pmf_cfg.capable = true;
+    sta_config.sta.pmf_cfg.required = false;
+
+    esp_wifi_set_config(WIFI_IF_STA, &sta_config);
+
+    // Apply the just-saved IP configuration (static address or DHCP) so the
+    // connection test exercises it (#43).
+    wifi_manager_apply_ip_config();
+
+    // Disconnect first if already connected
+    esp_wifi_disconnect();
+
+    // Wait a bit for disconnect to complete
+    vTaskDelay(pdMS_TO_TICKS(100));
+
+    // Try to connect
+    esp_wifi_connect();
+
+    // Wait for connection result (with timeout)
+    EventBits_t bits =
+        xEventGroupWaitBits(wifi_manager_get_event_group(), WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,
+                            pdTRUE,               // Clear bits on exit
+                            pdFALSE,              // Wait for either bit
+                            pdMS_TO_TICKS(15000)  // 15 second timeout
+        );
+
+    if (!(bits & WIFI_CONNECTED_BIT)) {
+        ESP_LOGW(TAG, "Failed to connect to WiFi network: %s", ssid);
+
+        // Connection failed - switch back to AP-only mode
+        esp_wifi_disconnect();
+        esp_wifi_set_mode(WIFI_MODE_AP);
+        return false;
+    }
+    return true;
 }
 
 // A header's value, false when absent or too long for the buffer
@@ -383,11 +448,6 @@ static esp_err_t provision_save_handler(httpd_req_t *req)
     // the body, so any field appended after it (the #43 network settings) got
     // swallowed into the device name — and, via hostname sanitization, into
     // the mDNS name (e.g. "...-ipmode-dhcp.local").
-    if (!get_form_field(buf, "ssid", ssid, sizeof(ssid)) || ssid[0] == '\0') {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing SSID");
-        return ESP_FAIL;
-    }
-    get_form_field(buf, "password", password, sizeof(password));
     get_form_field(buf, "deviceName", device_name, sizeof(device_name));
 
     // Without a name, keep the current one: Wi-Fi setup reopened with the wake
@@ -399,6 +459,35 @@ static esp_err_t provision_save_handler(httpd_req_t *req)
                 DEVICE_NAME_MAX_LEN - 1);
         device_name[DEVICE_NAME_MAX_LEN - 1] = '\0';
     }
+
+    // The standalone hotspot (#90) joins no network: nothing to test. The
+    // frame restarts into it (app_main's setup loop sees it provisioned).
+    char mode_str[16] = {0};
+    wifi_op_mode_t mode = WIFI_OP_MODE_STA;
+    if (get_form_field(buf, "mode", mode_str, sizeof(mode_str)) &&
+        !wifi_mode_parse(mode_str, &mode)) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unknown mode");
+        return ESP_FAIL;
+    }
+    if (mode == WIFI_OP_MODE_HOTSPOT) {
+        config_manager_set_device_name(device_name);
+        // Keep this setup hotspot's password: same name, same password, so
+        // the phone that just set the frame up rejoins after the restart
+        config_manager_set_hotspot_password(get_setup_ap_password());
+        config_manager_set_wifi_op_mode(WIFI_OP_MODE_HOTSPOT);
+        ESP_LOGI(TAG, "Standalone hotspot chosen; device name: %s", device_name);
+        const char *response =
+            "<html><body><h1>Hotspot Mode Set!</h1>"
+            "<p>Device will restart in 3 seconds...</p></body></html>";
+        httpd_resp_send(req, response, strlen(response));
+        return ESP_OK;
+    }
+
+    if (!get_form_field(buf, "ssid", ssid, sizeof(ssid)) || ssid[0] == '\0') {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing SSID");
+        return ESP_FAIL;
+    }
+    get_form_field(buf, "password", password, sizeof(password));
 
     // Optional network settings (#43): static IP + DNS override, for networks
     // without DHCP. Validated here and applied below so the connection test
@@ -446,49 +535,8 @@ static esp_err_t provision_save_handler(httpd_req_t *req)
 
     ESP_LOGI(TAG, "Received WiFi credentials - SSID: %s", ssid);
     ESP_LOGI(TAG, "Device name: %s", device_name);
-    ESP_LOGI(TAG, "Testing WiFi connection in APSTA mode...");
 
-    // Switch to APSTA mode to test connection while keeping AP running
-    esp_wifi_set_mode(WIFI_MODE_APSTA);
-
-    // Configure STA with provided credentials
-    wifi_config_t sta_config = {0};
-    strncpy((char *) sta_config.sta.ssid, ssid, sizeof(sta_config.sta.ssid));
-    strncpy((char *) sta_config.sta.password, password, sizeof(sta_config.sta.password) - 1);
-    sta_config.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
-    sta_config.sta.pmf_cfg.capable = true;
-    sta_config.sta.pmf_cfg.required = false;
-
-    esp_wifi_set_config(WIFI_IF_STA, &sta_config);
-
-    // Apply the just-saved IP configuration (static address or DHCP) so the
-    // connection test exercises it (#43).
-    wifi_manager_apply_ip_config();
-
-    // Disconnect first if already connected
-    esp_wifi_disconnect();
-
-    // Wait a bit for disconnect to complete
-    vTaskDelay(pdMS_TO_TICKS(100));
-
-    // Try to connect
-    esp_wifi_connect();
-
-    // Wait for connection result (with timeout)
-    EventBits_t bits =
-        xEventGroupWaitBits(wifi_manager_get_event_group(), WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,
-                            pdTRUE,               // Clear bits on exit
-                            pdFALSE,              // Wait for either bit
-                            pdMS_TO_TICKS(15000)  // 15 second timeout
-        );
-
-    if (!(bits & WIFI_CONNECTED_BIT)) {
-        ESP_LOGW(TAG, "Failed to connect to WiFi network: %s", ssid);
-
-        // Connection failed - switch back to AP-only mode
-        esp_wifi_disconnect();
-        esp_wifi_set_mode(WIFI_MODE_AP);
-
+    if (!wifi_provisioning_test_sta(ssid, password)) {
         const char *error_response =
             "<html><body><h1>WiFi Connection Failed</h1>"
             "<p>Could not connect to the WiFi network. Please check your credentials and try "
@@ -518,6 +566,7 @@ static esp_err_t provision_save_handler(httpd_req_t *req)
     // Save device name
     config_manager_set_device_name(device_name);
     ESP_LOGI(TAG, "Device name saved: %s", device_name);
+    config_manager_set_wifi_op_mode(WIFI_OP_MODE_STA);
 
     const char *response =
         "<html><body><h1>WiFi Configured!</h1>"
@@ -534,10 +583,12 @@ esp_err_t wifi_provisioning_init(void)
     return ESP_OK;
 }
 
-esp_err_t wifi_provisioning_start_ap(void)
-{
-    ESP_LOGI(TAG, "Starting WiFi AP for provisioning");
+typedef const char *(*ap_password_fn)(void);
 
+// Bring up the WPA2 SoftAP on 192.168.4.1, its SSID from get_setup_ap_ssid()
+// and its password from get_password(), called once the radio is on
+static esp_err_t start_softap(ap_password_fn get_password)
+{
     // Stop WiFi first
     esp_wifi_stop();
 
@@ -547,9 +598,9 @@ esp_err_t wifi_provisioning_start_ap(void)
     // Configure WiFi AP with unique SSID
     const char *ap_ssid = get_setup_ap_ssid();
 
-    // Started hidden first: esp_random() needs the radio on before the
-    // password is drawn (get_setup_ap_password). Nothing can be set up in
-    // that moment either -- the setup server isn't running yet.
+    // Started hidden first: esp_random() needs the radio on before a
+    // password is drawn. Nothing can be set up in that moment either -- no
+    // server is running yet.
     wifi_config_t wifi_config = {
         .ap = {.channel = 1,
                .password = "",
@@ -566,7 +617,7 @@ esp_err_t wifi_provisioning_start_ap(void)
     // Then secure it: a password shown only on the frame's screen, so a
     // look-alike hotspot nearby can't be the one that is sent the home WiFi
     // password
-    const char *ap_password = get_setup_ap_password();
+    const char *ap_password = get_password();
     strlcpy((char *) wifi_config.ap.password, ap_password, sizeof(wifi_config.ap.password));
     wifi_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
     wifi_config.ap.ssid_hidden = 0;
@@ -597,6 +648,17 @@ esp_err_t wifi_provisioning_start_ap(void)
 
     ESP_LOGI(TAG, "WiFi AP started - SSID: %s", ap_ssid);
     ESP_LOGI(TAG, "AP IP address set to 192.168.4.1");
+    return ESP_OK;
+}
+
+esp_err_t wifi_provisioning_start_ap(void)
+{
+    ESP_LOGI(TAG, "Starting WiFi AP for provisioning");
+
+    esp_err_t err = start_softap(get_setup_ap_password);
+    if (err != ESP_OK) {
+        return err;
+    }
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
@@ -667,7 +729,7 @@ esp_err_t wifi_provisioning_start_ap(void)
         // WiFi scan handler
         httpd_uri_t scan_uri = {.uri = "/api/wifi/scan",
                                 .method = HTTP_GET,
-                                .handler = provision_scan_handler,
+                                .handler = wifi_provisioning_scan_handler,
                                 .user_ctx = NULL};
         httpd_register_uri_handler(provisioning_server, &scan_uri);
 
@@ -685,26 +747,7 @@ esp_err_t wifi_provisioning_start_ap(void)
                                       .user_ctx = NULL};
         httpd_register_uri_handler(provisioning_server, &keep_alive_uri);
 
-        // iOS captive portal detection
-        httpd_uri_t ios_captive = {.uri = "/hotspot-detect.html",
-                                   .method = HTTP_GET,
-                                   .handler = captive_portal_handler,
-                                   .user_ctx = NULL};
-        httpd_register_uri_handler(provisioning_server, &ios_captive);
-
-        // Android captive portal detection
-        httpd_uri_t android_captive = {.uri = "/generate_204",
-                                       .method = HTTP_GET,
-                                       .handler = captive_portal_handler,
-                                       .user_ctx = NULL};
-        httpd_register_uri_handler(provisioning_server, &android_captive);
-
-        // Windows captive portal detection
-        httpd_uri_t windows_captive = {.uri = "/connecttest.txt",
-                                       .method = HTTP_GET,
-                                       .handler = captive_portal_handler,
-                                       .user_ctx = NULL};
-        httpd_register_uri_handler(provisioning_server, &windows_captive);
+        wifi_provisioning_register_captive_portal(provisioning_server, "/provision");
 
         ESP_LOGI(TAG, "Provisioning web server started on http://192.168.4.1");
         ESP_LOGI(TAG, "Captive portal detection enabled for iOS/Android/Windows");
@@ -717,6 +760,35 @@ esp_err_t wifi_provisioning_start_ap(void)
     // Start DNS server for captive portal
     dns_server_start();
 
+    return ESP_OK;
+}
+
+// The standalone hotspot's password: kept from setup, or drawn on first use
+// (the radio is on by then) and kept, so phones rejoin it
+static bool s_hotspot_password_new;
+
+static const char *hotspot_password(void)
+{
+    s_hotspot_password_new = config_manager_get_hotspot_password()[0] == '\0';
+    if (s_hotspot_password_new) {
+        char password[SETUP_AP_PASSWORD_LEN + 1];
+        wifi_mode_make_password(password, SETUP_AP_PASSWORD_LEN, esp_random);
+        config_manager_set_hotspot_password(password);
+    }
+    return config_manager_get_hotspot_password();
+}
+
+esp_err_t wifi_provisioning_start_hotspot(bool *new_password)
+{
+    ESP_LOGI(TAG, "Starting the standalone hotspot");
+    esp_err_t err = start_softap(hotspot_password);
+    *new_password = s_hotspot_password_new;
+    if (err != ESP_OK) {
+        return err;
+    }
+    // Every name resolves to the frame, so the phone's connectivity check
+    // reaches it and opens the web UI
+    dns_server_start();
     return ESP_OK;
 }
 
@@ -737,6 +809,11 @@ esp_err_t wifi_provisioning_stop_ap(void)
 
 bool wifi_provisioning_is_provisioned(void)
 {
+    // The standalone hotspot needs no network credentials
+    if (config_manager_get_wifi_op_mode() == WIFI_OP_MODE_HOTSPOT) {
+        return true;
+    }
+
     char ssid[WIFI_SSID_MAX_LEN];
     char password[WIFI_PASS_MAX_LEN];
 

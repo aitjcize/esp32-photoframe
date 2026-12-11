@@ -7,6 +7,8 @@ import ProcessingControls from "./ProcessingControls.vue";
 import RotationSchedule from "./RotationSchedule.vue";
 import LastCrash from "./LastCrash.vue";
 import PanelSelect from "./PanelSelect.vue";
+import WifiModeCard from "./WifiModeCard.vue";
+import WifiNetworkPicker from "./WifiNetworkPicker.vue";
 import { isValidCron } from "../utils/cron";
 import { TIMEZONES } from "../data/timezones";
 import {
@@ -158,6 +160,11 @@ async function fetchDeviceTime() {
 async function syncTime() {
   syncingTime.value = true;
   try {
+    // A hotspot frame has no time server: it takes this device's clock
+    if (settingsStore.deviceSettings.wifiMode === "hotspot") {
+      await settingsStore.syncClockFromBrowser(Date.now, true);
+      return;
+    }
     const response = await fetch("/api/time/sync", { method: "POST" });
     if (response.ok) {
       const data = await response.json();
@@ -171,6 +178,9 @@ async function syncTime() {
     syncingTime.value = false;
   }
 }
+
+// The clock set from this device on loading a hotspot frame's settings
+watch(() => settingsStore.clockSets, fetchDeviceTime);
 
 onMounted(() => {
   fetchDeviceTime();
@@ -210,7 +220,11 @@ const rotationOptions = [
 ];
 
 const rotationModeOptions = computed(() => {
-  const options = [{ title: "URL - Fetch image from URL", value: "url" }];
+  // A standalone hotspot has no network to fetch an image from
+  const options =
+    settingsStore.deviceSettings.wifiMode === "hotspot"
+      ? []
+      : [{ title: "URL - Fetch image from URL", value: "url" }];
   if (appStore.systemInfo.sdcard_inserted || appStore.systemInfo.has_flash_storage) {
     options.unshift({ title: "Storage - Rotate through images", value: "storage" });
   }
@@ -557,14 +571,11 @@ async function performFactoryReset() {
               </v-col>
             </v-row>
 
-            <v-row>
+            <v-row v-if="settingsStore.deviceSettings.wifiMode !== 'hotspot'">
               <v-col cols="12" md="6">
-                <v-text-field
+                <WifiNetworkPicker
                   v-model="settingsStore.deviceSettings.wifiSsid"
                   label="WiFi SSID"
-                  variant="outlined"
-                  hint="Network name to connect to"
-                  persistent-hint
                 />
               </v-col>
               <v-col cols="12" md="6">
@@ -577,6 +588,12 @@ async function performFactoryReset() {
                   persistent-hint
                   placeholder="••••••••"
                 />
+              </v-col>
+            </v-row>
+
+            <v-row>
+              <v-col cols="12">
+                <WifiModeCard />
               </v-col>
             </v-row>
 
@@ -612,7 +629,11 @@ async function performFactoryReset() {
                   label="Device Time"
                   variant="outlined"
                   readonly
-                  hint="Click sync to update from NTP server"
+                  :hint="
+                    settingsStore.deviceSettings.wifiMode === 'hotspot'
+                      ? 'Click sync to set it from this device'
+                      : 'Click sync to update from NTP server'
+                  "
                   persistent-hint
                 >
                   <template #append-inner>
@@ -624,7 +645,11 @@ async function performFactoryReset() {
                       @click="syncTime"
                     >
                       <v-icon>mdi-sync</v-icon>
-                      <v-tooltip activator="parent" location="top">Sync NTP</v-tooltip>
+                      <v-tooltip activator="parent" location="top">{{
+                        settingsStore.deviceSettings.wifiMode === "hotspot"
+                          ? "Set from this device"
+                          : "Sync NTP"
+                      }}</v-tooltip>
                     </v-btn>
                   </template>
                 </v-text-field>

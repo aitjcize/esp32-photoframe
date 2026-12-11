@@ -8,6 +8,7 @@
 #include "config.h"
 #include "cron.h"
 #include "esp_err.h"
+#include "wifi_mode.h"
 
 esp_err_t config_manager_init(void);
 
@@ -53,6 +54,24 @@ const char *config_manager_get_wifi_ssid(void);
 void config_manager_set_wifi_password(const char *password);
 const char *config_manager_get_wifi_password(void);
 
+// WiFi operating mode (#90): STA, or the standalone hotspot
+void config_manager_set_wifi_op_mode(wifi_op_mode_t mode);
+wifi_op_mode_t config_manager_get_wifi_op_mode(void);
+
+// The standalone hotspot's password, "" until one is drawn and saved; setting
+// "" drops it, so the next hotspot start draws a new one
+void config_manager_set_hotspot_password(const char *password);
+const char *config_manager_get_hotspot_password(void);
+
+// The setup hotspot's password, kept until setup finishes; the same rules
+void config_manager_set_setup_password(const char *password);
+const char *config_manager_get_setup_password(void);
+
+// Whether the hotspot's password still has to be shown on the panel (drawn
+// when switching from the web UI or app, shown on the first hotspot start)
+void config_manager_set_hotspot_qr_pending(bool pending);
+bool config_manager_get_hotspot_qr_pending(void);
+
 // ============================================================================
 // Auto Rotate
 // ============================================================================
@@ -75,6 +94,7 @@ void config_manager_set_cron_rules_from_interval(int seconds);
 int config_manager_get_compiled_cron_rules(cron_rule_t *out, int max);
 
 void config_manager_set_rotation_mode(rotation_mode_t mode);
+// The rotation the frame runs: in hotspot mode always STORAGE (wifi_mode.h)
 rotation_mode_t config_manager_get_rotation_mode(void);
 
 // ============================================================================

@@ -37,6 +37,7 @@ const STATUS_TEXT = {
   403: "Forbidden",
   404: "Not Found",
   405: "Method Not Allowed",
+  409: "Conflict",
   429: "Too Many Requests",
   500: "Internal Server Error",
   502: "Bad Gateway",
@@ -400,8 +401,85 @@ export function createMockFrame({ profile = "e1002" } = {}) {
     return { image, thumbnail };
   }
 
+  // wifi_provisioning_scan_handler, served by both servers
+  function wifiScan(req, res) {
+    const best = new Map();
+    for (const ap of state.provision.aps) {
+      if (!ap.ssid) continue;
+      if (!best.has(ap.ssid) || ap.rssi > best.get(ap.ssid).rssi) best.set(ap.ssid, ap);
+    }
+    sendJson(res, JSON.stringify([...best.values()].sort((a, b) => b.rssi - a.rssi)));
+  }
+
   const routes = {
     "GET /api/system-info": (req, res) => sendJson(res, state.system),
+    "GET /api/wifi/scan": wifiScan,
+    // wifi_mode_handler (#90): a network is joined before anything changes;
+    // the restart into the new mode is immediate here
+    "POST /api/wifi/mode": async (req, res) => {
+      const json = parseJson(await readBody(req));
+      const mode = json?.mode;
+      if (mode !== "sta" && mode !== "hotspot") {
+        sendJson(res, { error: 'mode must be "sta" or "hotspot"' }, 400);
+        return;
+      }
+      if (mode === state.config.wifi_mode) {
+        sendJson(res, { status: "success", restart: false });
+        return;
+      }
+      if (mode === "sta") {
+        const ssid = typeof json.ssid === "string" ? json.ssid : "";
+        const typed = typeof json.password === "string" ? json.password : "";
+        // wifi_mode_sta_password: none typed keeps the saved network's
+        const password =
+          typed || (ssid === state.config.wifi_ssid ? (state.provision.joinable[ssid] ?? "") : "");
+        if (!ssid) {
+          sendJson(res, { error: "A WiFi network name is required" }, 400);
+          return;
+        }
+        if (state.provision.joinable[ssid] !== password) {
+          sendJson(
+            res,
+            {
+              error:
+                "Could not join that network. Check the name and password, and that it is a " +
+                "2.4 GHz network.",
+            },
+            400
+          );
+          return;
+        }
+        state.config.wifi_ssid = ssid;
+      }
+      state.config.wifi_mode = mode;
+      sendJson(res, {
+        status: "success",
+        restart: true,
+        ...(mode === "hotspot" ? { ssid: "PhotoFrame - A1B2C", password: "mockhotspot2" } : {}),
+      });
+    },
+    // time_set_handler: only a hotspot frame takes the browser's clock
+    "POST /api/time": async (req, res) => {
+      const timestamp = parseJson(await readBody(req))?.timestamp;
+      if (
+        state.config.wifi_mode !== "hotspot" ||
+        typeof timestamp !== "number" ||
+        timestamp < 1704067200
+      ) {
+        sendJson(
+          res,
+          { error: "The clock is set from the browser only in hotspot mode, to a time after 2024" },
+          409
+        );
+        return;
+      }
+      state.time.timestamp = Math.floor(timestamp);
+      state.time.wallClock = new Date(state.time.timestamp * 1000)
+        .toISOString()
+        .slice(0, 19)
+        .replace("T", " ");
+      sendJson(res, { status: "success" });
+    },
     "GET /api/battery": (req, res) => sendJson(res, state.battery),
     "POST /api/keep_alive": (req, res) => {
       state.keepAlives++;
@@ -774,14 +852,7 @@ export function createMockFrame({ profile = "e1002" } = {}) {
   const provisionRoutes = {
     "GET /api/keep_alive": (req, res) => sendJson(res, '{"status":"ok"}'),
     "GET /api/provision/info": (req, res) => sendJson(res, state.provision.info),
-    "GET /api/wifi/scan": (req, res) => {
-      const best = new Map();
-      for (const ap of state.provision.aps) {
-        if (!ap.ssid) continue;
-        if (!best.has(ap.ssid) || ap.rssi > best.get(ap.ssid).rssi) best.set(ap.ssid, ap);
-      }
-      sendJson(res, JSON.stringify([...best.values()].sort((a, b) => b.rssi - a.rssi)));
-    },
+    "GET /api/wifi/scan": wifiScan,
     "POST /save": async (req, res) => {
       const origin = req.headers.origin;
       if (origin !== undefined && !/^https?:\/\//i.test(origin)) {
@@ -796,6 +867,16 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       const body = await readBody(req);
       if (body.length === 0) throw new HttpError(400, "No data received");
       const form = new URLSearchParams(body.toString("utf8"));
+      const mode = form.get("mode") ?? "sta";
+      if (mode !== "sta" && mode !== "hotspot") throw new HttpError(400, "Unknown mode");
+      if (mode === "hotspot") {
+        state.provision.saved = {
+          mode,
+          deviceName: form.get("deviceName") || state.provision.info.device_name,
+        };
+        sendText(res, 200, "<html><body><h1>Hotspot Mode Set!</h1></body></html>");
+        return;
+      }
       const ssid = form.get("ssid");
       if (!ssid) throw new HttpError(400, "Missing SSID");
       const wantStatic = form.get("ipMode") === "static";

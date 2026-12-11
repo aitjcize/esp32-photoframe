@@ -364,6 +364,18 @@ TEST_F(ConfigApplyTest, WifiSsidAloneKeepsTheStoredPassword)
     EXPECT_STREQ(config_manager_get_wifi_password(), "rotated");
 }
 
+// A hotspot frame joins no network from the settings form: it would drop the
+// hotspot the request came over (#90)
+TEST_F(ConfigApplyTest, HotspotFrameIgnoresAWifiChange)
+{
+    config_manager_set_wifi_op_mode(WIFI_OP_MODE_HOTSPOT);
+    EXPECT_EQ(Apply(R"({"wifi_ssid":"NewNet","wifi_password":"newpass"})"), ESP_OK);
+    EXPECT_TRUE(g.wifi_connects.empty());
+    EXPECT_STREQ(config_manager_get_wifi_ssid(), "HomeNet");
+    EXPECT_STREQ(config_manager_get_wifi_password(), "homepass");
+    config_manager_set_wifi_op_mode(WIFI_OP_MODE_STA);
+}
+
 TEST_F(ConfigApplyTest, DisplaySettings)
 {
     EXPECT_EQ(Apply(R"({"display_orientation":"portrait","display_rotation_deg":180})"), ESP_OK);

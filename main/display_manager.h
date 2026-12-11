@@ -20,6 +20,18 @@ esp_err_t display_manager_lock(void);
 void display_manager_unlock(void);
 void display_manager_rotate_from_storage(void);
 const char *display_manager_get_current_image(void);
+// Another screen (the hotspot's join QR) was drawn over the picture; showing
+// or clearing anything through this module ends that
+void display_manager_note_overdrawn(void);
+bool display_manager_is_overdrawn(void);
+
+// Show again the picture the panel last showed (CURRENT_IMAGE_LINK), e.g.
+// after a screen drew over it. ESP_ERR_NOT_FOUND when there is none, or it
+// isn't a stored panel image (a JPEG original).
+esp_err_t display_manager_show_last(void);
+
+// Whether show_last() has a picture to draw (its file is still there)
+bool display_manager_last_restorable(void);
 void display_manager_initialize_paint(void);
 
 /**

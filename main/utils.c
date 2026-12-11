@@ -1258,22 +1258,14 @@ const char *get_device_id(void)
 
 const char *get_setup_ap_password(void)
 {
-    static char password[SETUP_AP_PASSWORD_LEN + 1];
-
-    if (password[0] == '\0') {
-        static const char alphabet[] = SETUP_AP_PASSWORD_ALPHABET;
-        const uint32_t n = sizeof(alphabet) - 1;
-        for (int i = 0; i < SETUP_AP_PASSWORD_LEN; i++) {
-            // Reject the top of the range so every character is equally likely
-            uint32_t r;
-            do {
-                r = esp_random();
-            } while (r >= UINT32_MAX - UINT32_MAX % n);
-            password[i] = alphabet[r % n];
-        }
-        password[SETUP_AP_PASSWORD_LEN] = '\0';
+    // Kept until setup finishes: a frame that fell asleep mid-setup comes back
+    // with the network its QR on the panel names
+    if (config_manager_get_setup_password()[0] == '\0') {
+        char password[SETUP_AP_PASSWORD_LEN + 1];
+        wifi_mode_make_password(password, SETUP_AP_PASSWORD_LEN, esp_random);
+        config_manager_set_setup_password(password);
     }
-    return password;
+    return config_manager_get_setup_password();
 }
 
 const char *get_setup_ap_ssid(void)

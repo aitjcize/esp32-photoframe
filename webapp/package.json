@@ -24,6 +24,7 @@
     "@aitjcize/epaper-image-convert": "^0.1.25",
     "@mdi/js": "^7.4.47",
     "pinia": "^2.1.7",
+    "qrcode-generator": "^2.0.4",
     "upng-js": "^2.1.0",
     "vue": "^3.5.24",
     "vue-router": "^4.3.0",

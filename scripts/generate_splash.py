@@ -86,7 +86,13 @@ def generate_qr_svg_path(data: str, module_size: int = QR_MODULE_SIZE) -> tuple:
     return " ".join(path_parts), size * module_size
 
 
-def generate_splash_svg(width: int, height: int) -> tuple:
+def wake_key_phrase(wake_key: str) -> str:
+    """The board's wake key as a sentence names it: "the Green Button", "Button 3"."""
+    key = html.escape(wake_key)
+    return key if wake_key.lower().startswith("button") else f"the {key}"
+
+
+def generate_splash_svg(width: int, height: int, wake_key: str) -> tuple:
     """Generate splash screen SVG. Returns (svg_content, wifi_qr_x, wifi_qr_y, wifi_qr_size)."""
     is_landscape = width > height
 
@@ -116,6 +122,9 @@ def generate_splash_svg(width: int, height: int) -> tuple:
 
     label_y = qr_y + app_qr_size * qr_scale + height * (0.06 if is_landscape else 0.03)
     label_size = max(12, height * (0.030 if is_landscape else 0.018))
+    # The frame may have gone to sleep with this screen still showing
+    hint_y = label_y + label_size * 2
+    hint_size = max(10, label_size * 0.85)
     title_y = icon_y + icon_scale * 0.55
     title_size = max(18, height * L["title_size"])
     subtitle_size = max(10, height * L["subtitle_size"])
@@ -184,6 +193,9 @@ def generate_splash_svg(width: int, height: int) -> tuple:
   <text x="{int(app_qr_x) + wifi_placeholder_size / 2}" y="{label_y}"
         text-anchor="middle" font-family="sans-serif" font-size="{label_size}"
         fill="#f0e4d0" fill-opacity="0.8">Scan to download app</text>
+
+  <text x="{width / 2}" y="{hint_y}" text-anchor="middle" font-family="sans-serif"
+        font-size="{hint_size}" fill="#f4c896">WiFi not found? Press {wake_key_phrase(wake_key)} to wake the frame.</text>
 
 </svg>"""
     return svg, wifi_placeholder_x, wifi_placeholder_y, wifi_placeholder_size
@@ -349,8 +361,7 @@ def generate_wifi_rejected_svg(width: int, height: int, wake_key: str) -> tuple:
     title_size = max(18, height * L["title_size"])
     line_size = max(12, height * L["subtitle_size"] * 1.15)
     line_gap = line_size * 1.6
-    key = html.escape(wake_key)
-    key = key if wake_key.lower().startswith("button") else f"the {key}"
+    key = wake_key_phrase(wake_key)
     lines = [
         "The frame keeps your Wi-Fi password and tries again every minute.",
         f"To set up Wi-Fi again, hold {key} for 5 seconds.",
@@ -453,7 +464,7 @@ def main():
     # Generate both splash screens
     wake_key = BOARD_WAKE_KEY[args.board]
     screens = [
-        ("splash", generate_splash_svg),
+        ("splash", lambda w, h: generate_splash_svg(w, h, wake_key)),
         ("setup_complete", generate_setup_complete_svg),
         ("wifi_rejected", lambda w, h: generate_wifi_rejected_svg(w, h, wake_key)),
     ]

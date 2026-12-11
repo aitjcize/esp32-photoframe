@@ -65,6 +65,8 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 // direct-display upload stages its thumbnail under the same name.
 #define CURRENT_THUMB_UPLOAD_PATH FS_MOUNT_POINT "/.current_thumb.tmp"
 #define CURRENT_JPG_PATH FS_MOUNT_POINT "/.current.jpg"
+// A pushed JPEG's original; .current.jpg holds only its thumbnail (SD only)
+#define CURRENT_JPG_SRC_PATH FS_MOUNT_POINT "/.current.src.jpg"
 #define CURRENT_BMP_PATH FS_MOUNT_POINT "/.current.bmp"
 #define CURRENT_PNG_PATH FS_MOUNT_POINT "/.current.png"
 #define CURRENT_EPD_PATH FS_MOUNT_POINT "/.current.epdgz"
@@ -123,6 +125,15 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 // WiFi
 #define NVS_WIFI_SSID_KEY "wifi_ssid"
 #define NVS_WIFI_PASS_KEY "wifi_pass"
+// WiFi operating mode (wifi_op_mode_t, #90), STA when unset
+#define NVS_WIFI_OP_MODE_KEY "wifi_op_mode"
+// The standalone hotspot's WPA2 password: drawn once, kept so phones rejoin
+#define NVS_HOTSPOT_PASS_KEY "hotspot_pass"
+// Set while that password still has to be shown as a join QR on the panel
+#define NVS_HOTSPOT_QR_KEY "hotspot_qr"
+// The setup hotspot's password, kept until setup finishes so the QR left on
+// the panel of a frame that fell asleep mid-setup still works
+#define NVS_SETUP_PASS_KEY "setup_pass"
 
 // General
 #define NVS_NAMESPACE "photoframe"

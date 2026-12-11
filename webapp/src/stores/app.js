@@ -238,7 +238,12 @@ export const useAppStore = defineStore("app", () => {
     }
   }
 
+  // Set once the frame restarts onto another network (#90): nothing at this
+  // address to keep awake, and no "asleep" hint over the joining details
+  const frameMoved = ref(false);
+
   async function keepAlive() {
+    if (frameMoved.value) return true;
     try {
       const response = await fetch(`${API_BASE}/api/keep_alive`, { method: "POST" });
       return response.ok;
@@ -291,5 +296,6 @@ export const useAppStore = defineStore("app", () => {
     rotateNow,
     keepAlive,
     loadSystemInfo,
+    frameMoved,
   };
 });

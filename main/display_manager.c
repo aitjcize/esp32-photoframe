@@ -16,6 +16,7 @@
 #include "board_hal.h"
 #include "config.h"
 #include "config_manager.h"
+#include "display_flow.h"
 #include "display_type.h"
 #include "epaper.h"
 #include "esp_heap_caps.h"
@@ -26,6 +27,7 @@
 #include "freertos/semphr.h"
 #include "image_pick.h"
 #include "nvs.h"
+#include "processing_settings.h"
 #include "storage.h"
 #include "utils.h"
 #include "zlib.h"
@@ -53,6 +55,8 @@ static UWORD display_white_color(void)
 
 static SemaphoreHandle_t display_mutex = NULL;
 static char current_image[64] = {0};
+// Another screen (the hotspot's join QR) is on the panel instead of a picture
+static volatile bool s_overdrawn = false;
 static char last_displayed_image[256] = {0};  // Internal state: last displayed image path
 
 static uint8_t *epd_image_buffer = NULL;
@@ -91,6 +95,13 @@ static void save_last_displayed_image(const char *filename)
     }
 
     ESP_LOGI(TAG, "Saved last displayed image: %s", last_displayed_image);
+}
+
+// Every picture or clear this module puts on the panel goes through here
+static void display_panel(void)
+{
+    epaper_display(epd_image_buffer);
+    s_overdrawn = false;
 }
 
 // Helper function to create link file pointing to current image
@@ -319,7 +330,7 @@ esp_err_t display_manager_show_image(const char *filename)
     draw_low_battery_badge();
 
     ESP_LOGI(TAG, "Calling epaper_display...");
-    epaper_display(epd_image_buffer);
+    display_panel();
     ESP_LOGI(TAG, "epaper_display returned successfully");
 
     ESP_LOGI(TAG, "E-paper display update complete");
@@ -369,7 +380,7 @@ esp_err_t display_manager_show_rgb_buffer(const uint8_t *rgb_buffer, int width, 
     draw_low_battery_badge();
 
     ESP_LOGI(TAG, "Calling epaper_display...");
-    epaper_display(epd_image_buffer);
+    display_panel();
     ESP_LOGI(TAG, "epaper_display returned successfully");
 
     ESP_LOGI(TAG, "E-paper display update complete");
@@ -555,7 +566,7 @@ esp_err_t display_manager_end_rgb_stream(bool show, const display_publish_t *pub
         draw_low_battery_badge();
 
         ESP_LOGI(TAG, "Starting e-paper display update (this takes ~30 seconds)");
-        epaper_display(epd_image_buffer);
+        display_panel();
         ESP_LOGI(TAG, "E-paper display update complete");
 
         if (record) {
@@ -582,7 +593,7 @@ esp_err_t display_manager_clear(void)
     }
 
     epaper_clear(epd_image_buffer, EPD_7IN3E_WHITE);
-    epaper_display(epd_image_buffer);
+    display_panel();
 
     // Remove the current image link so API returns 404
     unlink(CURRENT_IMAGE_LINK);
@@ -615,7 +626,7 @@ esp_err_t display_manager_show_calibration(void)
     }
 
     // Display the buffer
-    epaper_display(epd_image_buffer);
+    display_panel();
 
     xSemaphoreGive(display_mutex);
 
@@ -638,6 +649,56 @@ bool display_manager_is_busy(void)
 const char *display_manager_get_current_image(void)
 {
     return current_image;
+}
+
+void display_manager_note_overdrawn(void)
+{
+    s_overdrawn = true;
+}
+
+bool display_manager_is_overdrawn(void)
+{
+    return s_overdrawn;
+}
+
+static bool read_current_link(char *path, size_t size)
+{
+    FILE *fp = fopen(CURRENT_IMAGE_LINK, "r");
+    if (!fp) {
+        return false;
+    }
+    bool read = fgets(path, size, fp) != NULL;
+    fclose(fp);
+    path[strcspn(path, "\n")] = '\0';
+    return read;
+}
+
+bool display_manager_last_restorable(void)
+{
+    char path[512] = {0};
+    return read_current_link(path, sizeof(path)) && display_flow_restorable(path);
+}
+
+esp_err_t display_manager_show_last(void)
+{
+    char path[512] = {0};
+    if (!read_current_link(path, sizeof(path))) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    if (display_flow_replayable(path)) {
+        return display_manager_show_image(path);
+    }
+    // A pushed PNG or JPEG keeps only its original: processed again. The link
+    // never names the thumbnail kept beside a pushed EPDGZ.
+    image_format_t format;
+    const char *source = display_flow_reprocessable(path, &format);
+    if (source) {
+        // Published under its own name, so the link stays for the next time
+        display_publish_t pub = {.display_name = path};
+        return display_flow_stream_file(source, format,
+                                        processing_settings_get_dithering_algorithm(), &pub, false);
+    }
+    return ESP_ERR_NOT_FOUND;
 }
 
 static void rotate_sequential(char **enabled_albums, int album_count)

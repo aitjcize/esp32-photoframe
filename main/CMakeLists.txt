@@ -47,6 +47,7 @@ set(SOURCES
     "wake_policy.c"
     "wifi_qr.c"
     "wifi_manager.c"
+    "wifi_mode.c"
     "wifi_provisioning.c"
     "wifi_retry_policy.c"
 )

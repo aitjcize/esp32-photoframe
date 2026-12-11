@@ -145,7 +145,9 @@ TEST_F(DisplayFlowTest, StageFileFailureConsumesSource)
 
 // --- display_flow_retire_source -------------------------------------------
 
-TEST_F(DisplayFlowTest, RetireJpgKeepsOriginalAsThumbnail)
+// A JPEG's original is kept apart from .current.jpg, which only ever holds a
+// thumbnail; current_image serves the original when there is none
+TEST_F(DisplayFlowTest, RetireJpgKeepsOriginalForCurrentImage)
 {
     Touch(CURRENT_PNG_PATH, "stale-png");
     Touch(CURRENT_JPG_PATH, "stale-thumb");
@@ -155,14 +157,22 @@ TEST_F(DisplayFlowTest, RetireJpgKeepsOriginalAsThumbnail)
 
     display_flow_retire_source(src.c_str(), IMAGE_FORMAT_JPG, false);
 
-    EXPECT_EQ(ReadAll(CURRENT_JPG_PATH), "jpeg-original");
+    EXPECT_FALSE(Exists(CURRENT_JPG_PATH));
+    EXPECT_EQ(ReadAll(CURRENT_JPG_SRC_PATH), "jpeg-original");
+    WriteLink(CURRENT_JPG_PATH);
+    Served served = ServeCurrent();
+    ASSERT_TRUE(served.ok);
+    EXPECT_EQ(served.content, "jpeg-original");
+    EXPECT_EQ(served.type, "image/jpeg");
     EXPECT_FALSE(Exists(src));
     EXPECT_FALSE(Exists(CURRENT_PNG_PATH));
     EXPECT_FALSE(Exists(CURRENT_BMP_PATH));
     EXPECT_FALSE(Exists(CURRENT_EPD_PATH));
 }
 
-TEST_F(DisplayFlowTest, RetireJpgWithFreshThumbnailDropsOriginal)
+// The thumbnail serves the preview; the original stays beside it, to be
+// drawn again (#90), until the next image replaces both
+TEST_F(DisplayFlowTest, RetireJpgWithFreshThumbnailKeepsOriginalBeside)
 {
     Touch(CURRENT_JPG_PATH, "fresh-thumb");
     std::string src = Upload("jpeg-original");
@@ -170,6 +180,25 @@ TEST_F(DisplayFlowTest, RetireJpgWithFreshThumbnailDropsOriginal)
     display_flow_retire_source(src.c_str(), IMAGE_FORMAT_JPG, true);
 
     EXPECT_EQ(ReadAll(CURRENT_JPG_PATH), "fresh-thumb");
+    EXPECT_EQ(ReadAll(CURRENT_JPG_SRC_PATH), "jpeg-original");
+    EXPECT_FALSE(Exists(src));
+    image_format_t format;
+    EXPECT_STREQ(display_flow_reprocessable(CURRENT_JPG_PATH, &format), CURRENT_JPG_SRC_PATH);
+
+    display_flow_retire_source(Upload("next").c_str(), IMAGE_FORMAT_PNG, false);
+    EXPECT_FALSE(Exists(CURRENT_JPG_SRC_PATH));
+
+    Touch(CURRENT_JPG_SRC_PATH, "stale");
+    display_flow_drop_stale_current(CURRENT_EPD_PATH, false);
+    EXPECT_FALSE(Exists(CURRENT_JPG_SRC_PATH));
+}
+
+TEST_F(DisplayFlowTest, RetireJpgOnMemFsKeepsNoOriginal)
+{
+    test_storage_persistent = false;
+    std::string src = Upload("jpeg-original");
+    display_flow_retire_source(src.c_str(), IMAGE_FORMAT_JPG, true);
+    EXPECT_FALSE(Exists(CURRENT_JPG_SRC_PATH));
     EXPECT_FALSE(Exists(src));
 }
 
@@ -521,6 +550,59 @@ TEST_F(DisplayFlowTest, StreamFileReportsUnreadableSources)
                                        nullptr, true),
               ESP_OK);
     EXPECT_FALSE(Exists(path));
+}
+
+// A hotspot session puts the last picture back on the panel (#90): one drawn
+// as it is stored, never an original that was processed for the panel
+TEST(DisplayFlowReplayableTest, ImagesDrawnAsStoredOnly)
+{
+    for (std::string path :
+         {std::string(FS_MOUNT_POINT "/.current.epdgz"),
+          std::string(FS_MOUNT_POINT "/.current.bmp"), std::string(IMAGE_DIRECTORY "/Trips/a.PNG"),
+          std::string(IMAGE_DIRECTORY "/Trips/b.bmp"),
+          std::string(IMAGE_DIRECTORY "/Downloads/c.epdgz")}) {
+        EXPECT_TRUE(display_flow_replayable(path.c_str())) << path;
+    }
+    for (std::string path :
+         {std::string(FS_MOUNT_POINT "/.current.png"), std::string(FS_MOUNT_POINT "/.current.jpg"),
+          std::string(IMAGE_DIRECTORY "/a.jpg"), std::string(IMAGE_DIRECTORY "x/a.png"),
+          std::string(FS_MOUNT_POINT "/noext"), std::string("")}) {
+        EXPECT_FALSE(display_flow_replayable(path.c_str())) << path;
+    }
+    EXPECT_FALSE(display_flow_replayable(nullptr));
+}
+
+// The hotspot's QR goes on the panel only when the picture can come back: a
+// link to a file that is gone (deleted by older firmware) can't (#90)
+TEST_F(DisplayFlowTest, RestorableOnlyWithItsFileThere)
+{
+    EXPECT_FALSE(display_flow_restorable(CURRENT_EPD_PATH));
+    Touch(CURRENT_EPD_PATH, "epd");
+    EXPECT_TRUE(display_flow_restorable(CURRENT_EPD_PATH));
+
+    // A .current.jpg alone is a thumbnail (older firmware dropped originals)
+    Touch(CURRENT_JPG_PATH, "thumb");
+    EXPECT_FALSE(display_flow_restorable(CURRENT_JPG_PATH));
+    Touch(CURRENT_JPG_SRC_PATH, "jpeg-original");
+    EXPECT_TRUE(display_flow_restorable(CURRENT_JPG_PATH));
+
+    EXPECT_FALSE(display_flow_restorable(FS_MOUNT_POINT "/elsewhere.jpg"));
+    EXPECT_FALSE(display_flow_restorable(nullptr));
+}
+
+// ...while a pushed PNG or JPEG original is processed again (#90)
+TEST_F(DisplayFlowTest, PushedOriginalsAreProcessedAgain)
+{
+    image_format_t format = IMAGE_FORMAT_BMP;
+    EXPECT_STREQ(display_flow_reprocessable(FS_MOUNT_POINT "/.current.png", &format),
+                 CURRENT_PNG_PATH);
+    EXPECT_EQ(format, IMAGE_FORMAT_PNG);
+    EXPECT_STREQ(display_flow_reprocessable(FS_MOUNT_POINT "/.current.jpg", &format),
+                 CURRENT_JPG_SRC_PATH);
+    EXPECT_EQ(format, IMAGE_FORMAT_JPG);
+    EXPECT_EQ(display_flow_reprocessable(FS_MOUNT_POINT "/.current.epdgz", &format), nullptr);
+    EXPECT_EQ(display_flow_reprocessable(IMAGE_DIRECTORY "/Trips/a.jpg", &format), nullptr);
+    EXPECT_EQ(display_flow_reprocessable(nullptr, &format), nullptr);
 }
 
 }  // namespace

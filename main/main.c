@@ -220,13 +220,17 @@ static esp_err_t connect_to_wifi(void)
 // How long the wake key is held to open Wi-Fi setup
 #define WIFI_SETUP_HOLD_MS 5000
 
-// The owner held the wake key: drop the Wi-Fi credentials (nothing else) and
-// restart into captive-portal provisioning. Never done on the frame's own: an
-// access point posing under the network's name can reject the password on
-// purpose, and the setup AP is open. Does not return.
+// The owner held the wake key: drop the Wi-Fi credentials and hotspot mode
+// (nothing else) and restart into captive-portal provisioning, where a phone
+// joins from the new QR (also a hotspot frame's way to let in another phone).
+// Never done on the frame's own: an access point posing under the network's
+// name can reject the password on purpose. Does not return.
 static void forget_wifi_and_reprovision(void)
 {
     ESP_LOGW(TAG, "Wake key held - clearing WiFi credentials");
+    config_manager_set_wifi_op_mode(WIFI_OP_MODE_STA);
+    // Setup draws a new password, shutting out phones that knew the old one
+    config_manager_set_setup_password("");
     nvs_handle_t nvs_handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
         nvs_erase_key(nvs_handle, NVS_WIFI_SSID_KEY);
@@ -456,6 +460,66 @@ static void log_wall_clock(const char *label)
     ESP_LOGI(TAG, "Wall-clock (%s): %s (epoch %ld)", label, buf, (long) now);
 }
 
+// A hotspot session ends with the frame going to sleep: put the photo back if
+// the join QR is still on the panel
+static void restore_photo_before_sleep(void)
+{
+    if (display_manager_is_overdrawn() && display_manager_show_last() != ESP_OK) {
+        display_manager_rotate_from_storage();
+    }
+    config_manager_set_hotspot_qr_pending(false);
+}
+
+// The join QR on the panel, with the picture put back when the frame sleeps.
+// One that failed to draw stays pending, for the next start.
+static void show_hotspot_qr(void)
+{
+    // A frame that stays awake may rotate meanwhile: hold the panel
+    if (display_manager_lock() != ESP_OK) {
+        ESP_LOGW(TAG, "Panel busy; the hotspot's QR code waits for the next start");
+        return;
+    }
+    esp_err_t err = splash_screen_display_hotspot();
+    if (err == ESP_OK) {
+        display_manager_note_overdrawn();
+    }
+    display_manager_unlock();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Could not show the hotspot's QR code - trying again next start");
+        return;
+    }
+    power_manager_set_before_sleep(restore_photo_before_sleep);
+}
+
+// Standalone hotspot mode (#90), on a wake-key wake or power-on: the WPA2
+// hotspot with the full web UI, the picture left on the panel (phones that
+// joined before rejoin). A password not shown on the panel yet is, as a join
+// QR, until the session ends. No home network, so no time sync, Home
+// Assistant or update check; the web UI sets the clock.
+static void start_standalone_hotspot(void)
+{
+    // Long enough to join and use the web UI before the frame sleeps
+    power_manager_set_auto_sleep_timeout(OOBE_AUTO_SLEEP_TIMEOUT_SEC);
+    bool new_password = false;
+    if (wifi_provisioning_start_hotspot(&new_password) != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to start the hotspot - going to sleep");
+        power_manager_enter_sleep();
+    }
+    bool pending = config_manager_get_hotspot_qr_pending();
+    // The picture comes back only from a file that outlives the restart
+    bool can_restore = storage_has_persistent_storage() && display_manager_last_restorable();
+    bool still_pending =
+        wifi_mode_show_hotspot_qr(new_password, pending, can_restore, show_hotspot_qr);
+    if (still_pending != pending) {
+        config_manager_set_hotspot_qr_pending(still_pending);
+    }
+
+    xTaskCreate(button_task, "button_task", 8192, NULL, 5, NULL);
+    ESP_ERROR_CHECK(http_server_init());
+    http_server_set_ready();
+    ESP_LOGI(TAG, "Standalone hotspot %s up: web UI on http://192.168.4.1", get_setup_ap_ssid());
+}
+
 void deep_sleep_wake_main(wakeup_source_t wakeup_src)
 {
     bool is_button_wake = (wakeup_src == WAKEUP_SOURCE_ROTATE_BUTTON);
@@ -487,8 +551,9 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
     bool update_check_due = config_manager_get_auto_update() && ota_should_check_daily();
 
     // Initialize WiFi if needed (URL mode always needs it, SD card mode only if
-    // HA is configured or the daily update check is due)
-    if (rotation_mode == ROTATION_MODE_URL || ha_configured || update_check_due) {
+    // HA is configured or the daily update check is due; never in hotspot mode)
+    if (wifi_mode_wake_needs_wifi(config_manager_get_wifi_op_mode(), rotation_mode, ha_configured,
+                                  update_check_due)) {
         ESP_LOGI(TAG, "Initializing WiFi for %s",
                  rotation_mode == ROTATION_MODE_URL ? "URL rotation"
                  : ha_configured                    ? "HA battery post"
@@ -808,10 +873,12 @@ void app_main(void)
     ESP_LOGI(TAG, "Initializing periodic tasks...");
     ESP_ERROR_CHECK(periodic_tasks_init());
 
-    // Register SNTP sync as a daily task
-    ESP_ERROR_CHECK(
-        periodic_tasks_register(SNTP_TASK_NAME, sntp_sync_periodic_callback, 24 * 60 * 60));
-    ESP_LOGI(TAG, "Registered SNTP sync as daily task");
+    // Register SNTP sync as a daily task; a hotspot frame has no network
+    if (wifi_mode_has_network(config_manager_get_wifi_op_mode())) {
+        ESP_ERROR_CHECK(
+            periodic_tasks_register(SNTP_TASK_NAME, sntp_sync_periodic_callback, 24 * 60 * 60));
+        ESP_LOGI(TAG, "Registered SNTP sync as daily task");
+    }
 
     ESP_ERROR_CHECK(image_processor_init());
 
@@ -926,18 +993,27 @@ void app_main(void)
                 vTaskDelay(pdMS_TO_TICKS(1000));
             }
 
-            // Set flag to show setup-complete screen after restart
-            nvs_handle_t nvs_handle;
-            if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-                nvs_set_u8(nvs_handle, NVS_SETUP_COMPLETE_KEY, 1);
-                nvs_commit(nvs_handle);
-                nvs_close(nvs_handle);
+            // Set flag to show setup-complete screen after restart. Not for
+            // the standalone hotspot: its own screen carries the join QR.
+            if (config_manager_get_wifi_op_mode() == WIFI_OP_MODE_STA) {
+                nvs_handle_t nvs_handle;
+                if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+                    nvs_set_u8(nvs_handle, NVS_SETUP_COMPLETE_KEY, 1);
+                    nvs_commit(nvs_handle);
+                    nvs_close(nvs_handle);
+                }
             }
 
-            ESP_LOGI(TAG, "WiFi credentials saved! Restarting...");
+            config_manager_set_setup_password("");
+            ESP_LOGI(TAG, "Setup saved! Restarting...");
             vTaskDelay(pdMS_TO_TICKS(3000));
             esp_restart();
         }
+    }
+
+    if (config_manager_get_wifi_op_mode() == WIFI_OP_MODE_HOTSPOT) {
+        start_standalone_hotspot();
+        return;
     }
 
     esp_err_t wifi_err = connect_to_wifi();

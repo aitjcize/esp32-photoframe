@@ -25,6 +25,10 @@ static int display_rotation_deg = BOARD_HAL_DISPLAY_ROTATION_DEG;
 static bool auto_update = false;  // Install firmware releases found by the daily check
 static char wifi_ssid[WIFI_SSID_MAX_LEN] = {0};
 static char wifi_password[WIFI_PASS_MAX_LEN] = {0};
+static wifi_op_mode_t wifi_op_mode = WIFI_OP_MODE_STA;
+static char hotspot_password[SETUP_AP_PASSWORD_LEN + 1] = {0};
+static char setup_password[SETUP_AP_PASSWORD_LEN + 1] = {0};
+static bool hotspot_qr_pending = false;
 
 // Advanced network settings (collapsed section in the UI): custom NTP server,
 // static IP instead of DHCP, and DNS override
@@ -156,6 +160,15 @@ static void cron_from_legacy_interval(int seconds, char *out, size_t out_len)
     }
 }
 
+static void load_ap_password(nvs_handle_t nvs_handle, const char *key, char *dest)
+{
+    size_t len = SETUP_AP_PASSWORD_LEN + 1;
+    if (nvs_get_str(nvs_handle, key, dest, &len) != ESP_OK ||
+        strlen(dest) != SETUP_AP_PASSWORD_LEN) {
+        dest[0] = '\0';
+    }
+}
+
 esp_err_t config_manager_init(void)
 {
     ESP_LOGI(TAG, "Initializing config manager");
@@ -175,6 +188,10 @@ esp_err_t config_manager_init(void)
     // persistent storage, the image URL where it doesn't (storage mode has
     // nothing to rotate there, and can't be selected)
     rotation_mode = storage_has_persistent_storage() ? ROTATION_MODE_STORAGE : ROTATION_MODE_URL;
+    wifi_op_mode = WIFI_OP_MODE_STA;
+    hotspot_password[0] = '\0';
+    setup_password[0] = '\0';
+    hotspot_qr_pending = false;
 
     nvs_handle_t nvs_handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs_handle) == ESP_OK) {
@@ -281,6 +298,20 @@ esp_err_t config_manager_init(void)
         size_t wifi_pass_len = WIFI_PASS_MAX_LEN;
         if (nvs_get_str(nvs_handle, NVS_WIFI_PASS_KEY, wifi_password, &wifi_pass_len) == ESP_OK) {
             ESP_LOGI(TAG, "Loaded WiFi password from NVS (length: %zu)", wifi_pass_len);
+        }
+
+        uint8_t stored_op_mode = WIFI_OP_MODE_STA;
+        if (nvs_get_u8(nvs_handle, NVS_WIFI_OP_MODE_KEY, &stored_op_mode) == ESP_OK &&
+            stored_op_mode == WIFI_OP_MODE_HOTSPOT) {
+            wifi_op_mode = WIFI_OP_MODE_HOTSPOT;
+        }
+        ESP_LOGI(TAG, "WiFi mode: %s", wifi_mode_name(wifi_op_mode));
+
+        load_ap_password(nvs_handle, NVS_HOTSPOT_PASS_KEY, hotspot_password);
+        load_ap_password(nvs_handle, NVS_SETUP_PASS_KEY, setup_password);
+        uint8_t stored_qr_pending = 0;
+        if (nvs_get_u8(nvs_handle, NVS_HOTSPOT_QR_KEY, &stored_qr_pending) == ESP_OK) {
+            hotspot_qr_pending = stored_qr_pending != 0;
         }
 
         // Auto Rotate
@@ -775,6 +806,88 @@ const char *config_manager_get_wifi_password(void)
 {
     return wifi_password;
 }
+
+void config_manager_set_wifi_op_mode(wifi_op_mode_t mode)
+{
+    wifi_op_mode = mode;
+
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        nvs_set_u8(nvs_handle, NVS_WIFI_OP_MODE_KEY, (uint8_t) mode);
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+    }
+
+    ESP_LOGI(TAG, "WiFi mode set to: %s", wifi_mode_name(mode));
+}
+
+wifi_op_mode_t config_manager_get_wifi_op_mode(void)
+{
+    return wifi_op_mode;
+}
+
+// A hotspot password, SETUP_AP_PASSWORD_LEN characters or "" for none: one
+// of any other length is neither saved nor loaded, so a new one is drawn
+static void save_ap_password(const char *key, char *dest, const char *password)
+{
+    if (password == NULL || (password[0] && strlen(password) != SETUP_AP_PASSWORD_LEN)) {
+        ESP_LOGE(TAG, "Hotspot password must be %d characters", SETUP_AP_PASSWORD_LEN);
+        return;
+    }
+    strlcpy(dest, password, SETUP_AP_PASSWORD_LEN + 1);
+
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        if (dest[0]) {
+            nvs_set_str(nvs_handle, key, dest);
+        } else {
+            nvs_erase_key(nvs_handle, key);
+        }
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+    }
+}
+
+void config_manager_set_hotspot_password(const char *password)
+{
+    save_ap_password(NVS_HOTSPOT_PASS_KEY, hotspot_password, password);
+}
+
+const char *config_manager_get_hotspot_password(void)
+{
+    return hotspot_password;
+}
+
+void config_manager_set_setup_password(const char *password)
+{
+    save_ap_password(NVS_SETUP_PASS_KEY, setup_password, password);
+}
+
+const char *config_manager_get_setup_password(void)
+{
+    return setup_password;
+}
+
+void config_manager_set_hotspot_qr_pending(bool pending)
+{
+    hotspot_qr_pending = pending;
+
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        if (pending) {
+            nvs_set_u8(nvs_handle, NVS_HOTSPOT_QR_KEY, 1);
+        } else {
+            nvs_erase_key(nvs_handle, NVS_HOTSPOT_QR_KEY);
+        }
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+    }
+}
+
+bool config_manager_get_hotspot_qr_pending(void)
+{
+    return hotspot_qr_pending;
+}
 // ============================================================================
 // Auto Rotate
 // ============================================================================
@@ -870,8 +983,9 @@ void config_manager_set_rotation_mode(rotation_mode_t mode)
 
 rotation_mode_t config_manager_get_rotation_mode(void)
 {
-    return rotation_mode;
+    return wifi_mode_rotation(rotation_mode, wifi_op_mode);
 }
+
 // ============================================================================
 // Auto Rotate - SDCARD
 // ============================================================================

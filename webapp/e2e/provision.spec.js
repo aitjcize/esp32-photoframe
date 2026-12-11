@@ -77,6 +77,21 @@ test.describe("WiFi setup page @mock", () => {
     await expect(page.getByText("http://living-room.local")).toBeVisible();
   });
 
+  test("standalone hotspot asks only for a name and saves the mode (#90)", async ({
+    page,
+    mock,
+  }) => {
+    await openSetup(page);
+    await page.getByRole("button", { name: "Standalone hotspot" }).click();
+    await expect(ssidField(page)).toHaveCount(0);
+    await expect(page.getByLabel("WiFi Password")).toHaveCount(0);
+    await page.getByLabel("Device Name").fill("Booth");
+    await page.getByRole("button", { name: "Use Standalone Hotspot" }).click();
+
+    await expect(page.getByText("Hotspot mode set!")).toBeVisible();
+    expect((await mock.state()).provision.saved).toEqual({ mode: "hotspot", deviceName: "Booth" });
+  });
+
   test("a typed network name works as well as a picked one", async ({ page, mock }) => {
     await openSetup(page);
     await ssidField(page).fill("CafeOpen");

@@ -285,10 +285,12 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
         }
     }
 
-    // WiFi
+    // WiFi. Not on a hotspot frame: joining a network would take its hotspot
+    // down; POST /api/wifi/mode switches it to a network (#90).
     cJSON *wifi_ssid_obj = cJSON_GetObjectItem(root, "wifi_ssid");
     cJSON *wifi_password_obj = cJSON_GetObjectItem(root, "wifi_password");
-    if (wifi_ssid_obj && cJSON_IsString(wifi_ssid_obj)) {
+    if (wifi_ssid_obj && cJSON_IsString(wifi_ssid_obj) &&
+        config_manager_get_wifi_op_mode() == WIFI_OP_MODE_STA) {
         const char *new_ssid = cJSON_GetStringValue(wifi_ssid_obj);
         const char *new_password = NULL;
         if (wifi_password_obj && cJSON_IsString(wifi_password_obj) &&

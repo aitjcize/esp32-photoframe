@@ -63,8 +63,7 @@ static bool ha_needs_verified_tls(const char *ha_url)
 
 bool ha_is_configured(void)
 {
-    const char *ha_url = config_manager_get_ha_url();
-    return (ha_url != NULL && strlen(ha_url) > 0);
+    return wifi_mode_ha_usable(config_manager_get_wifi_op_mode(), config_manager_get_ha_url());
 }
 
 static esp_err_t ha_send_notification(const char *state, const char *log_message, int timeout_ms,

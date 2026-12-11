@@ -7,6 +7,7 @@ import {
   getDefaultParams,
 } from "@aitjcize/epaper-image-convert";
 import { validateTimezone } from "../utils/timezone";
+import { useAppStore } from "./app";
 
 export const useSettingsStore = defineStore("settings", () => {
   const API_BASE = "";
@@ -36,6 +37,8 @@ export const useSettingsStore = defineStore("settings", () => {
     displayRotationDeg: 180,
     wifiSsid: "",
     wifiPassword: "",
+    // "sta" (the owner's network) or "hotspot" (the frame's own, #90)
+    wifiMode: "sta",
     // Auto Rotate
     autoRotate: true,
     rotateCron: ["0 */12 *"],
@@ -230,6 +233,11 @@ export const useSettingsStore = defineStore("settings", () => {
       deviceSettings.value.wifiSsid = data.wifi_ssid || "";
       // Don't load password from server for security
       deviceSettings.value.wifiPassword = "";
+      deviceSettings.value.wifiMode = data.wifi_mode === "hotspot" ? "hotspot" : "sta";
+      // A hotspot frame has no time server: it takes this device's clock
+      if (deviceSettings.value.wifiMode === "hotspot") {
+        syncClockFromBrowser();
+      }
 
       // AI API Keys (for client-side AI generation)
       deviceSettings.value.aiCredentials.openaiApiKey = data.openai_api_key || "";
@@ -301,6 +309,11 @@ export const useSettingsStore = defineStore("settings", () => {
     // Only include password if it's been changed (not empty)
     if (deviceSettings.value.wifiPassword && deviceSettings.value.wifiPassword.length > 0) {
       currentConfig.wifi_password = deviceSettings.value.wifiPassword;
+    }
+    // A hotspot frame changes networks through switchWifiMode only
+    if (deviceSettings.value.wifiMode === "hotspot") {
+      delete currentConfig.wifi_ssid;
+      delete currentConfig.wifi_password;
     }
 
     // Compare with original config and only send changed fields.
@@ -518,6 +531,64 @@ export const useSettingsStore = defineStore("settings", () => {
     }
   }
 
+  // Bumped each time the frame's clock is set from this device
+  const clockSets = ref(0);
+
+  // Set the frame's clock from this device's when they are more than a minute
+  // apart, or always when forced. Only a hotspot frame accepts it. Resolves
+  // to whether it was set.
+  async function syncClockFromBrowser(now = Date.now, force = false) {
+    try {
+      const browserTime = Math.floor(now() / 1000);
+      if (!force) {
+        const response = await fetch(`${API_BASE}/api/time`);
+        if (!response.ok) return false;
+        const { timestamp } = await response.json();
+        if (typeof timestamp === "number" && Math.abs(browserTime - timestamp) <= 60) {
+          return false;
+        }
+      }
+      const set = await fetch(`${API_BASE}/api/time`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ timestamp: browserTime }),
+      });
+      if (set.ok) clockSets.value++;
+      return set.ok;
+    } catch (error) {
+      console.error("Setting the frame's clock failed:", error);
+      return false;
+    }
+  }
+
+  // Switch between the owner's network ("sta", with { ssid, password }) and the
+  // standalone hotspot ("hotspot"). The frame tries the network first and
+  // restarts into the new mode.
+  async function switchWifiMode(mode, network = {}) {
+    try {
+      const response = await fetch(`${API_BASE}/api/wifi/mode`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode, ...network }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return { success: false, message: data.error || `Request failed (${response.status})` };
+      }
+      if (data.restart === true) useAppStore().frameMoved = true;
+      // Switching to the hotspot also names its network and new password
+      return {
+        success: true,
+        restart: data.restart === true,
+        ssid: data.ssid,
+        password: data.password,
+      };
+    } catch (error) {
+      console.error("Switching the WiFi mode failed:", error);
+      return { success: false, message: "Could not reach the frame" };
+    }
+  }
+
   async function factoryReset() {
     try {
       const response = await fetch(`${API_BASE}/api/factory-reset`, {
@@ -558,5 +629,8 @@ export const useSettingsStore = defineStore("settings", () => {
     saveSettings,
     savePalette,
     factoryReset,
+    clockSets,
+    syncClockFromBrowser,
+    switchWifiMode,
   };
 });

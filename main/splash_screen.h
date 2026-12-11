@@ -13,6 +13,13 @@
 esp_err_t splash_screen_display(void);
 
 /**
+ * Display the standalone hotspot's screen (#90): the same splash art, its
+ * WiFi QR joining with the hotspot's kept password. Draw it after
+ * wifi_provisioning_start_hotspot(), which settles the password.
+ */
+esp_err_t splash_screen_display_hotspot(void);
+
+/**
  * Display the setup-complete screen after first successful WiFi connection.
  *
  * Shows the device hostname as a QR code (http://hostname.local) and

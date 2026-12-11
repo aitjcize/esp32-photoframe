@@ -87,22 +87,21 @@ const char *display_flow_stage_file(const char *source_path, image_format_t form
 void display_flow_retire_source(const char *source_path, image_format_t format,
                                 bool fresh_thumbnail)
 {
+    unlink(CURRENT_JPG_SRC_PATH);
     if (storage_has_persistent_storage()) {
         if (format == IMAGE_FORMAT_JPG) {
             unlink(CURRENT_PNG_PATH);
-            if (fresh_thumbnail) {
-                // A thumbnail for this image claims the .current.jpg slot
-                if (source_path) {
-                    unlink(source_path);
-                }
-            } else if (source_path) {
+            // The original is kept apart from .current.jpg, which holds only a
+            // thumbnail, so it alone is drawn again (#90); current_image
+            // serves it when there is no thumbnail
+            if (!fresh_thumbnail) {
                 unlink(CURRENT_JPG_PATH);
-                if (rename(source_path, CURRENT_JPG_PATH) != 0) {
-                    // current_image will 404 rather than lie; the panel
-                    // itself displayed fine
-                    ESP_LOGW(TAG, "Failed to keep original JPEG as thumbnail");
-                    unlink(source_path);
-                }
+            }
+            if (source_path && rename(source_path, CURRENT_JPG_SRC_PATH) != 0) {
+                // current_image will 404 rather than lie; the panel itself
+                // displayed fine
+                ESP_LOGW(TAG, "Failed to keep original JPEG");
+                unlink(source_path);
             }
         } else {
             unlink(CURRENT_PNG_PATH);
@@ -143,6 +142,7 @@ void display_flow_drop_stale_current(const char *keep_path, bool keep_thumbnail)
     if (!keep_thumbnail) {
         unlink(CURRENT_JPG_PATH);
     }
+    unlink(CURRENT_JPG_SRC_PATH);
 }
 
 FILE *display_flow_open_current(const char **out_content_type)
@@ -176,6 +176,9 @@ FILE *display_flow_open_current(const char **out_content_type)
     }
 
     FILE *fp = fopen(thumbnail, "rb");
+    if (!fp && strcmp(displayed, CURRENT_JPG_PATH) == 0) {
+        fp = fopen(CURRENT_JPG_SRC_PATH, "rb");  // a JPEG without a thumbnail
+    }
     if (fp) {
         *out_content_type = "image/jpeg";
         return fp;
@@ -201,4 +204,45 @@ FILE *display_flow_open_current(const char **out_content_type)
         *out_content_type = "image/jpeg";
     }
     return fp;
+}
+
+bool display_flow_replayable(const char *path)
+{
+    const char *ext = path ? strrchr(path, '.') : NULL;
+    if (!ext) {
+        return false;
+    }
+    if (strcasecmp(ext, ".epdgz") == 0 || strcasecmp(ext, ".bmp") == 0) {
+        return true;
+    }
+    size_t dir_len = strlen(IMAGE_DIRECTORY);
+    bool in_albums = strncmp(path, IMAGE_DIRECTORY, dir_len) == 0 && path[dir_len] == '/';
+    return in_albums && strcasecmp(ext, ".png") == 0;
+}
+
+bool display_flow_restorable(const char *linked_path)
+{
+    if (display_flow_replayable(linked_path)) {
+        return access(linked_path, F_OK) == 0;
+    }
+    image_format_t format;
+    const char *source = display_flow_reprocessable(linked_path, &format);
+    return source && access(source, F_OK) == 0;
+}
+
+const char *display_flow_reprocessable(const char *path, image_format_t *format)
+{
+    if (!path) {
+        return NULL;
+    }
+    if (strcmp(path, CURRENT_PNG_PATH) == 0) {
+        *format = IMAGE_FORMAT_PNG;
+        return CURRENT_PNG_PATH;
+    }
+    if (strcmp(path, CURRENT_JPG_PATH) == 0) {
+        *format = IMAGE_FORMAT_JPG;
+        // Never .current.jpg itself: a thumbnail, also from older firmware
+        return CURRENT_JPG_SRC_PATH;
+    }
+    return NULL;
 }

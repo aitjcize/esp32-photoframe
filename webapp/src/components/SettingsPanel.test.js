@@ -284,3 +284,34 @@ describe("SettingsPanel import", () => {
     expect(setup.saveMessage).toContain("k0, k1, k2, k3, k4, k5 and 2 more.");
   });
 });
+
+describe("SettingsPanel on a standalone hotspot frame (#90)", () => {
+  async function hotspot(routes = {}) {
+    const result = await mounted({ "GET /api/wifi/scan": [], ...routes });
+    useSettingsStore().deviceSettings.wifiMode = "hotspot";
+    await result.wrapper.vm.$nextTick();
+    return result;
+  }
+
+  it("hides the WiFi network fields, the mode card switching it instead", async () => {
+    const { wrapper } = await hotspot();
+    const labels = wrapper.findAll(".v-label").map((l) => l.text());
+    expect(labels).not.toContain("WiFi SSID");
+    expect(wrapper.text()).toContain("Switch to Home WiFi");
+  });
+
+  it("offers no URL rotation", async () => {
+    const { setup } = await hotspot();
+    expect(setup.rotationModeOptions.map((o) => o.value)).not.toContain("url");
+  });
+
+  it("the clock button sets the frame's clock from this device, then shows it", async () => {
+    const { setup, fetch } = await hotspot({ "POST /api/time": { status: "success" } });
+    const reads = fetch.to("GET /api/time").length;
+    await setup.syncTime();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch.to("POST /api/time")).toHaveLength(1);
+    expect(fetch.to("POST /api/time/sync")).toHaveLength(0);
+    expect(fetch.to("GET /api/time").length).toBe(reads + 1);
+  });
+});

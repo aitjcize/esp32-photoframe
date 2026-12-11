@@ -93,6 +93,55 @@ test.describe("settings: General", () => {
     expect(await mock.requests({ method: "POST", path: "/api/time/sync" })).toHaveLength(1);
   });
 
+  test("picks the WiFi network from the frame's scan @mock", async ({ page }) => {
+    await openApp(page);
+    await page.getByRole("combobox", { name: "WiFi SSID" }).click();
+    await page.getByRole("option", { name: /^CafeOpen/ }).click();
+    await expect(page.getByRole("combobox", { name: "WiFi SSID" })).toHaveValue("CafeOpen");
+  });
+
+  test("switches the frame to a standalone hotspot once confirmed (#90) @mock", async ({
+    page,
+    mock,
+  }) => {
+    await openApp(page);
+    await page.getByRole("button", { name: "Switch to Standalone Hotspot" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Switch" }).click();
+    await expect(page.getByText("restarting as a standalone hotspot")).toBeVisible();
+    await expect(page.getByText("mockhotspot2")).toBeVisible();
+    await expect(page.getByAltText("QR code to join the frame's hotspot")).toBeVisible();
+    expect((await mock.state()).config.wifi_mode).toBe("hotspot");
+  });
+
+  test("a hotspot frame joins a network only when it can (#90) @mock", async ({ page, mock }) => {
+    await mock.patch({ config: { wifi_mode: "hotspot" } });
+    await openApp(page);
+    await expect(page.getByRole("combobox", { name: "WiFi SSID" })).toHaveCount(0);
+    const card = page.locator(".v-card", { hasText: "Standalone hotspot" }).last();
+    await card.getByRole("combobox", { name: "WiFi Network Name (SSID)" }).fill("HomeNet");
+    await card.getByLabel("WiFi Password").fill("wrong");
+    await card.getByRole("button", { name: "Switch to Home WiFi" }).click();
+    await expect(card.getByText("Could not join that network.")).toBeVisible();
+    expect((await mock.state()).config.wifi_mode).toBe("hotspot");
+
+    await card.getByLabel("WiFi Password").fill("hunter22");
+    await card.getByRole("button", { name: "Switch to Home WiFi" }).click();
+    await expect(card.getByText('Joined "HomeNet"')).toBeVisible();
+    const { config } = await mock.state();
+    expect(config.wifi_mode).toBe("sta");
+    expect(config.wifi_ssid).toBe("HomeNet");
+  });
+
+  test("a hotspot frame takes this device's clock (#90) @mock", async ({ page, mock }) => {
+    await mock.patch({ config: { wifi_mode: "hotspot" } });
+    await openApp(page);
+    await expect
+      .poll(async () => (await mock.requests({ method: "POST", path: "/api/time" })).length)
+      .toBe(1);
+    const now = Math.floor(Date.now() / 1000);
+    expect(Math.abs((await mock.state()).time.timestamp - now)).toBeLessThan(120);
+  });
+
   test("sets a static address under Advanced @mock", async ({ page, mock }) => {
     await openApp(page);
     await openAdvanced(page);

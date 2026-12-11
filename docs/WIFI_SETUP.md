@@ -18,14 +18,43 @@ your network. The frame only joins **2.4 GHz** networks.
 
 1. The frame's hotspot is named after it, e.g. `PhotoFrame - A1B2C3` (the
    suffix comes from the frame's MAC address). It is password-protected, with a
-   new random password on every boot, so a look-alike hotspot nearby can't be
-   the one you send your WiFi password to.
+   random password, so a look-alike hotspot nearby can't be the one you send
+   your WiFi password to. The password stays the same until setup finishes, or
+   until you hold the wake key for 5 seconds.
+   If the frame went to sleep before you finished, press its wake key: the
+   hotspot comes back, and the QR code on the screen still works.
 2. Scan the QR code on the frame's screen with your phone's camera: it joins
    the hotspot with the password filled in.
 3. The setup page opens as a captive portal; if it doesn't, open
    `http://192.168.4.1`.
 4. Pick your network and enter its password. The frame tests the connection
    and saves it only if it works.
+
+## Standalone hotspot (no WiFi network)
+
+Where there is no WiFi to join, choose **Standalone hotspot** on the setup
+page. The frame then keeps its own hotspot instead:
+
+- Press the wake key and it starts the hotspot, with the same name; the
+  picture stays on the screen. Its password is the setup hotspot's from the
+  day you chose this mode, kept from then on, so the phone that set it up
+  rejoins by itself (the app offers to save it on Android).
+- The web interface is at `http://192.168.4.1` (a phone usually opens it on
+  joining). It sets the frame's clock from your phone or computer.
+- Scheduled rotation shows the photos stored on the frame, without turning
+  WiFi on. Image URL rotation, Home Assistant and firmware update checks need
+  a network and wait until the frame is on one.
+- To put it on a WiFi network later, use **Settings > General > Switch to
+  Home WiFi**: the frame tries the network while its hotspot stays up and
+  switches only if it can join. It then shows the same "setup complete"
+  screen as after setup, with a QR code for its address.
+- Switching to the hotspot from **Settings** gives it a new password, shown
+  there with a QR code to join it. A frame with an SD card also shows that QR
+  code on its first hotspot wake, and puts the picture back when it goes to
+  sleep.
+- To let in another phone, hold the wake key for 5 seconds: setup opens again,
+  as below, with a QR code carrying a new password. Choosing the hotspot again
+  keeps that password, which also shuts out phones that knew the old one.
 
 ## SD card (boards with an SD card slot)
 

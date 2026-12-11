@@ -271,6 +271,13 @@ describe("device actions", () => {
     expect(await asleep.store[action]()).toBe(false);
   });
 
+  it("keepAlive asks nothing of a frame that moved to another network (#90)", async () => {
+    const { store, fetch } = storeWith({ "POST /api/keep_alive": new TypeError("gone") });
+    store.frameMoved = true;
+    expect(await store.keepAlive()).toBe(true);
+    expect(fetch.to("POST /api/keep_alive")).toHaveLength(0);
+  });
+
   it("loadSystemInfo replaces the info and keeps it when the frame fails", async () => {
     const { store } = storeWith({ "GET /api/system-info": { version: "v9", width: 1 } });
     await store.loadSystemInfo();

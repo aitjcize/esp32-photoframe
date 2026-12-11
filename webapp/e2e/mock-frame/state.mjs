@@ -196,6 +196,7 @@ export function defaultConfig() {
     static_gateway: "",
     dns_server: "",
     wifi_ssid: "HomeNet",
+    wifi_mode: "sta",
     display_orientation: "landscape",
     display_rotation_deg: 180,
     auto_update: false,

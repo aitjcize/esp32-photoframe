@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { getDefaultParams, getPreset } from "@aitjcize/epaper-image-convert";
+import { useAppStore } from "./app.js";
 import { useSettingsStore } from "./settings.js";
 import { fakeFetch, jsonResponse, textResponse } from "../test/fakeFetch.js";
 
@@ -442,5 +443,95 @@ describe("palette and reset", () => {
     const result = await useSettingsStore().factoryReset();
     expect(result.success).toBe(success);
     if (success) expect(result.message).toMatch(/'PhotoFrame' WiFi network/);
+  });
+});
+
+describe("standalone hotspot (#90)", () => {
+  const HOTSPOT = { ...CONFIG, wifi_mode: "hotspot" };
+  const NOW_MS = Date.UTC(2026, 11, 11, 12, 0, 0);
+  const NOW_S = NOW_MS / 1000;
+
+  it("reads the mode, STA when an older firmware leaves it out", async () => {
+    const { store } = await loadedStore();
+    expect(store.deviceSettings.wifiMode).toBe("sta");
+    const hotspot = await loadedStore({ "GET /api/time": { timestamp: 0 } }, HOTSPOT);
+    expect(hotspot.store.deviceSettings.wifiMode).toBe("hotspot");
+  });
+
+  it("sets a hotspot frame's clock when it is more than a minute off", async () => {
+    const fetch = fakeFetch({
+      "GET /api/time": { timestamp: NOW_S - 3600 },
+      "POST /api/time": { status: "success" },
+    });
+    vi.stubGlobal("fetch", fetch);
+    const store = useSettingsStore();
+    expect(await store.syncClockFromBrowser(() => NOW_MS)).toBe(true);
+    expect(fetch.to("POST /api/time")[0].body).toEqual({ timestamp: NOW_S });
+  });
+
+  it("leaves a clock within a minute alone", async () => {
+    const fetch = fakeFetch({ "GET /api/time": { timestamp: NOW_S - 30 } });
+    vi.stubGlobal("fetch", fetch);
+    expect(await useSettingsStore().syncClockFromBrowser(() => NOW_MS)).toBe(false);
+    expect(fetch.to("POST /api/time")).toHaveLength(0);
+  });
+
+  it("syncs the clock on loading a hotspot frame's settings, not an STA one's", async () => {
+    const routes = { "GET /api/time": { timestamp: 0 }, "POST /api/time": {} };
+    const sta = fakeFetch({ "GET /api/config": CONFIG, ...routes });
+    vi.stubGlobal("fetch", sta);
+    await useSettingsStore().loadDeviceSettings();
+    await vi.waitFor(() => expect(sta.calls.length).toBeGreaterThan(0));
+    expect(sta.to("GET /api/time")).toHaveLength(0);
+
+    setActivePinia(createPinia());
+    const hotspot = fakeFetch({ "GET /api/config": HOTSPOT, ...routes });
+    vi.stubGlobal("fetch", hotspot);
+    await useSettingsStore().loadDeviceSettings();
+    await vi.waitFor(() => expect(hotspot.to("POST /api/time")).toHaveLength(1));
+  });
+
+  it("a hotspot frame's settings save never sends a WiFi network", async () => {
+    const { store, fetch } = await loadedStore(
+      { "GET /api/time": { timestamp: 0 }, "POST /api/time": {}, "PATCH /api/config": {} },
+      HOTSPOT
+    );
+    fetch.reset();
+    store.deviceSettings.wifiSsid = "Other";
+    store.deviceSettings.wifiPassword = "pw";
+    store.deviceSettings.deviceName = "Den";
+    await store.saveDeviceSettings();
+    const sent = fetch.calls.find((c) => c.path === "/api/config" && c.method !== "GET");
+    expect(sent.body).toEqual({ device_name: "Den" });
+  });
+
+  it("switches modes through /api/wifi/mode", async () => {
+    const fetch = fakeFetch({ "POST /api/wifi/mode": { status: "success", restart: true } });
+    vi.stubGlobal("fetch", fetch);
+    const result = await useSettingsStore().switchWifiMode("sta", { ssid: "Home", password: "p" });
+    expect(result).toEqual({ success: true, restart: true });
+    expect(fetch.to("POST /api/wifi/mode")[0].body).toEqual({
+      mode: "sta",
+      ssid: "Home",
+      password: "p",
+    });
+    // The frame is moving to another network: nothing left here to keep awake
+    expect(useAppStore().frameMoved).toBe(true);
+  });
+
+  it("a switch the frame needed no restart for leaves it where it is", async () => {
+    vi.stubGlobal("fetch", fakeFetch({ "POST /api/wifi/mode": { status: "success" } }));
+    await useSettingsStore().switchWifiMode("hotspot");
+    expect(useAppStore().frameMoved).toBe(false);
+  });
+
+  it.each([
+    [jsonResponse({ error: "Could not join that network." }, 400), "Could not join that network."],
+    [textResponse("oops", 500), "Request failed (500)"],
+    [new TypeError("offline"), "Could not reach the frame"],
+  ])("explains a refused mode switch", async (answer, message) => {
+    vi.stubGlobal("fetch", fakeFetch({ "POST /api/wifi/mode": answer }));
+    const result = await useSettingsStore().switchWifiMode("hotspot");
+    expect(result).toEqual({ success: false, message });
   });
 });

@@ -747,7 +747,11 @@ esp_err_t ota_manager_init(void)
         }
     }
 
-    // Register OTA check as a periodic task (24 hours)
+    // Register OTA check as a periodic task (24 hours); a hotspot frame has
+    // no network to check on
+    if (!wifi_mode_has_network(config_manager_get_wifi_op_mode())) {
+        return ESP_OK;
+    }
     esp_err_t err = periodic_tasks_register(OTA_CHECK_TASK_NAME, ota_check_periodic_callback,
                                             OTA_CHECK_INTERVAL_SECONDS);
     if (err != ESP_OK) {

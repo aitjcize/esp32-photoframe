@@ -124,6 +124,114 @@ TEST_F(ConfigManagerTest, FreshFrameRotationModeFollowsTheStorage)
     EXPECT_EQ(config_manager_get_rotation_mode(), ROTATION_MODE_STORAGE);
 }
 
+// The standalone hotspot (#90): STA unless saved, kept across a boot, and the
+// rotation it runs is always local storage, the saved one kept for STA
+TEST_F(ConfigManagerTest, WifiModeDefaultsToStaAndPersists)
+{
+    SeedNamespace();
+    Init();
+    EXPECT_EQ(config_manager_get_wifi_op_mode(), WIFI_OP_MODE_STA);
+
+    config_manager_set_wifi_op_mode(WIFI_OP_MODE_HOTSPOT);
+    Init();
+    EXPECT_EQ(config_manager_get_wifi_op_mode(), WIFI_OP_MODE_HOTSPOT);
+
+    // A later load without the key (a factory reset) is back to STA
+    fake_nvs_reset();
+    SeedNamespace();
+    Init();
+    EXPECT_EQ(config_manager_get_wifi_op_mode(), WIFI_OP_MODE_STA);
+}
+
+TEST_F(ConfigManagerTest, UnknownStoredWifiModeIsSta)
+{
+    SeedNamespace();
+    fake_nvs_put_u8(NS, NVS_WIFI_OP_MODE_KEY, 7);
+    Init();
+    EXPECT_EQ(config_manager_get_wifi_op_mode(), WIFI_OP_MODE_STA);
+}
+
+TEST_F(ConfigManagerTest, HotspotRotatesFromStorageAndKeepsTheSavedMode)
+{
+    SeedNamespace();
+    fake_nvs_put_u8(NS, NVS_ROTATION_MODE_KEY, ROTATION_MODE_URL);
+    fake_nvs_put_u8(NS, NVS_WIFI_OP_MODE_KEY, WIFI_OP_MODE_HOTSPOT);
+    Init();
+    EXPECT_EQ(config_manager_get_rotation_mode(), ROTATION_MODE_STORAGE);
+
+    config_manager_set_wifi_op_mode(WIFI_OP_MODE_STA);
+    EXPECT_EQ(config_manager_get_rotation_mode(), ROTATION_MODE_URL);
+}
+
+TEST_F(ConfigManagerTest, HotspotPasswordIsKeptAcrossBoots)
+{
+    SeedNamespace();
+    Init();
+    EXPECT_STREQ(config_manager_get_hotspot_password(), "");
+
+    config_manager_set_hotspot_password("abcdefghjkmn");
+    EXPECT_EQ(StoredStr(NVS_HOTSPOT_PASS_KEY), "abcdefghjkmn");
+    Init();
+    EXPECT_STREQ(config_manager_get_hotspot_password(), "abcdefghjkmn");
+
+    // Dropped, for the next hotspot start to draw a new one
+    config_manager_set_hotspot_password("");
+    EXPECT_STREQ(config_manager_get_hotspot_password(), "");
+    EXPECT_EQ(StoredStr(NVS_HOTSPOT_PASS_KEY), "<missing>");
+}
+
+TEST_F(ConfigManagerTest, SetupPasswordIsKeptUntilCleared)
+{
+    SeedNamespace();
+    Init();
+    EXPECT_STREQ(config_manager_get_setup_password(), "");
+
+    config_manager_set_setup_password("abcdefghjkmn");
+    EXPECT_EQ(StoredStr(NVS_SETUP_PASS_KEY), "abcdefghjkmn");
+    Init();
+    EXPECT_STREQ(config_manager_get_setup_password(), "abcdefghjkmn");
+    // Separate from the standalone hotspot's
+    EXPECT_STREQ(config_manager_get_hotspot_password(), "");
+
+    config_manager_set_setup_password("");
+    EXPECT_EQ(StoredStr(NVS_SETUP_PASS_KEY), "<missing>");
+    Init();
+    EXPECT_STREQ(config_manager_get_setup_password(), "");
+
+    config_manager_set_setup_password("short");
+    EXPECT_STREQ(config_manager_get_setup_password(), "");
+}
+
+TEST_F(ConfigManagerTest, HotspotQrPendingIsKeptUntilShown)
+{
+    SeedNamespace();
+    Init();
+    EXPECT_FALSE(config_manager_get_hotspot_qr_pending());
+    config_manager_set_hotspot_qr_pending(true);
+    Init();
+    EXPECT_TRUE(config_manager_get_hotspot_qr_pending());
+    config_manager_set_hotspot_qr_pending(false);
+    uint8_t stored = 0;
+    EXPECT_FALSE(fake_nvs_get_u8_value(NS, NVS_HOTSPOT_QR_KEY, &stored));
+    Init();
+    EXPECT_FALSE(config_manager_get_hotspot_qr_pending());
+}
+
+// A password of any other length is neither saved nor loaded: the hotspot
+// draws a new one rather than running on a short password
+TEST_F(ConfigManagerTest, HotspotPasswordOfTheWrongLengthIsDropped)
+{
+    SeedNamespace();
+    Init();
+    config_manager_set_hotspot_password("short");
+    EXPECT_STREQ(config_manager_get_hotspot_password(), "");
+    EXPECT_EQ(StoredStr(NVS_HOTSPOT_PASS_KEY), "<missing>");
+
+    fake_nvs_put_str(NS, NVS_HOTSPOT_PASS_KEY, "abcdefgh");
+    Init();
+    EXPECT_STREQ(config_manager_get_hotspot_password(), "");
+}
+
 // Nothing saved yet: the namespace doesn't exist and the read-only open
 // fails, so no stored value is read. The getters with a fallback still
 // answer it; the default schedule is seeded either way.

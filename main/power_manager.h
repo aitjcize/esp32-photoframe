@@ -30,6 +30,9 @@ void power_manager_reset_sleep_timer(void);
  * Used to extend the window during out-of-box provisioning.
  */
 void power_manager_set_auto_sleep_timeout(uint32_t seconds);
+
+// Run fn first whenever the frame is about to deep-sleep (NULL for none)
+void power_manager_set_before_sleep(void (*fn)(void));
 void power_manager_reset_rotate_timer(void);
 
 /**

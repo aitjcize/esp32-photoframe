@@ -51,20 +51,10 @@ afterEach(() => {
 });
 
 describe("ProvisionPage", () => {
-  it("gives each network a signal icon by strength and a dBm subtitle", async () => {
+  it("lists the scanned networks in the picker", async () => {
     const { wrapper } = await mounted();
-    const networks = state(wrapper).networks;
-    expect(networks.map((n) => n.subtitle)).toEqual([
-      "-45 dBm · WPA2_PSK",
-      "-55 dBm · WPA2_PSK",
-      "-65 dBm · OPEN",
-      "-80 dBm · WPA3_PSK",
-    ]);
-    // four bars down to one
-    expect(new Set(networks.map((n) => n.iconPath)).size).toBe(4);
-    const { ICON_PATHS } = state(wrapper);
-    expect(networks[0].iconPath).toBe(ICON_PATHS.wifiStrength4);
-    expect(networks[3].iconPath).toBe(ICON_PATHS.wifiStrength1);
+    const picker = wrapper.findComponent({ name: "WifiNetworkPicker" });
+    expect(picker.vm.networks.map((n) => n.value)).toEqual(["Strong", "Good", "Fair", "Weak"]);
   });
 
   it("starts from the frame's static settings and opens Advanced for them", async () => {
@@ -151,6 +141,33 @@ describe("ProvisionPage", () => {
     const { wrapper } = await mounted({ "POST /save": answer });
     await submit(wrapper, { ssid: "Home" });
     expect(wrapper.text()).toContain(message);
+    expect(state(wrapper).loading).toBe(false);
+  });
+
+  it("standalone hotspot mode asks only for the name, and posts mode=hotspot", async () => {
+    const { wrapper, fetch } = await mounted({ "POST /save": textResponse("ok", 200) });
+    state(wrapper).mode = "hotspot";
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findComponent({ name: "WifiNetworkPicker" }).exists()).toBe(false);
+    const labels = wrapper.findAll(".v-label").map((l) => l.text());
+    expect(labels).not.toContain("WiFi Password");
+    expect(wrapper.text()).not.toContain("Advanced network settings");
+    expect(wrapper.find("button[type=submit]").text()).toBe("Use Standalone Hotspot");
+
+    await submit(wrapper, { deviceName: "Den", ssid: "Home", password: "pw" });
+    expect(Object.fromEntries(new URLSearchParams(fetch.to("POST /save")[0].body))).toEqual({
+      mode: "hotspot",
+      deviceName: "Den",
+    });
+    expect(wrapper.text()).toContain("rejoins it by itself");
+    expect(wrapper.text()).toContain("http://192.168.4.1");
+  });
+
+  it("explains a hotspot save the frame refused", async () => {
+    const { wrapper } = await mounted({ "POST /save": textResponse("Unknown mode", 400) });
+    state(wrapper).mode = "hotspot";
+    await submit(wrapper, {});
+    expect(wrapper.text()).toContain("Error: the frame answered 400");
     expect(state(wrapper).loading).toBe(false);
   });
 
