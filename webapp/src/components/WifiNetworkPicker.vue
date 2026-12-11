@@ -89,13 +89,15 @@ defineExpose({ scanNetworks, networks });
         </template>
       </v-list-item>
     </template>
-    <template #append>
+    <template #append-inner>
       <v-btn
+        icon
         variant="text"
         size="small"
         :loading="scanning"
         :disabled="disabled"
         aria-label="Scan for networks"
+        @mousedown.stop.prevent
         @click.stop="scanNetworks"
       >
         <svg viewBox="0 0 24 24" class="btn-icon">

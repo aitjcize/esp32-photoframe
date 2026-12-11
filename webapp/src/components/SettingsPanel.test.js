@@ -293,11 +293,11 @@ describe("SettingsPanel on a standalone hotspot frame (#90)", () => {
     return result;
   }
 
-  it("hides the WiFi network fields, the mode card switching it instead", async () => {
-    const { wrapper } = await hotspot();
-    const labels = wrapper.findAll(".v-label").map((l) => l.text());
-    expect(labels).not.toContain("WiFi SSID");
-    expect(wrapper.text()).toContain("Switch to Home WiFi");
+  it("shows the WiFi as it is, scanning nothing until asked to change it", async () => {
+    const { wrapper, fetch } = await hotspot();
+    expect(wrapper.text()).toContain("Standalone hotspot");
+    expect(wrapper.findAll("button").some((b) => b.text() === "Change")).toBe(true);
+    expect(fetch.to("GET /api/wifi/scan")).toHaveLength(0);
   });
 
   it("offers no URL rotation", async () => {

@@ -59,7 +59,9 @@ test.describe("settings: Auto Rotate", () => {
     await openApp(page);
     await openSettingsTab(page, "Auto Rotate");
     await page.getByLabel("Enable Auto-Rotate").uncheck();
-    await expect(page.getByRole("combobox", { name: "Rotation Mode" })).toBeDisabled();
+    // Nothing under it applies while it's off
+    await expect(page.getByRole("combobox", { name: "Rotation Mode" })).toHaveCount(0);
+    await expect(page.getByText("Schedule 1")).toHaveCount(0);
     await saveSettings(page);
 
     await expect.poll(async () => (await mock.state()).config.auto_rotate).toBe(false);

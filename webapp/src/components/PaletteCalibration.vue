@@ -278,7 +278,7 @@ async function savePalette() {
 
     <!-- Current Palette Display -->
     <div v-if="calibrationStep === 0">
-      <h3 class="text-h6 mb-4">Current Palette</h3>
+      <h3 class="text-subtitle-1 mb-4">Current Palette</h3>
 
       <v-row>
         <v-col v-for="name in colorNames" :key="name" cols="6" md="4" lg="2">

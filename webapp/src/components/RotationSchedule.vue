@@ -156,7 +156,7 @@ function rawValid(card) {
 <template>
   <div>
     <div v-for="(card, idx) in cards" :key="idx" class="mb-4">
-      <v-card variant="tonal" :disabled="disabled">
+      <v-card variant="outlined" :disabled="disabled">
         <v-card-text>
           <div class="d-flex align-center mb-2">
             <span class="text-subtitle-2">Schedule {{ idx + 1 }}</span>

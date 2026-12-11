@@ -1,16 +1,27 @@
 <script setup>
 import { computed, ref, watch } from "vue";
-import { useSettingsStore } from "../stores";
+import { useAppStore, useSettingsStore } from "../stores";
 import WifiNetworkPicker from "./WifiNetworkPicker.vue";
 import { mdnsHostname } from "../utils/hostname";
-import { wifiQrDataUrl } from "../utils/wifiQr";
+import { hotspotSsid, wifiQrDataUrl } from "../utils/wifiQr";
 
-// Switch between the owner's WiFi and the frame's standalone hotspot (#90).
-// Either way the frame restarts into the new mode; a network is joined (with
-// the hotspot kept up) before anything changes.
+// The frame's WiFi: the owner's network or its standalone hotspot (#90). Shown
+// as it is; changing it (and scanning for networks) waits for "Change". A
+// network is joined (with the hotspot kept up) before anything changes.
 const settingsStore = useSettingsStore();
+const appStore = useAppStore();
 
 const isHotspot = computed(() => settingsStore.deviceSettings.wifiMode === "hotspot");
+const hotspotName = computed(() => hotspotSsid(appStore.systemInfo.device_id));
+const currentNetwork = computed(() =>
+  isHotspot.value
+    ? hotspotName.value || "The frame's own hotspot"
+    : settingsStore.deviceSettings.wifiSsid || "No network set"
+);
+
+const editing = ref(false);
+// "sta" or "hotspot": the mode being set up
+const targetMode = ref("sta");
 // Starts at the network the frame was on, whose saved password a blank keeps;
 // settings that load later fill it in unless it was changed meanwhile
 const ssid = ref(settingsStore.deviceSettings.wifiSsid);
@@ -27,6 +38,8 @@ const passwordHint = computed(() =>
     : "Leave blank for open networks"
 );
 const confirming = ref(false);
+// A mode switch went through: the frame is restarting into it
+const restarting = ref(false);
 // "", "saving", "done" or "error"
 const state = ref("");
 const message = ref("");
@@ -38,12 +51,22 @@ const hotspotQr = computed(() =>
 
 const hostname = computed(() => `${mdnsHostname(settingsStore.deviceSettings.deviceName)}.local`);
 
+function startEditing() {
+  targetMode.value = isHotspot.value ? "hotspot" : "sta";
+  ssid.value = settingsStore.deviceSettings.wifiSsid;
+  password.value = "";
+  state.value = "";
+  message.value = "";
+  editing.value = true;
+}
+
 async function switchToHotspot() {
   confirming.value = false;
   state.value = "saving";
   const result = await settingsStore.switchWifiMode("hotspot");
   if (result.success) {
     state.value = "done";
+    restarting.value = true;
     message.value =
       "The frame is restarting as a standalone hotspot. Join its WiFi below (the QR code is " +
       "on the frame's screen too), then open http://192.168.4.1.";
@@ -65,6 +88,7 @@ async function switchToHomeWifi() {
   });
   if (result.success) {
     state.value = "done";
+    restarting.value = true;
     message.value =
       `Joined "${ssid.value}". The frame is restarting onto it and will show a QR code ` +
       `for its address: reconnect this device to your WiFi, then open http://${hostname.value}`;
@@ -73,54 +97,115 @@ async function switchToHomeWifi() {
     message.value = result.message;
   }
 }
+
+// A frame on WiFi moving to another network
+async function changeNetwork() {
+  state.value = "saving";
+  message.value = `Trying "${ssid.value}"... the page reconnects once the frame is on it.`;
+  const result = await settingsStore.changeWifiNetwork(ssid.value, password.value);
+  if (result.success) {
+    state.value = "done";
+    message.value = `The frame is on "${ssid.value}".`;
+    editing.value = false;
+  } else {
+    state.value = "error";
+    message.value = result.message;
+  }
+}
+
+const sameNetwork = computed(
+  () => !isHotspot.value && ssid.value === settingsStore.deviceSettings.wifiSsid && !password.value
+);
 </script>
 
 <template>
-  <v-card variant="outlined">
-    <v-card-title class="text-subtitle-1">
-      {{ isHotspot ? "Standalone hotspot" : "WiFi mode" }}
-    </v-card-title>
+  <v-card variant="outlined" class="wifi-settings">
+    <v-card-title class="text-subtitle-1">WiFi</v-card-title>
     <v-card-text>
-      <template v-if="isHotspot">
-        <p class="mb-4">
-          This frame joins no WiFi network: it makes its own hotspot when woken with its button, and
-          rotates the photos stored on it. To put it on your WiFi, pick the network below.
-        </p>
-        <WifiNetworkPicker v-model="ssid" :disabled="state === 'saving'" class="mb-2" />
-        <v-text-field
-          v-model="password"
-          label="WiFi Password"
-          type="password"
-          variant="outlined"
-          :hint="passwordHint"
-          persistent-hint
-          :disabled="state === 'saving'"
-          class="mb-2"
-        />
-        <v-btn
-          color="primary"
-          :disabled="!ssid || state === 'saving' || state === 'done'"
-          :loading="state === 'saving'"
-          @click="switchToHomeWifi"
-        >
-          Switch to Home WiFi
+      <div class="d-flex align-center flex-wrap ga-4">
+        <div class="flex-grow-1">
+          <div class="text-caption text-medium-emphasis">
+            {{ isHotspot ? "Standalone hotspot" : "Home WiFi" }}
+          </div>
+          <div class="text-body-1 wifi-current">{{ currentNetwork }}</div>
+        </div>
+        <v-btn v-if="!editing" variant="outlined" :disabled="restarting" @click="startEditing">
+          Change
         </v-btn>
-      </template>
+      </div>
 
-      <template v-else>
-        <p class="mb-4">
-          Without a WiFi network where the frame hangs, it can make its own hotspot instead: you
-          join it from your phone to manage the frame, and it rotates the photos stored on it.
-        </p>
-        <v-btn
+      <div v-if="editing" class="mt-4">
+        <v-btn-toggle
+          v-model="targetMode"
+          mandatory
+          color="primary"
           variant="outlined"
+          density="comfortable"
+          class="mb-4"
           :disabled="state === 'saving' || state === 'done'"
-          :loading="state === 'saving'"
-          @click="confirming = true"
         >
-          Switch to Standalone Hotspot
+          <v-btn value="sta">Home WiFi</v-btn>
+          <v-btn value="hotspot">Standalone hotspot</v-btn>
+        </v-btn-toggle>
+
+        <template v-if="targetMode === 'sta'">
+          <WifiNetworkPicker v-model="ssid" :disabled="state === 'saving'" class="mb-2" />
+          <v-text-field
+            v-model="password"
+            label="WiFi Password"
+            type="password"
+            variant="outlined"
+            :hint="passwordHint"
+            persistent-hint
+            :disabled="state === 'saving'"
+            class="mb-2"
+          />
+          <v-btn
+            v-if="isHotspot"
+            color="primary"
+            :disabled="!ssid || state === 'saving' || state === 'done'"
+            :loading="state === 'saving'"
+            @click="switchToHomeWifi"
+          >
+            Switch to Home WiFi
+          </v-btn>
+          <v-btn
+            v-else
+            color="primary"
+            :disabled="!ssid || sameNetwork || state === 'saving'"
+            :loading="state === 'saving'"
+            @click="changeNetwork"
+          >
+            Connect
+          </v-btn>
+        </template>
+
+        <template v-else-if="!isHotspot">
+          <p class="mb-4">
+            Without a WiFi network where the frame hangs, it can make its own hotspot instead: you
+            join it from your phone to manage the frame, and it rotates the photos stored on it.
+          </p>
+          <v-btn
+            color="primary"
+            :disabled="state === 'saving' || state === 'done'"
+            :loading="state === 'saving'"
+            @click="confirming = true"
+          >
+            Switch to Standalone Hotspot
+          </v-btn>
+        </template>
+        <p v-else class="mb-2">The frame already makes its own hotspot.</p>
+
+        <v-btn
+          v-if="state !== 'done'"
+          variant="text"
+          class="ml-2"
+          :disabled="state === 'saving'"
+          @click="editing = false"
+        >
+          Cancel
         </v-btn>
-      </template>
+      </div>
 
       <v-alert
         v-if="state === 'done' || state === 'error' || (state === 'saving' && message)"
@@ -160,6 +245,10 @@ async function switchToHomeWifi() {
 </template>
 
 <style scoped>
+.wifi-current {
+  font-weight: 500;
+}
+
 .hotspot-join {
   display: flex;
   gap: 16px;

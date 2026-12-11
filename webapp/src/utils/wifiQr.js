@@ -14,3 +14,10 @@ export function wifiQrDataUrl(ssid, password, cellSize = 4) {
   qr.make();
   return qr.createDataURL(cellSize, 2);
 }
+
+// The hotspot a frame with deviceId makes (setup and standalone hotspot), as
+// the firmware's get_setup_ap_ssid() names it; "" for an id too short
+export function hotspotSsid(deviceId) {
+  if (!deviceId || deviceId.length < 12) return "";
+  return `PhotoFrame - ${deviceId.slice(7, 12).toUpperCase()}`;
+}

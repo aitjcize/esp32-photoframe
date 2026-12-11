@@ -8,7 +8,6 @@ import RotationSchedule from "./RotationSchedule.vue";
 import LastCrash from "./LastCrash.vue";
 import PanelSelect from "./PanelSelect.vue";
 import WifiModeCard from "./WifiModeCard.vue";
-import WifiNetworkPicker from "./WifiNetworkPicker.vue";
 import { isValidCron } from "../utils/cron";
 import { TIMEZONES } from "../data/timezones";
 import {
@@ -571,32 +570,6 @@ async function performFactoryReset() {
               </v-col>
             </v-row>
 
-            <v-row v-if="settingsStore.deviceSettings.wifiMode !== 'hotspot'">
-              <v-col cols="12" md="6">
-                <WifiNetworkPicker
-                  v-model="settingsStore.deviceSettings.wifiSsid"
-                  label="WiFi SSID"
-                />
-              </v-col>
-              <v-col cols="12" md="6">
-                <v-text-field
-                  v-model="settingsStore.deviceSettings.wifiPassword"
-                  label="WiFi Password"
-                  type="password"
-                  variant="outlined"
-                  hint="Leave empty to keep current password"
-                  persistent-hint
-                  placeholder="••••••••"
-                />
-              </v-col>
-            </v-row>
-
-            <v-row>
-              <v-col cols="12">
-                <WifiModeCard />
-              </v-col>
-            </v-row>
-
             <v-row>
               <v-col cols="12" md="6">
                 <v-select
@@ -655,40 +628,50 @@ async function performFactoryReset() {
                 </v-text-field>
               </v-col>
               <v-col cols="12" md="6">
+                <!-- Its extras sit inside the field, as Device Time's sync does, so
+                     the row stays one field and one hint line on each side -->
                 <v-autocomplete
                   v-model="selectedZone"
                   :items="timezoneItems"
                   label="Time zone"
                   variant="outlined"
                   auto-select-first
-                  hint="The rotation schedule (Auto Rotate) runs in this time zone"
+                  :hint="`Auto Rotate runs in this time zone · POSIX TZ rule: ${timezoneRule}`"
                   persistent-hint
-                />
-                <div class="text-caption text-medium-emphasis mt-1">
-                  POSIX TZ rule: <code>{{ timezoneRule }}</code>
-                </div>
+                >
+                  <template #append-inner>
+                    <v-btn
+                      v-if="browserZoneKnown"
+                      icon
+                      variant="text"
+                      size="small"
+                      :aria-label="`Use this browser's time zone (${browserZone})`"
+                      :disabled="selectedZone === browserZone"
+                      @mousedown.stop
+                      @click.stop="selectedZone = browserZone"
+                    >
+                      <v-icon>mdi-web</v-icon>
+                      <v-tooltip activator="parent" location="top">
+                        Use this browser's time zone ({{ browserZone }})
+                      </v-tooltip>
+                    </v-btn>
+                    <v-btn
+                      icon
+                      variant="text"
+                      size="small"
+                      aria-label="Advanced: POSIX TZ rule"
+                      @mousedown.stop
+                      @click.stop="showAdvancedTz = !showAdvancedTz"
+                    >
+                      <v-icon>mdi-pencil</v-icon>
+                      <v-tooltip activator="parent" location="top"
+                        >Edit the POSIX TZ rule</v-tooltip
+                      >
+                    </v-btn>
+                  </template>
+                </v-autocomplete>
                 <div v-if="approximateNote" class="text-caption text-warning mt-1">
                   {{ approximateNote }}
-                </div>
-                <div class="d-flex flex-wrap ga-2 mt-1">
-                  <v-btn
-                    v-if="browserZoneKnown"
-                    size="small"
-                    variant="text"
-                    prepend-icon="mdi-web"
-                    :disabled="selectedZone === browserZone"
-                    @click="selectedZone = browserZone"
-                  >
-                    Use this browser's time zone ({{ browserZone }})
-                  </v-btn>
-                  <v-btn
-                    size="small"
-                    variant="text"
-                    :prepend-icon="showAdvancedTz ? 'mdi-chevron-up' : 'mdi-chevron-down'"
-                    @click="showAdvancedTz = !showAdvancedTz"
-                  >
-                    Advanced: POSIX TZ rule
-                  </v-btn>
                 </div>
                 <v-expand-transition>
                   <v-text-field
@@ -706,6 +689,13 @@ async function performFactoryReset() {
                 </v-expand-transition>
               </v-col>
             </v-row>
+
+            <v-row>
+              <v-col cols="12">
+                <WifiModeCard />
+              </v-col>
+            </v-row>
+
             <!-- Advanced (#43, #130, #161): collapsed by default — NTP, static IP,
                  DNS override, the device password and mirroring the panel are
                  tinkerer territory. -->
@@ -832,165 +822,158 @@ async function performFactoryReset() {
               hide-details
             />
 
-            <div class="ml-10">
-              <RotationSchedule
-                v-model="settingsStore.deviceSettings.rotateCron"
-                :disabled="!settingsStore.deviceSettings.autoRotate"
-              />
+            <!-- Nothing here applies while auto-rotate is off -->
+            <v-expand-transition>
+              <!-- When it rotates, then what it shows -->
+              <div v-if="settingsStore.deviceSettings.autoRotate" class="ml-10">
+                <RotationSchedule v-model="settingsStore.deviceSettings.rotateCron" />
 
-              <v-select
-                v-model="settingsStore.deviceSettings.rotationMode"
-                :items="rotationModeOptions"
-                item-title="title"
-                item-value="value"
-                label="Rotation Mode"
-                variant="outlined"
-                class="mt-8 mb-4"
-                :disabled="!settingsStore.deviceSettings.autoRotate"
-              />
-
-              <v-expand-transition>
-                <v-card
-                  v-if="
-                    settingsStore.deviceSettings.autoRotate &&
-                    settingsStore.deviceSettings.rotationMode === 'storage'
-                  "
-                  variant="tonal"
-                  class="mb-4"
-                >
-                  <v-card-text>
+                <!-- Grouped like the WiFi card -->
+                <v-card variant="outlined" class="mt-6">
+                  <v-card-title class="text-subtitle-1">Image source</v-card-title>
+                  <!-- Room for the first field's floating label -->
+                  <v-card-text class="pt-2">
                     <v-select
-                      v-model="settingsStore.deviceSettings.sdRotationMode"
-                      :items="sdRotationModeOptions"
+                      v-model="settingsStore.deviceSettings.rotationMode"
+                      :items="rotationModeOptions"
                       item-title="title"
                       item-value="value"
-                      label="Storage Rotation Logic"
+                      label="Rotation Mode"
                       variant="outlined"
-                      hide-details
-                    />
-                  </v-card-text>
-                </v-card>
-              </v-expand-transition>
-
-              <v-expand-transition>
-                <v-card
-                  v-if="
-                    settingsStore.deviceSettings.autoRotate &&
-                    settingsStore.deviceSettings.rotationMode === 'url'
-                  "
-                  variant="tonal"
-                  class="mb-4"
-                >
-                  <v-card-text>
-                    <v-text-field
-                      v-model="settingsStore.deviceSettings.imageUrl"
-                      label="Image URL"
-                      variant="outlined"
-                      hide-details
                       class="mb-4"
                     />
 
-                    <div
-                      v-if="settingsStore.deviceSettings.caCertSet"
-                      class="mb-4 d-flex flex-column ga-1"
-                    >
-                      <v-chip
-                        color="success"
-                        size="small"
-                        variant="tonal"
-                        style="align-self: flex-start"
+                    <v-expand-transition>
+                      <div
+                        v-if="settingsStore.deviceSettings.rotationMode === 'storage'"
+                        class="mb-4"
                       >
-                        <v-icon start>mdi-check-circle</v-icon>
-                        Certificate Pinned
-                      </v-chip>
-                      <div class="text-caption text-medium-emphasis">
-                        No public CA vouches for this server, so its own certificate is pinned. If
-                        the server moves to a publicly trusted certificate the pin is dropped by
-                        itself; after a self-signed certificate changes, use Trust certificate below
-                        to accept the new one.
+                        <v-select
+                          v-model="settingsStore.deviceSettings.sdRotationMode"
+                          :items="sdRotationModeOptions"
+                          item-title="title"
+                          item-value="value"
+                          label="Storage Rotation Logic"
+                          variant="outlined"
+                          hide-details
+                        />
                       </div>
-                    </div>
+                    </v-expand-transition>
 
-                    <div
-                      v-if="settingsStore.deviceSettings.imageUrl?.startsWith('https://')"
-                      class="mb-4 d-flex flex-wrap align-center ga-2"
-                    >
-                      <v-btn
-                        variant="tonal"
-                        size="small"
-                        prepend-icon="mdi-certificate"
-                        :loading="trustingCert"
-                        :disabled="!settingsStore.isImageUrlSaved()"
-                        @click="trustCertificate"
-                      >
-                        Trust certificate
-                      </v-btn>
-                      <span
-                        v-if="!settingsStore.isImageUrlSaved()"
-                        class="text-caption text-medium-emphasis"
-                      >
-                        Save the URL first.
-                      </span>
-                      <span
-                        v-else-if="trustCertResult"
-                        class="text-caption"
-                        :class="trustCertResult.ok ? 'text-success' : 'text-error'"
-                      >
-                        {{ trustCertResult.text }}
-                      </span>
-                    </div>
-
-                    <v-alert
-                      v-if="settingsStore.deviceSettings.lastFetchError"
-                      type="error"
-                      variant="tonal"
-                      density="compact"
-                      class="mb-4"
-                    >
-                      Last fetch error: {{ settingsStore.deviceSettings.lastFetchError }}
-                    </v-alert>
-
-                    <v-checkbox
-                      v-if="
-                        appStore.systemInfo.sdcard_inserted || appStore.systemInfo.has_flash_storage
-                      "
-                      v-model="settingsStore.deviceSettings.saveDownloadedImages"
-                      label="Save downloaded images to Downloads album"
-                      color="primary"
-                      class="mb-8"
-                      hide-details
-                    />
-
-                    <v-text-field
-                      v-model="settingsStore.deviceSettings.accessToken"
-                      label="Access Token (Optional)"
-                      variant="outlined"
-                      hint="Sets Authorization: Bearer header"
-                      persistent-hint
-                      class="mt-4"
-                    />
-
-                    <v-row class="mt-4">
-                      <v-col cols="12" md="6">
+                    <v-expand-transition>
+                      <div v-if="settingsStore.deviceSettings.rotationMode === 'url'" class="mb-4">
                         <v-text-field
-                          v-model="settingsStore.deviceSettings.httpHeaderKey"
-                          label="Custom Header Name"
+                          v-model="settingsStore.deviceSettings.imageUrl"
+                          label="Image URL"
                           variant="outlined"
-                          placeholder="e.g., X-API-Key"
+                          hide-details
+                          class="mb-4"
                         />
-                      </v-col>
-                      <v-col cols="12" md="6">
+
+                        <div
+                          v-if="settingsStore.deviceSettings.caCertSet"
+                          class="mb-4 d-flex flex-column ga-1"
+                        >
+                          <v-chip
+                            color="success"
+                            size="small"
+                            variant="tonal"
+                            style="align-self: flex-start"
+                          >
+                            <v-icon start>mdi-check-circle</v-icon>
+                            Certificate Pinned
+                          </v-chip>
+                          <div class="text-caption text-medium-emphasis">
+                            No public CA vouches for this server, so its own certificate is pinned.
+                            If the server moves to a publicly trusted certificate the pin is dropped
+                            by itself; after a self-signed certificate changes, use Trust
+                            certificate below to accept the new one.
+                          </div>
+                        </div>
+
+                        <div
+                          v-if="settingsStore.deviceSettings.imageUrl?.startsWith('https://')"
+                          class="mb-4 d-flex flex-wrap align-center ga-2"
+                        >
+                          <v-btn
+                            variant="tonal"
+                            size="small"
+                            prepend-icon="mdi-certificate"
+                            :loading="trustingCert"
+                            :disabled="!settingsStore.isImageUrlSaved()"
+                            @click="trustCertificate"
+                          >
+                            Trust certificate
+                          </v-btn>
+                          <span
+                            v-if="!settingsStore.isImageUrlSaved()"
+                            class="text-caption text-medium-emphasis"
+                          >
+                            Save the URL first.
+                          </span>
+                          <span
+                            v-else-if="trustCertResult"
+                            class="text-caption"
+                            :class="trustCertResult.ok ? 'text-success' : 'text-error'"
+                          >
+                            {{ trustCertResult.text }}
+                          </span>
+                        </div>
+
+                        <v-alert
+                          v-if="settingsStore.deviceSettings.lastFetchError"
+                          type="error"
+                          variant="tonal"
+                          density="compact"
+                          class="mb-4"
+                        >
+                          Last fetch error: {{ settingsStore.deviceSettings.lastFetchError }}
+                        </v-alert>
+
+                        <v-checkbox
+                          v-if="
+                            appStore.systemInfo.sdcard_inserted ||
+                            appStore.systemInfo.has_flash_storage
+                          "
+                          v-model="settingsStore.deviceSettings.saveDownloadedImages"
+                          label="Save downloaded images to Downloads album"
+                          color="primary"
+                          class="mb-8"
+                          hide-details
+                        />
+
                         <v-text-field
-                          v-model="settingsStore.deviceSettings.httpHeaderValue"
-                          label="Custom Header Value"
+                          v-model="settingsStore.deviceSettings.accessToken"
+                          label="Access Token (Optional)"
                           variant="outlined"
+                          hint="Sets Authorization: Bearer header"
+                          persistent-hint
+                          class="mt-4"
                         />
-                      </v-col>
-                    </v-row>
+
+                        <v-row class="mt-4">
+                          <v-col cols="12" md="6">
+                            <v-text-field
+                              v-model="settingsStore.deviceSettings.httpHeaderKey"
+                              label="Custom Header Name"
+                              variant="outlined"
+                              placeholder="e.g., X-API-Key"
+                            />
+                          </v-col>
+                          <v-col cols="12" md="6">
+                            <v-text-field
+                              v-model="settingsStore.deviceSettings.httpHeaderValue"
+                              label="Custom Header Value"
+                              variant="outlined"
+                            />
+                          </v-col>
+                        </v-row>
+                      </div>
+                    </v-expand-transition>
                   </v-card-text>
                 </v-card>
-              </v-expand-transition>
-            </div>
+              </div>
+            </v-expand-transition>
           </v-tabs-window-item>
 
           <!-- Power Tab -->
@@ -1060,7 +1043,7 @@ async function performFactoryReset() {
 
           <!-- Processing Tab -->
           <v-tabs-window-item value="processing">
-            <div class="pa-4">
+            <div class="mt-2">
               <v-alert v-if="wideEdit" type="info" variant="tonal" density="compact">
                 Processing controls are shown next to the preview in wide-edit mode. Turn wide edit
                 off (the split icon on the Upload card) to edit them here.
@@ -1087,36 +1070,41 @@ async function performFactoryReset() {
               label="OpenAI API Key"
               variant="outlined"
               type="password"
-              hint="sk-..."
+              placeholder="sk-..."
+              hint="Get your API key at platform.openai.com"
               persistent-hint
-              class="mb-2"
-            />
-            <div class="text-caption text-grey ml-2 mb-4">
-              Get your API key at
-              <a
-                href="https://platform.openai.com/api-keys"
-                target="_blank"
-                class="text-primary text-decoration-none"
-                >platform.openai.com</a
-              >
-            </div>
+              class="mb-4"
+            >
+              <template #message>
+                Get your API key at
+                <a
+                  href="https://platform.openai.com/api-keys"
+                  target="_blank"
+                  class="text-primary text-decoration-none"
+                  >platform.openai.com</a
+                >
+              </template>
+            </v-text-field>
 
             <v-text-field
               v-model="settingsStore.deviceSettings.aiCredentials.googleApiKey"
               label="Google Gemini API Key"
               variant="outlined"
               type="password"
-              class="mb-2"
-            />
-            <div class="text-caption text-grey ml-2 mb-4">
-              Get your API key at
-              <a
-                href="https://aistudio.google.com/app/apikey"
-                target="_blank"
-                class="text-primary text-decoration-none"
-                >aistudio.google.com</a
-              >
-            </div>
+              hint="Get your API key at aistudio.google.com"
+              persistent-hint
+              class="mb-4"
+            >
+              <template #message>
+                Get your API key at
+                <a
+                  href="https://aistudio.google.com/app/apikey"
+                  target="_blank"
+                  class="text-primary text-decoration-none"
+                  >aistudio.google.com</a
+                >
+              </template>
+            </v-text-field>
           </v-tabs-window-item>
 
           <!-- Calibration Tab -->

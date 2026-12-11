@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WifiModeCard from "./WifiModeCard.vue";
-import { useSettingsStore } from "../stores";
+import { useAppStore, useSettingsStore } from "../stores";
 import { fakeFetch, jsonResponse } from "../test/fakeFetch.js";
 import { mountApp } from "../test/mount.js";
 
@@ -28,7 +28,53 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+// Opens the editor ("Change") set up for mode
+async function changeTo(wrapper, setup, mode) {
+  await button(wrapper, "Change").trigger("click");
+  setup.targetMode = mode;
+  await wrapper.vm.$nextTick();
+}
+
 describe("WifiModeCard on a frame on WiFi", () => {
+  it("shows the network, and scans only once asked to change it", async () => {
+    const { wrapper, fetch, setup } = await mounted("sta");
+    useSettingsStore().deviceSettings.wifiSsid = "Dynosaur";
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toContain("Home WiFi");
+    expect(wrapper.text()).toContain("Dynosaur");
+    expect(fetch.to("GET /api/wifi/scan")).toHaveLength(0);
+    expect(button(wrapper, "Switch to Standalone Hotspot")).toBeUndefined();
+
+    await changeTo(wrapper, setup, "sta");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch.to("GET /api/wifi/scan")).toHaveLength(1);
+    expect(setup.ssid).toBe("Dynosaur");
+    // Nothing to do until the network or password changes
+    expect(button(wrapper, "Connect").attributes("disabled")).toBeDefined();
+  });
+
+  it("moves to another network, and says so", async () => {
+    const { wrapper, fetch, setup } = await mounted("sta", {
+      "PATCH /api/config": { status: "success" },
+      "GET /api/config": { wifi_ssid: "Office", wifi_mode: "sta" },
+    });
+    await changeTo(wrapper, setup, "sta");
+    setup.ssid = "Office";
+    setup.password = "pw";
+    const done = setup.changeNetwork();
+    await vi.advanceTimersByTimeAsync(5000);
+    await done;
+    expect(fetch.to("PATCH /api/config")[0].body).toEqual({
+      wifi_ssid: "Office",
+      wifi_password: "pw",
+    });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toContain('The frame is on "Office"');
+    expect(setup.editing).toBe(false);
+    // Not restarting: it can be changed again
+    expect(button(wrapper, "Change").attributes("disabled")).toBeUndefined();
+  });
+
   it("switches to the hotspot only once confirmed", async () => {
     const { wrapper, fetch, setup } = await mounted("sta", {
       "POST /api/wifi/mode": {
@@ -38,6 +84,7 @@ describe("WifiModeCard on a frame on WiFi", () => {
         password: "3dv53jnpkpwx",
       },
     });
+    await changeTo(wrapper, setup, "hotspot");
     await button(wrapper, "Switch to Standalone Hotspot").trigger("click");
     expect(setup.confirming).toBe(true);
     expect(fetch.to("POST /api/wifi/mode")).toHaveLength(0);
@@ -51,6 +98,8 @@ describe("WifiModeCard on a frame on WiFi", () => {
     expect(wrapper.text()).toContain("3dv53jnpkpwx");
     expect(wrapper.find("img.hotspot-qr").attributes("src")).toMatch(/^data:image\/gif;/);
     expect(button(wrapper, "Switch to Standalone Hotspot").attributes("disabled")).toBeDefined();
+    // Restarting into the hotspot: nothing more to change here
+    expect(setup.restarting).toBe(true);
   });
 
   it("shows the frame's reason when it refuses", async () => {
@@ -64,10 +113,19 @@ describe("WifiModeCard on a frame on WiFi", () => {
 });
 
 describe("WifiModeCard on a hotspot frame", () => {
+  it("shows the hotspot by name", async () => {
+    const { wrapper } = await mounted("hotspot");
+    useAppStore().systemInfo.device_id = "3c84271a2b3c";
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toContain("Standalone hotspot");
+    expect(wrapper.text()).toContain("PhotoFrame - A2B3C");
+  });
+
   it("joins the picked network and points at the frame's .local name", async () => {
     const { wrapper, fetch, setup } = await mounted("hotspot", {
       "POST /api/wifi/mode": { status: "success", restart: true },
     });
+    await changeTo(wrapper, setup, "sta");
     expect(button(wrapper, "Switch to Home WiFi").attributes("disabled")).toBeDefined();
     setup.ssid = "Home";
     setup.password = "secret";
@@ -117,6 +175,7 @@ describe("WifiModeCard on a hotspot frame", () => {
     const { wrapper, setup } = await mounted("hotspot", {
       "POST /api/wifi/mode": jsonResponse({ error: "Could not join that network." }, 400),
     });
+    await changeTo(wrapper, setup, "sta");
     setup.ssid = "Home";
     await setup.switchToHomeWifi();
     await wrapper.vm.$nextTick();

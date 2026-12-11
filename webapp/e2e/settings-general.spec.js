@@ -8,6 +8,8 @@ import {
 } from "./support/fixtures.js";
 
 const saveButton = (page) => page.getByRole("button", { name: "Save Settings" });
+// The General tab's WiFi card (#90)
+const wifiCard = (page) => page.locator(".wifi-settings");
 const openAdvanced = (page) => page.getByRole("button", { name: "Advanced", exact: true }).click();
 
 test.describe("settings: General", () => {
@@ -16,9 +18,9 @@ test.describe("settings: General", () => {
     await openApp(page);
 
     await expect(page.getByLabel("Device Name")).toHaveValue(config.device_name);
-    await expect(page.getByLabel("WiFi SSID")).toHaveValue(config.wifi_ssid);
-    // never filled in from the frame
-    await expect(page.getByLabel("WiFi Password")).toHaveValue("");
+    const wifi = wifiCard(page);
+    await expect(wifi.getByText("Home WiFi")).toBeVisible();
+    await expect(wifi.getByText(config.wifi_ssid, { exact: true })).toBeVisible();
     await expect(page.getByText(`POSIX TZ rule: ${config.timezone}`)).toBeVisible();
     await expect(page.getByLabel("Device Time")).toHaveValue(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
   });
@@ -75,11 +77,11 @@ test.describe("settings: General", () => {
   test("a hand-written rule the frame cannot store blocks saving @mock", async ({ page }) => {
     await openApp(page);
     await page.getByRole("button", { name: "Advanced: POSIX TZ rule" }).click();
-    await page.getByLabel("POSIX TZ rule").fill("CET-1CEST,M3.5.0,M10.5.0/3 ☀");
+    await page.getByLabel("POSIX TZ rule", { exact: true }).fill("CET-1CEST,M3.5.0,M10.5.0/3 ☀");
     await expect(page.getByText("Time zone rule must be printable ASCII")).toBeVisible();
     await expect(saveButton(page)).toBeDisabled();
 
-    await page.getByLabel("POSIX TZ rule").fill("UTC-8");
+    await page.getByLabel("POSIX TZ rule", { exact: true }).fill("UTC-8");
     await expect(saveButton(page)).toBeEnabled();
     await expect(page.getByText("Fixed offset UTC+8")).toBeAttached();
   });
@@ -93,11 +95,18 @@ test.describe("settings: General", () => {
     expect(await mock.requests({ method: "POST", path: "/api/time/sync" })).toHaveLength(1);
   });
 
-  test("picks the WiFi network from the frame's scan @mock", async ({ page }) => {
+  test("scans for WiFi networks only once asked to change it @mock", async ({ page, mock }) => {
     await openApp(page);
-    await page.getByRole("combobox", { name: "WiFi SSID" }).click();
+    await expect(wifiCard(page).getByText("Home WiFi")).toBeVisible();
+    expect(await mock.requests({ path: "/api/wifi/scan" })).toEqual([]);
+
+    await wifiCard(page).getByRole("button", { name: "Change" }).click();
+    const picker = wifiCard(page).getByRole("combobox", { name: "WiFi Network Name (SSID)" });
+    await picker.click();
     await page.getByRole("option", { name: /^CafeOpen/ }).click();
-    await expect(page.getByRole("combobox", { name: "WiFi SSID" })).toHaveValue("CafeOpen");
+    await expect(picker).toHaveValue("CafeOpen");
+    // never filled in from the frame
+    await expect(wifiCard(page).getByLabel("WiFi Password")).toHaveValue("");
   });
 
   test("switches the frame to a standalone hotspot once confirmed (#90) @mock", async ({
@@ -105,6 +114,8 @@ test.describe("settings: General", () => {
     mock,
   }) => {
     await openApp(page);
+    await wifiCard(page).getByRole("button", { name: "Change" }).click();
+    await wifiCard(page).getByRole("button", { name: "Standalone hotspot" }).click();
     await page.getByRole("button", { name: "Switch to Standalone Hotspot" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Switch" }).click();
     await expect(page.getByText("restarting as a standalone hotspot")).toBeVisible();
@@ -116,8 +127,10 @@ test.describe("settings: General", () => {
   test("a hotspot frame joins a network only when it can (#90) @mock", async ({ page, mock }) => {
     await mock.patch({ config: { wifi_mode: "hotspot" } });
     await openApp(page);
-    await expect(page.getByRole("combobox", { name: "WiFi SSID" })).toHaveCount(0);
-    const card = page.locator(".v-card", { hasText: "Standalone hotspot" }).last();
+    const card = wifiCard(page);
+    await expect(card.getByText(/^PhotoFrame - /)).toBeVisible();
+    await card.getByRole("button", { name: "Change" }).click();
+    await card.getByRole("button", { name: "Home WiFi" }).click();
     await card.getByRole("combobox", { name: "WiFi Network Name (SSID)" }).fill("HomeNet");
     await card.getByLabel("WiFi Password").fill("wrong");
     await card.getByRole("button", { name: "Switch to Home WiFi" }).click();
@@ -248,32 +261,20 @@ test.describe("settings: device password @mock", () => {
     expect((await mock.state()).httpPassword).toBe("");
     await context.close();
   });
-
-  test("WiFi and the password cannot change in one save", async ({ page, mock }) => {
-    await openApp(page);
-    await page.getByLabel("WiFi SSID").fill("OfficeNet");
-    await openAdvanced(page);
-    await page.getByLabel("Require a password for this device's web interface").check();
-    await page.getByLabel("Password", { exact: true }).fill("s3cret");
-    await saveButton(page).click();
-
-    await expect(
-      page.getByText("Change WiFi and the device password in separate saves")
-    ).toBeVisible();
-    expect(await mock.requests({ method: "PATCH" })).toEqual([]);
-  });
 });
 
 test.describe("settings: WiFi network @mock @destructive", () => {
   test("moves to a network the frame can join", async ({ page, mock }) => {
     await openApp(page);
-    await page.getByLabel("WiFi SSID").fill("OfficeNet");
-    await page.getByLabel("WiFi Password").fill("office-pass");
+    const card = wifiCard(page);
+    await card.getByRole("button", { name: "Change" }).click();
+    await card.getByRole("combobox", { name: "WiFi Network Name (SSID)" }).fill("OfficeNet");
+    await card.getByLabel("WiFi Password").fill("office-pass");
     const patch = nextConfigPatch(page);
-    await saveButton(page).click();
+    await card.getByRole("button", { name: "Connect" }).click();
 
     expect(await patch).toEqual({ wifi_ssid: "OfficeNet", wifi_password: "office-pass" });
-    await expect(page.getByText("WiFi settings updated successfully")).toBeVisible({
+    await expect(card.getByText('The frame is on "OfficeNet"')).toBeVisible({
       timeout: 15_000,
     });
     expect((await mock.state()).config.wifi_ssid).toBe("OfficeNet");
@@ -281,15 +282,17 @@ test.describe("settings: WiFi network @mock @destructive", () => {
 
   test("reports that the frame went back to its old network", async ({ page, mock }) => {
     await openApp(page);
-    await page.getByLabel("WiFi SSID").fill("OfficeNet");
-    await page.getByLabel("WiFi Password").fill("wrong");
-    await saveButton(page).click();
+    const card = wifiCard(page);
+    await card.getByRole("button", { name: "Change" }).click();
+    await card.getByRole("combobox", { name: "WiFi Network Name (SSID)" }).fill("OfficeNet");
+    await card.getByLabel("WiFi Password").fill("wrong");
+    await card.getByRole("button", { name: "Connect" }).click();
 
-    await expect(page.getByText("Device reverted to previous network")).toBeVisible({
+    await expect(card.getByText("Device reverted to previous network")).toBeVisible({
       timeout: 15_000,
     });
     expect((await mock.state()).config.wifi_ssid).toBe("HomeNet");
-    await expect(page.getByLabel("WiFi SSID")).toHaveValue("HomeNet");
+    await expect(card.getByText("HomeNet", { exact: true })).toBeVisible();
   });
 });
 

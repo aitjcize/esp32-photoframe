@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { wifiQrDataUrl, wifiQrPayload } from "./wifiQr.js";
+import { hotspotSsid, wifiQrDataUrl, wifiQrPayload } from "./wifiQr.js";
 
 describe("wifiQrPayload", () => {
   it("is the WIFI: payload a phone camera joins from", () => {
@@ -18,5 +18,13 @@ describe("wifiQrPayload", () => {
 describe("wifiQrDataUrl", () => {
   it("draws it as an image", () => {
     expect(wifiQrDataUrl("PhotoFrame - 15790", "3dv53jnpkpwx")).toMatch(/^data:image\/gif;base64,/);
+  });
+});
+
+describe("hotspotSsid", () => {
+  it("names the hotspot from the device id, as the firmware does", () => {
+    expect(hotspotSsid("3c84271a2b3c")).toBe("PhotoFrame - A2B3C");
+    expect(hotspotSsid("short")).toBe("");
+    expect(hotspotSsid(undefined)).toBe("");
   });
 });

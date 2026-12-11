@@ -367,71 +367,11 @@ export const useSettingsStore = defineStore("settings", () => {
       };
     }
 
-    // If WiFi is changing, expect connection reset and handle specially
     if (wifiChanging) {
-      const targetSsid = changedFields.wifi_ssid || deviceSettings.value.wifiSsid;
-
-      try {
-        // Send the PATCH request (will likely fail with connection reset)
-        await fetch(`${API_BASE}/api/config`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(changedFields),
-        });
-      } catch (error) {
-        // Expected - connection will reset when WiFi switches
-        console.log("Connection reset during WiFi change (expected):", error.message);
-      }
-
-      // Wait for device to switch networks
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-
-      // Retry logic to check if device is back online
-      const maxRetries = 10;
-      const retryDelay = 2000; // 2 seconds
-
-      for (let i = 0; i < maxRetries; i++) {
-        try {
-          const statusResponse = await fetch(`${API_BASE}/api/config`, {
-            method: "GET",
-            signal: AbortSignal.timeout(3000), // 3 second timeout
-          });
-
-          console.log(`Retry ${i + 1}: status=${statusResponse.status}, ok=${statusResponse.ok}`);
-
-          if (statusResponse.ok) {
-            const data = await statusResponse.json();
-            console.log(`Retry ${i + 1}: wifi_ssid="${data.wifi_ssid}", target="${targetSsid}"`);
-
-            // Check if WiFi SSID actually changed
-            if (data.wifi_ssid === targetSsid) {
-              // Success! WiFi changed to new network
-              console.log("WiFi change successful!");
-              await loadDeviceSettings();
-              return { success: true, message: "WiFi settings updated successfully" };
-            } else {
-              // Device came back but on old network (connection failed)
-              console.log("WiFi change failed - device reverted to old network");
-              await loadDeviceSettings();
-              return {
-                success: false,
-                message:
-                  "Failed to connect to new WiFi network. Device reverted to previous network.",
-              };
-            }
-          }
-        } catch (retryError) {
-          // Connection failed, retry
-          console.log(`Retry ${i + 1}/${maxRetries} failed:`, retryError.message);
-          await new Promise((resolve) => setTimeout(resolve, retryDelay));
-        }
-      }
-
-      // If we get here, device didn't come back online
-      return {
-        success: false,
-        message: "WiFi changed but device did not reconnect. Please check your network settings.",
-      };
+      return applyWifiChange(
+        changedFields,
+        changedFields.wifi_ssid || deviceSettings.value.wifiSsid
+      );
     }
 
     // Normal save flow for non-WiFi changes
@@ -465,6 +405,81 @@ export const useSettingsStore = defineStore("settings", () => {
       console.error("Error saving config:", error);
       return { success: false, message: "Error saving settings" };
     }
+  }
+
+  // Sends a change of network (wifi_ssid / wifi_password among fields) and
+  // waits for the frame to come back: on targetSsid, or reverted to its old
+  // network when it couldn't join
+  async function applyWifiChange(fields, targetSsid) {
+    try {
+      // Send the PATCH request (will likely fail with connection reset)
+      await fetch(`${API_BASE}/api/config`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(fields),
+      });
+    } catch (error) {
+      // Expected - connection will reset when WiFi switches
+      console.log("Connection reset during WiFi change (expected):", error.message);
+    }
+
+    // Wait for device to switch networks
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+
+    // Retry logic to check if device is back online
+    const maxRetries = 10;
+    const retryDelay = 2000; // 2 seconds
+
+    for (let i = 0; i < maxRetries; i++) {
+      try {
+        const statusResponse = await fetch(`${API_BASE}/api/config`, {
+          method: "GET",
+          signal: AbortSignal.timeout(3000), // 3 second timeout
+        });
+
+        console.log(`Retry ${i + 1}: status=${statusResponse.status}, ok=${statusResponse.ok}`);
+
+        if (statusResponse.ok) {
+          const data = await statusResponse.json();
+          console.log(`Retry ${i + 1}: wifi_ssid="${data.wifi_ssid}", target="${targetSsid}"`);
+
+          // Check if WiFi SSID actually changed
+          if (data.wifi_ssid === targetSsid) {
+            // Success! WiFi changed to new network
+            console.log("WiFi change successful!");
+            await loadDeviceSettings();
+            return { success: true, message: "WiFi settings updated successfully" };
+          } else {
+            // Device came back but on old network (connection failed)
+            console.log("WiFi change failed - device reverted to old network");
+            await loadDeviceSettings();
+            return {
+              success: false,
+              message:
+                "Failed to connect to new WiFi network. Device reverted to previous network.",
+            };
+          }
+        }
+      } catch (retryError) {
+        // Connection failed, retry
+        console.log(`Retry ${i + 1}/${maxRetries} failed:`, retryError.message);
+        await new Promise((resolve) => setTimeout(resolve, retryDelay));
+      }
+    }
+
+    // If we get here, device didn't come back online
+    return {
+      success: false,
+      message: "WiFi changed but device did not reconnect. Please check your network settings.",
+    };
+  }
+
+  // Moves a frame on WiFi to another network; a blank password keeps the saved
+  // one when the network stays the same
+  async function changeWifiNetwork(ssid, password = "") {
+    const fields = { wifi_ssid: ssid };
+    if (password) fields.wifi_password = password;
+    return applyWifiChange(fields, ssid);
   }
 
   async function loadPalette() {
@@ -632,5 +647,6 @@ export const useSettingsStore = defineStore("settings", () => {
     clockSets,
     syncClockFromBrowser,
     switchWifiMode,
+    changeWifiNetwork,
   };
 });
