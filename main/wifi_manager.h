@@ -22,6 +22,10 @@ esp_err_t wifi_manager_set_performance_mode(bool enable);
 // Called automatically by wifi_manager_connect; exposed for the provisioning
 // connection test, which drives esp_wifi directly (#43).
 esp_err_t wifi_manager_apply_ip_config(void);
+// Start a fresh bounded connect attempt: the retry count reset and the
+// connected/failed bits cleared, as wifi_manager_connect does. For the
+// provisioning connection test, which then calls esp_wifi_connect itself.
+void wifi_manager_begin_attempt(void);
 // Connect and wait for an IP, bounded by a time limit. ESP_OK once connected;
 // ESP_FAIL only when the AP rejected the credentials WIFI_MAX_RETRY + 1 times
 // in a row (see wifi_retry_policy.h); ESP_ERR_TIMEOUT when the AP could not

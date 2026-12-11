@@ -226,6 +226,14 @@ esp_err_t wifi_manager_init(void)
     return ESP_OK;
 }
 
+void wifi_manager_begin_attempt(void)
+{
+    xSemaphoreTake(s_policy_lock, portMAX_DELAY);
+    wifi_retry_reset(&s_retry);
+    xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT);
+    xSemaphoreGive(s_policy_lock);
+}
+
 esp_err_t wifi_manager_apply_ip_config(void)
 {
     if (!s_sta_netif) {

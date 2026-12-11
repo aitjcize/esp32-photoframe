@@ -386,7 +386,9 @@ bool wifi_provisioning_test_sta(const char *ssid, const char *password)
     // Wait a bit for disconnect to complete
     vTaskDelay(pdMS_TO_TICKS(100));
 
-    // Try to connect
+    // Try to connect, a fresh attempt: an earlier failed one would otherwise
+    // fail this one at once
+    wifi_manager_begin_attempt();
     esp_wifi_connect();
 
     // Wait for connection result (with timeout)
