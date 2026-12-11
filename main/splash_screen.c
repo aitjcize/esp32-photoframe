@@ -231,6 +231,8 @@ static esp_err_t display_join_screen(const char *ap_password)
         .qrcode_ecc_level = ESP_QRCODE_ECC_LOW,
     };
 
+    // The QR component logs its text, the password with it
+    esp_log_level_set("QRCODE", ESP_LOG_WARN);
     ret = esp_qrcode_generate(&qr_cfg, wifi_qr_data);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to generate WiFi QR code");
