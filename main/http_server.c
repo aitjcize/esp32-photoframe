@@ -1271,11 +1271,19 @@ static esp_err_t config_handler(httpd_req_t *req)
         // device_id is intentionally omitted here — it's reported by
         // /api/system-info, which is what all clients read.
 
+        cJSON_AddStringToObject(
+            root, "display_orientation",
+            config_manager_get_display_orientation() == DISPLAY_ORIENTATION_LANDSCAPE ? "landscape"
+                                                                                      : "portrait");
+        cJSON_AddNumberToObject(root, "display_rotation_deg",
+                                config_manager_get_display_rotation_deg());
+
         const char *timezone = config_manager_get_timezone();
         cJSON_AddStringToObject(root, "timezone", timezone ? timezone : "UTC0");
 
+        // Network. Advanced network settings (#43): custom NTP, static IP, DNS
+        // override; then the WiFi network
         const char *ntp_server = config_manager_get_ntp_server();
-        // Advanced network settings (#43): custom NTP, static IP, DNS override
         cJSON_AddStringToObject(root, "ntp_server", ntp_server ? ntp_server : DEFAULT_NTP_SERVER);
         cJSON_AddStringToObject(root, "ip_mode",
                                 config_manager_get_ip_mode() == IP_MODE_STATIC ? "static" : "dhcp");
@@ -1289,13 +1297,16 @@ static esp_err_t config_handler(httpd_req_t *req)
         cJSON_AddStringToObject(root, "wifi_mode",
                                 wifi_mode_name(config_manager_get_wifi_op_mode()));
 
-        cJSON_AddStringToObject(
-            root, "display_orientation",
-            config_manager_get_display_orientation() == DISPLAY_ORIENTATION_LANDSCAPE ? "landscape"
-                                                                                      : "portrait");
-        cJSON_AddNumberToObject(root, "display_rotation_deg",
-                                config_manager_get_display_rotation_deg());
-        cJSON_AddBoolToObject(root, "auto_update", config_manager_get_auto_update());
+        // Device API password: the one secret this endpoint does NOT return.
+        // It is the credential guarding this very endpoint, so serving it here
+        // would be circular -- anyone who reaches /api/config once, before
+        // authentication is switched on or through any gap, would walk away
+        // with the password meant to stop them. Report only whether one is
+        // set; nothing needs the value back. (The access token below is
+        // different: the server issues and can rotate it, and with
+        // authentication off this endpoint exposes far more than that anyway.)
+        const char *http_password = config_manager_get_http_password();
+        cJSON_AddBoolToObject(root, "http_auth_enabled", http_password && http_password[0] != '\0');
 
         // Auto Rotate
         cJSON_AddBoolToObject(root, "auto_rotate", config_manager_get_auto_rotate());
@@ -1333,17 +1344,6 @@ static esp_err_t config_handler(httpd_req_t *req)
 
         const char *access_token = config_manager_get_access_token();
         cJSON_AddStringToObject(root, "access_token", access_token ? access_token : "");
-        // The HTTP API password is the one secret this endpoint does NOT
-        // return. It is the credential guarding this very endpoint, so
-        // serving it here would be circular -- anyone who reaches /api/config
-        // once, before authentication is switched on or through any gap,
-        // would walk away with the password meant to stop them. Report only
-        // whether one is set; nothing needs the value back. (The access token
-        // above is different: the server issues and can rotate it, and with
-        // authentication off this endpoint exposes far more than that anyway.)
-        const char *http_password = config_manager_get_http_password();
-        cJSON_AddBoolToObject(root, "http_auth_enabled", http_password && http_password[0] != '\0');
-
         const char *http_header_key = config_manager_get_http_header_key();
         cJSON_AddStringToObject(root, "http_header_key", http_header_key ? http_header_key : "");
 
@@ -1364,13 +1364,18 @@ static esp_err_t config_handler(httpd_req_t *req)
         cJSON_AddStringToObject(root, "openai_api_key", openai_key ? openai_key : "");
         cJSON_AddStringToObject(root, "google_api_key", google_key ? google_key : "");
 
-        // Other
+        // Power
         cJSON_AddBoolToObject(root, "deep_sleep_enabled", config_manager_get_deep_sleep_enabled());
-        cJSON_AddBoolToObject(root, "debug_log_enabled", config_manager_get_debug_log_enabled());
         cJSON_AddBoolToObject(root, "low_battery_indicator",
                               config_manager_get_low_battery_indicator());
         cJSON_AddNumberToObject(root, "low_battery_threshold",
                                 config_manager_get_low_battery_threshold());
+
+        // Firmware updates
+        cJSON_AddBoolToObject(root, "auto_update", config_manager_get_auto_update());
+
+        // Debugging
+        cJSON_AddBoolToObject(root, "debug_log_enabled", config_manager_get_debug_log_enabled());
 
         char *json_str = cJSON_Print(root);
         httpd_resp_set_type(req, "application/json");

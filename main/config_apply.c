@@ -184,6 +184,32 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
         }
     }
 
+    item = cJSON_GetObjectItem(root, "display_orientation");
+    if (item && cJSON_IsString(item)) {
+        const char *orient_str = cJSON_GetStringValue(item);
+        if (strcmp(orient_str, "portrait") == 0) {
+            config_manager_set_display_orientation(DISPLAY_ORIENTATION_PORTRAIT);
+        } else {
+            config_manager_set_display_orientation(DISPLAY_ORIENTATION_LANDSCAPE);
+        }
+    }
+
+    item = cJSON_GetObjectItem(root, "display_rotation_deg");
+    if (item && cJSON_IsNumber(item)) {
+        int deg = item->valueint;
+        // Only 0 and 180 are supported: 90/270 swap Paint's logical
+        // dimensions, which the panel-size decode paths and dimensionless
+        // .epdgz payloads cannot represent (portrait mounting is handled by
+        // display_orientation instead)
+        if (deg == 0 || deg == 180) {
+            config_manager_set_display_rotation_deg(deg);
+            display_manager_initialize_paint();
+        } else {
+            utils_set_config_error("Display rotation must be 0 or 180 degrees");
+            had_error = true;
+        }
+    }
+
     item = cJSON_GetObjectItem(root, "timezone");
     if (item && cJSON_IsString(item)) {
         char msg[64];
@@ -193,8 +219,8 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
         }
     }
 
-    // Advanced network settings (#43): custom NTP server, static IP and DNS
-    // override. Addresses are validated before persisting so a typo can't
+    // Network. Advanced network settings (#43): custom NTP server, static IP
+    // and DNS override. Addresses are validated before persisting so a typo can't
     // strand the frame on an unreachable address; IP settings apply on the
     // next connect (reboot/wake).
     item = cJSON_GetObjectItem(root, "ntp_server");
@@ -324,36 +350,30 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
         }
     }
 
-    item = cJSON_GetObjectItem(root, "display_orientation");
-    if (item && cJSON_IsString(item)) {
-        const char *orient_str = cJSON_GetStringValue(item);
-        if (strcmp(orient_str, "portrait") == 0) {
-            config_manager_set_display_orientation(DISPLAY_ORIENTATION_PORTRAIT);
-        } else {
-            config_manager_set_display_orientation(DISPLAY_ORIENTATION_LANDSCAPE);
-        }
-    }
-
-    item = cJSON_GetObjectItem(root, "display_rotation_deg");
-    if (item && cJSON_IsNumber(item)) {
-        int deg = item->valueint;
-        // Only 0 and 180 are supported: 90/270 swap Paint's logical
-        // dimensions, which the panel-size decode paths and dimensionless
-        // .epdgz payloads cannot represent (portrait mounting is handled by
-        // display_orientation instead)
-        if (deg == 0 || deg == 180) {
-            config_manager_set_display_rotation_deg(deg);
-            display_manager_initialize_paint();
-        } else {
-            utils_set_config_error("Display rotation must be 0 or 180 degrees");
+    // Device API password
+    // Optional password for the device's own HTTP API (#130). Send "" to
+    // disable it again. Never echoed back by GET /api/config.
+    // Refuse an over-long one rather than store a truncated prefix: the owner
+    // would then be locked out by the very password they typed.
+    // Only a client that already passed the password gate may change it. The
+    // image server's config push arrives on the frame's own outbound request,
+    // with no such check, so a compromised or misconfigured server must not
+    // be able to lock the owner out or quietly open the device.
+    item = cJSON_GetObjectItem(root, "http_password");
+    if (item && from_remote) {
+        ESP_LOGW(TAG, "Ignoring http_password in server-pushed config");
+    } else if (item && cJSON_IsString(item)) {
+        esp_err_t pw_err = config_manager_set_http_password(cJSON_GetStringValue(item));
+        if (pw_err == ESP_ERR_INVALID_SIZE) {
+            utils_set_config_error("Device password is too long (max 63 bytes)");
             had_error = true;
+        } else if (pw_err != ESP_OK) {
+            utils_set_config_error("Failed to save the device password");
+            had_error = true;
+        } else {
+            // Lockouts earned against the old password shouldn't outlive it.
+            http_auth_limiter_reset();
         }
-    }
-
-    // Takes effect at the next daily update check
-    item = cJSON_GetObjectItem(root, "auto_update");
-    if (item && cJSON_IsBool(item)) {
-        config_manager_set_auto_update(cJSON_IsTrue(item));
     }
 
     // Auto Rotate
@@ -436,31 +456,6 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
         config_manager_set_access_token(cJSON_GetStringValue(item));
     }
 
-    // Optional password for the device's own HTTP API (#130). Send "" to
-    // disable it again. Never echoed back by GET /api/config.
-    // Refuse an over-long one rather than store a truncated prefix: the owner
-    // would then be locked out by the very password they typed.
-    // Only a client that already passed the password gate may change it. The
-    // image server's config push arrives on the frame's own outbound request,
-    // with no such check, so a compromised or misconfigured server must not
-    // be able to lock the owner out or quietly open the device.
-    item = cJSON_GetObjectItem(root, "http_password");
-    if (item && from_remote) {
-        ESP_LOGW(TAG, "Ignoring http_password in server-pushed config");
-    } else if (item && cJSON_IsString(item)) {
-        esp_err_t pw_err = config_manager_set_http_password(cJSON_GetStringValue(item));
-        if (pw_err == ESP_ERR_INVALID_SIZE) {
-            utils_set_config_error("Device password is too long (max 63 bytes)");
-            had_error = true;
-        } else if (pw_err != ESP_OK) {
-            utils_set_config_error("Failed to save the device password");
-            had_error = true;
-        } else {
-            // Lockouts earned against the old password shouldn't outlive it.
-            http_auth_limiter_reset();
-        }
-    }
-
     item = cJSON_GetObjectItem(root, "http_header_key");
     if (item && cJSON_IsString(item)) {
         config_manager_set_http_header_key(cJSON_GetStringValue(item));
@@ -513,6 +508,12 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
             utils_set_config_error("Low battery threshold must be between 5 and 50 percent");
             had_error = true;
         }
+    }
+
+    // Firmware updates: auto_update takes effect at the next daily check
+    item = cJSON_GetObjectItem(root, "auto_update");
+    if (item && cJSON_IsBool(item)) {
+        config_manager_set_auto_update(cJSON_IsTrue(item));
     }
 
     // Debugging

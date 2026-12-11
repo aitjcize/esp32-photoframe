@@ -17,12 +17,18 @@ static const char *TAG = "config_manager";
 
 // General
 static char device_name[DEVICE_NAME_MAX_LEN] = {0};
-static char tz_string[TIMEZONE_MAX_LEN] = {0};
 static display_orientation_t display_orientation = DISPLAY_ORIENTATION_LANDSCAPE;
 static int display_rotation_deg = BOARD_HAL_DISPLAY_ROTATION_DEG;
-// Mirror the picture left to right on top of the board's own panel setup, for
-// a panel that scans the other way from the one the board was built for (#161)
-static bool auto_update = false;  // Install firmware releases found by the daily check
+static char tz_string[TIMEZONE_MAX_LEN] = {0};
+
+// Network: custom NTP server, static IP instead of DHCP and DNS override (the
+// collapsed Advanced section in the UI), then the WiFi network
+static char ntp_server[NTP_SERVER_MAX_LEN] = {0};
+static ip_mode_t ip_mode = IP_MODE_DHCP;
+static char static_ip[IP_ADDR_STR_MAX_LEN] = {0};
+static char static_netmask[IP_ADDR_STR_MAX_LEN] = {0};
+static char static_gateway[IP_ADDR_STR_MAX_LEN] = {0};
+static char dns_server[IP_ADDR_STR_MAX_LEN] = {0};
 static char wifi_ssid[WIFI_SSID_MAX_LEN] = {0};
 static char wifi_password[WIFI_PASS_MAX_LEN] = {0};
 static wifi_op_mode_t wifi_op_mode = WIFI_OP_MODE_STA;
@@ -30,14 +36,17 @@ static char hotspot_password[SETUP_AP_PASSWORD_LEN + 1] = {0};
 static char setup_password[SETUP_AP_PASSWORD_LEN + 1] = {0};
 static bool hotspot_qr_pending = false;
 
-// Advanced network settings (collapsed section in the UI): custom NTP server,
-// static IP instead of DHCP, and DNS override
-static char ntp_server[NTP_SERVER_MAX_LEN] = {0};
-static ip_mode_t ip_mode = IP_MODE_DHCP;
-static char static_ip[IP_ADDR_STR_MAX_LEN] = {0};
-static char static_netmask[IP_ADDR_STR_MAX_LEN] = {0};
-static char static_gateway[IP_ADDR_STR_MAX_LEN] = {0};
-static char dns_server[IP_ADDR_STR_MAX_LEN] = {0};
+static void load_ap_password(nvs_handle_t nvs_handle, const char *key, char *dest)
+{
+    size_t len = SETUP_AP_PASSWORD_LEN + 1;
+    if (nvs_get_str(nvs_handle, key, dest, &len) != ESP_OK ||
+        strlen(dest) != SETUP_AP_PASSWORD_LEN) {
+        dest[0] = '\0';
+    }
+}
+
+// Device API password
+static char http_password[HTTP_PASSWORD_MAX_LEN] = {0};
 
 // Auto Rotate
 static bool auto_rotate_enabled = false;
@@ -60,7 +69,6 @@ static uint8_t *ca_cert_der = NULL;  // Heap-allocated DER certificate
 static size_t ca_cert_der_len = 0;
 static uint32_t ca_cert_generation = 0;  // Bumped by every change, see config_manager.h
 static char access_token[ACCESS_TOKEN_MAX_LEN] = {0};
-static char http_password[HTTP_PASSWORD_MAX_LEN] = {0};
 static char http_header_key[HTTP_HEADER_KEY_MAX_LEN] = {0};
 static char http_header_value[HTTP_HEADER_VALUE_MAX_LEN] = {0};
 static bool save_downloaded_images = false;
@@ -77,6 +85,9 @@ static char google_api_key[AI_API_KEY_MAX_LEN] = {0};
 static bool deep_sleep_enabled = true;     // Enabled by default
 static bool low_battery_indicator = true;  // Badge on the picture when the battery is low
 static int low_battery_threshold = LOW_BATTERY_THRESHOLD_DEFAULT;
+
+// Firmware updates
+static bool auto_update = false;  // Install firmware releases found by the daily check
 
 // Debugging
 static bool debug_log_enabled = false;
@@ -160,15 +171,6 @@ static void cron_from_legacy_interval(int seconds, char *out, size_t out_len)
     }
 }
 
-static void load_ap_password(nvs_handle_t nvs_handle, const char *key, char *dest)
-{
-    size_t len = SETUP_AP_PASSWORD_LEN + 1;
-    if (nvs_get_str(nvs_handle, key, dest, &len) != ESP_OK ||
-        strlen(dest) != SETUP_AP_PASSWORD_LEN) {
-        dest[0] = '\0';
-    }
-}
-
 esp_err_t config_manager_init(void)
 {
     ESP_LOGI(TAG, "Initializing config manager");
@@ -184,14 +186,16 @@ esp_err_t config_manager_init(void)
     bool migrate_legacy_interval = false;
     bool seed_default_cron = true;
 
-    // Without a saved rotation mode: local storage where the board has
-    // persistent storage, the image URL where it doesn't (storage mode has
-    // nothing to rotate there, and can't be selected)
-    rotation_mode = storage_has_persistent_storage() ? ROTATION_MODE_STORAGE : ROTATION_MODE_URL;
+    // STA and no hotspot password unless saved
     wifi_op_mode = WIFI_OP_MODE_STA;
     hotspot_password[0] = '\0';
     setup_password[0] = '\0';
     hotspot_qr_pending = false;
+
+    // Without a saved rotation mode: local storage where the board has
+    // persistent storage, the image URL where it doesn't (storage mode has
+    // nothing to rotate there, and can't be selected)
+    rotation_mode = storage_has_persistent_storage() ? ROTATION_MODE_STORAGE : ROTATION_MODE_URL;
 
     nvs_handle_t nvs_handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs_handle) == ESP_OK) {
@@ -205,6 +209,30 @@ esp_err_t config_manager_init(void)
             ESP_LOGI(TAG, "No device name in NVS, using default: %s", device_name);
         }
 
+        uint8_t stored_orientation = DISPLAY_ORIENTATION_LANDSCAPE;
+        if (nvs_get_u8(nvs_handle, NVS_DISPLAY_ORIENTATION_KEY, &stored_orientation) == ESP_OK) {
+            display_orientation = (display_orientation_t) stored_orientation;
+            ESP_LOGI(
+                TAG, "Loaded display orientation from NVS: %s",
+                display_orientation == DISPLAY_ORIENTATION_LANDSCAPE ? "landscape" : "portrait");
+        }
+
+        int32_t stored_display_rotation_deg = 0;
+        if (nvs_get_i32(nvs_handle, NVS_DISPLAY_ROTATION_DEG_KEY, &stored_display_rotation_deg) ==
+            ESP_OK) {
+            // Only 0/180 are supported; a legacy 90/270 value would swap the
+            // paint geometry away from the native layout the streaming
+            // pipeline assumes (see apply_config_from_json). Keep the board
+            // default instead.
+            if (stored_display_rotation_deg == 0 || stored_display_rotation_deg == 180) {
+                display_rotation_deg = stored_display_rotation_deg;
+                ESP_LOGI(TAG, "Loaded display rotation from NVS: %d degrees", display_rotation_deg);
+            } else {
+                ESP_LOGW(TAG, "Ignoring unsupported stored display rotation %ld degrees",
+                         (long) stored_display_rotation_deg);
+            }
+        }
+
         size_t tz_len = TIMEZONE_MAX_LEN;
         if (nvs_get_str(nvs_handle, NVS_TIMEZONE_KEY, tz_string, &tz_len) == ESP_OK) {
             ESP_LOGI(TAG, "Loaded timezone from NVS: %s", tz_string);
@@ -214,21 +242,7 @@ esp_err_t config_manager_init(void)
             ESP_LOGI(TAG, "No timezone in NVS, using default: %s", tz_string);
         }
 
-        size_t http_password_len = HTTP_PASSWORD_MAX_LEN;
-        esp_err_t pw_err =
-            nvs_get_str(nvs_handle, NVS_HTTP_PASSWORD_KEY, http_password, &http_password_len);
-        if (pw_err != ESP_OK) {
-            // Not found is the normal "auth off" default. Any other error
-            // also leaves auth off rather than failing closed: the routes that
-            // could repair it, factory reset included, sit behind the same
-            // gate, so a lockout here would need a reflash to undo.
-            if (pw_err != ESP_ERR_NVS_NOT_FOUND) {
-                ESP_LOGE(TAG, "Failed to read HTTP API password (%s); auth is OFF",
-                         esp_err_to_name(pw_err));
-            }
-            http_password[0] = '\0';
-        }
-
+        // Network
         size_t ntp_server_len = NTP_SERVER_MAX_LEN;
         if (nvs_get_str(nvs_handle, NVS_NTP_SERVER_KEY, ntp_server, &ntp_server_len) == ESP_OK) {
             ESP_LOGI(TAG, "Loaded NTP server from NVS: %s", ntp_server);
@@ -258,36 +272,6 @@ esp_err_t config_manager_init(void)
             ESP_LOGI(TAG, "DNS override configured: %s", dns_server);
         }
 
-        uint8_t stored_orientation = DISPLAY_ORIENTATION_LANDSCAPE;
-        if (nvs_get_u8(nvs_handle, NVS_DISPLAY_ORIENTATION_KEY, &stored_orientation) == ESP_OK) {
-            display_orientation = (display_orientation_t) stored_orientation;
-            ESP_LOGI(
-                TAG, "Loaded display orientation from NVS: %s",
-                display_orientation == DISPLAY_ORIENTATION_LANDSCAPE ? "landscape" : "portrait");
-        }
-
-        int32_t stored_display_rotation_deg = 0;
-        if (nvs_get_i32(nvs_handle, NVS_DISPLAY_ROTATION_DEG_KEY, &stored_display_rotation_deg) ==
-            ESP_OK) {
-            // Only 0/180 are supported; a legacy 90/270 value would swap the
-            // paint geometry away from the native layout the streaming
-            // pipeline assumes (see apply_config_from_json). Keep the board
-            // default instead.
-            if (stored_display_rotation_deg == 0 || stored_display_rotation_deg == 180) {
-                display_rotation_deg = stored_display_rotation_deg;
-                ESP_LOGI(TAG, "Loaded display rotation from NVS: %d degrees", display_rotation_deg);
-            } else {
-                ESP_LOGW(TAG, "Ignoring unsupported stored display rotation %ld degrees",
-                         (long) stored_display_rotation_deg);
-            }
-        }
-
-        uint8_t stored_auto_update = 0;
-        if (nvs_get_u8(nvs_handle, NVS_AUTO_UPDATE_KEY, &stored_auto_update) == ESP_OK) {
-            auto_update = (stored_auto_update != 0);
-        }
-        ESP_LOGI(TAG, "Automatic firmware updates: %s", auto_update ? "on" : "off");
-
         // No WiFi network or image URL is made up when none is saved: they
         // stay empty until the owner sets them
         size_t wifi_ssid_len = WIFI_SSID_MAX_LEN;
@@ -312,6 +296,22 @@ esp_err_t config_manager_init(void)
         uint8_t stored_qr_pending = 0;
         if (nvs_get_u8(nvs_handle, NVS_HOTSPOT_QR_KEY, &stored_qr_pending) == ESP_OK) {
             hotspot_qr_pending = stored_qr_pending != 0;
+        }
+
+        // Device API password
+        size_t http_password_len = HTTP_PASSWORD_MAX_LEN;
+        esp_err_t pw_err =
+            nvs_get_str(nvs_handle, NVS_HTTP_PASSWORD_KEY, http_password, &http_password_len);
+        if (pw_err != ESP_OK) {
+            // Not found is the normal "auth off" default. Any other error
+            // also leaves auth off rather than failing closed: the routes that
+            // could repair it, factory reset included, sit behind the same
+            // gate, so a lockout here would need a reflash to undo.
+            if (pw_err != ESP_ERR_NVS_NOT_FOUND) {
+                ESP_LOGE(TAG, "Failed to read HTTP API password (%s); auth is OFF",
+                         esp_err_to_name(pw_err));
+            }
+            http_password[0] = '\0';
         }
 
         // Auto Rotate
@@ -455,6 +455,13 @@ esp_err_t config_manager_init(void)
         ESP_LOGI(TAG, "Low battery badge: %s, threshold %d%%", low_battery_indicator ? "on" : "off",
                  low_battery_threshold);
 
+        // Firmware updates
+        uint8_t stored_auto_update = 0;
+        if (nvs_get_u8(nvs_handle, NVS_AUTO_UPDATE_KEY, &stored_auto_update) == ESP_OK) {
+            auto_update = (stored_auto_update != 0);
+        }
+        ESP_LOGI(TAG, "Automatic firmware updates: %s", auto_update ? "on" : "off");
+
         // Debugging
         uint8_t debug_log_val = 0;
         if (nvs_get_u8(nvs_handle, NVS_DEBUG_LOG_KEY, &debug_log_val) == ESP_OK) {
@@ -563,6 +570,45 @@ const char *config_manager_get_device_name(void)
     return device_name;
 }
 
+void config_manager_set_display_orientation(display_orientation_t orientation)
+{
+    display_orientation = orientation;
+
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        nvs_set_u8(nvs_handle, NVS_DISPLAY_ORIENTATION_KEY, (uint8_t) orientation);
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+    }
+
+    ESP_LOGI(TAG, "Display orientation set to: %s",
+             orientation == DISPLAY_ORIENTATION_LANDSCAPE ? "landscape" : "portrait");
+}
+
+display_orientation_t config_manager_get_display_orientation(void)
+{
+    return display_orientation;
+}
+
+void config_manager_set_display_rotation_deg(int rotation_deg)
+{
+    display_rotation_deg = rotation_deg;
+
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        nvs_set_i32(nvs_handle, NVS_DISPLAY_ROTATION_DEG_KEY, rotation_deg);
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+    }
+
+    ESP_LOGI(TAG, "Display rotation set to %d degrees", rotation_deg);
+}
+
+int config_manager_get_display_rotation_deg(void)
+{
+    return display_rotation_deg;
+}
+
 esp_err_t config_manager_set_timezone(const char *tz)
 {
     if (tz == NULL) {
@@ -594,6 +640,10 @@ const char *config_manager_get_timezone(void)
     }
     return tz_string;
 }
+
+// ============================================================================
+// Network
+// ============================================================================
 
 void config_manager_set_ntp_server(const char *server)
 {
@@ -699,64 +749,6 @@ void config_manager_set_dns_server(const char *dns)
 const char *config_manager_get_dns_server(void)
 {
     return dns_server;
-}
-
-void config_manager_set_display_orientation(display_orientation_t orientation)
-{
-    display_orientation = orientation;
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_u8(nvs_handle, NVS_DISPLAY_ORIENTATION_KEY, (uint8_t) orientation);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    ESP_LOGI(TAG, "Display orientation set to: %s",
-             orientation == DISPLAY_ORIENTATION_LANDSCAPE ? "landscape" : "portrait");
-}
-
-display_orientation_t config_manager_get_display_orientation(void)
-{
-    return display_orientation;
-}
-
-void config_manager_set_display_rotation_deg(int rotation_deg)
-{
-    display_rotation_deg = rotation_deg;
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_i32(nvs_handle, NVS_DISPLAY_ROTATION_DEG_KEY, rotation_deg);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    ESP_LOGI(TAG, "Display rotation set to %d degrees", rotation_deg);
-}
-
-int config_manager_get_display_rotation_deg(void)
-{
-    return display_rotation_deg;
-}
-
-void config_manager_set_auto_update(bool enabled)
-{
-    auto_update = enabled;
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_u8(nvs_handle, NVS_AUTO_UPDATE_KEY, enabled ? 1 : 0);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    ESP_LOGI(TAG, "Automatic firmware updates %s", enabled ? "on" : "off");
-}
-
-bool config_manager_get_auto_update(void)
-{
-    return auto_update;
 }
 
 void config_manager_set_wifi_ssid(const char *ssid)
@@ -888,6 +880,48 @@ bool config_manager_get_hotspot_qr_pending(void)
 {
     return hotspot_qr_pending;
 }
+
+// ============================================================================
+// Device API password
+// ============================================================================
+
+esp_err_t config_manager_set_http_password(const char *password)
+{
+    if (password == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (strlen(password) >= HTTP_PASSWORD_MAX_LEN) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    // Persist first and only then switch the live value, so a failed write
+    // can't leave a password that guards this boot but vanishes on the next.
+    nvs_handle_t nvs_handle;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle);
+    if (err == ESP_OK) {
+        err = nvs_set_str(nvs_handle, NVS_HTTP_PASSWORD_KEY, password);
+        if (err == ESP_OK) {
+            err = nvs_commit(nvs_handle);
+        }
+        nvs_close(nvs_handle);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to store HTTP API password: %s", esp_err_to_name(err));
+        return err;
+    }
+
+    strcpy(http_password, password);  // length checked above
+
+    // Never log the value itself.
+    ESP_LOGI(TAG, "HTTP API password %s", http_password[0] ? "set" : "cleared");
+    return ESP_OK;
+}
+
+const char *config_manager_get_http_password(void)
+{
+    return http_password;
+}
+
 // ============================================================================
 // Auto Rotate
 // ============================================================================
@@ -1156,43 +1190,6 @@ const char *config_manager_get_access_token(void)
     return access_token;
 }
 
-esp_err_t config_manager_set_http_password(const char *password)
-{
-    if (password == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (strlen(password) >= HTTP_PASSWORD_MAX_LEN) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    // Persist first and only then switch the live value, so a failed write
-    // can't leave a password that guards this boot but vanishes on the next.
-    nvs_handle_t nvs_handle;
-    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle);
-    if (err == ESP_OK) {
-        err = nvs_set_str(nvs_handle, NVS_HTTP_PASSWORD_KEY, password);
-        if (err == ESP_OK) {
-            err = nvs_commit(nvs_handle);
-        }
-        nvs_close(nvs_handle);
-    }
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to store HTTP API password: %s", esp_err_to_name(err));
-        return err;
-    }
-
-    strcpy(http_password, password);  // length checked above
-
-    // Never log the value itself.
-    ESP_LOGI(TAG, "HTTP API password %s", http_password[0] ? "set" : "cleared");
-    return ESP_OK;
-}
-
-const char *config_manager_get_http_password(void)
-{
-    return http_password;
-}
-
 void config_manager_set_http_header_key(const char *key)
 {
     if (key == NULL) {
@@ -1321,7 +1318,7 @@ const char *config_manager_get_ha_url(void)
 }
 
 // ============================================================================
-// AI Generation
+// AI API Keys
 // ============================================================================
 
 void config_manager_set_openai_api_key(const char *key)
@@ -1371,6 +1368,10 @@ const char *config_manager_get_google_api_key(void)
 {
     return google_api_key;
 }
+
+// ============================================================================
+// Power
+// ============================================================================
 
 void config_manager_set_deep_sleep_enabled(bool enabled)
 {
@@ -1428,6 +1429,33 @@ int config_manager_get_low_battery_threshold(void)
     return low_battery_threshold;
 }
 
+// ============================================================================
+// Firmware updates
+// ============================================================================
+
+void config_manager_set_auto_update(bool enabled)
+{
+    auto_update = enabled;
+
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        nvs_set_u8(nvs_handle, NVS_AUTO_UPDATE_KEY, enabled ? 1 : 0);
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+    }
+
+    ESP_LOGI(TAG, "Automatic firmware updates %s", enabled ? "on" : "off");
+}
+
+bool config_manager_get_auto_update(void)
+{
+    return auto_update;
+}
+
+// ============================================================================
+// Debugging
+// ============================================================================
+
 void config_manager_set_debug_log_enabled(bool enabled)
 {
     debug_log_enabled = enabled;
@@ -1446,6 +1474,10 @@ bool config_manager_get_debug_log_enabled(void)
 {
     return debug_log_enabled;
 }
+
+// ============================================================================
+// Config sync
+// ============================================================================
 
 void config_manager_set_config_last_updated(int64_t timestamp)
 {

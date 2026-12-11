@@ -19,8 +19,18 @@ esp_err_t config_manager_init(void);
 void config_manager_set_device_name(const char *name);
 const char *config_manager_get_device_name(void);
 
+void config_manager_set_display_orientation(display_orientation_t orientation);
+display_orientation_t config_manager_get_display_orientation(void);
+
+void config_manager_set_display_rotation_deg(int rotation_deg);
+int config_manager_get_display_rotation_deg(void);
+
 esp_err_t config_manager_set_timezone(const char *tz);
 const char *config_manager_get_timezone(void);
+
+// ============================================================================
+// Network
+// ============================================================================
 
 void config_manager_set_ntp_server(const char *server);
 const char *config_manager_get_ntp_server(void);
@@ -38,15 +48,6 @@ void config_manager_set_static_gateway(const char *gw);
 const char *config_manager_get_static_gateway(void);
 void config_manager_set_dns_server(const char *dns);
 const char *config_manager_get_dns_server(void);
-
-void config_manager_set_display_orientation(display_orientation_t orientation);
-display_orientation_t config_manager_get_display_orientation(void);
-
-void config_manager_set_display_rotation_deg(int rotation_deg);
-int config_manager_get_display_rotation_deg(void);
-
-void config_manager_set_auto_update(bool enabled);
-bool config_manager_get_auto_update(void);
 
 void config_manager_set_wifi_ssid(const char *ssid);
 const char *config_manager_get_wifi_ssid(void);
@@ -71,6 +72,22 @@ const char *config_manager_get_setup_password(void);
 // when switching from the web UI or app, shown on the first hotspot start)
 void config_manager_set_hotspot_qr_pending(bool pending);
 bool config_manager_get_hotspot_qr_pending(void);
+
+// ============================================================================
+// Device API password
+// ============================================================================
+
+/**
+ * @brief Set the password guarding the device's own HTTP API. Empty disables
+ *        authentication, which is the default.
+ * @return ESP_OK once stored; ESP_ERR_INVALID_SIZE if longer than
+ *         HTTP_PASSWORD_MAX_LEN - 1 bytes; an NVS error if it could not be
+ *         persisted, in which case the previous password stays in effect.
+ */
+esp_err_t config_manager_set_http_password(const char *password);
+
+/** @brief Current HTTP API password; empty string when authentication is off. */
+const char *config_manager_get_http_password(void);
 
 // ============================================================================
 // Auto Rotate
@@ -127,18 +144,6 @@ bool config_manager_clear_ca_cert_der_if_unchanged(uint32_t generation);
 void config_manager_set_access_token(const char *token);
 const char *config_manager_get_access_token(void);
 
-/**
- * @brief Set the password guarding the device's own HTTP API. Empty disables
- *        authentication, which is the default.
- * @return ESP_OK once stored; ESP_ERR_INVALID_SIZE if longer than
- *         HTTP_PASSWORD_MAX_LEN - 1 bytes; an NVS error if it could not be
- *         persisted, in which case the previous password stays in effect.
- */
-esp_err_t config_manager_set_http_password(const char *password);
-
-/** @brief Current HTTP API password; empty string when authentication is off. */
-const char *config_manager_get_http_password(void);
-
 void config_manager_set_http_header_key(const char *key);
 const char *config_manager_get_http_header_key(void);
 
@@ -181,6 +186,13 @@ void config_manager_set_low_battery_indicator(bool enabled);
 bool config_manager_get_low_battery_indicator(void);
 void config_manager_set_low_battery_threshold(int percent);
 int config_manager_get_low_battery_threshold(void);
+
+// ============================================================================
+// Firmware updates
+// ============================================================================
+
+void config_manager_set_auto_update(bool enabled);
+bool config_manager_get_auto_update(void);
 
 // ============================================================================
 // Debugging

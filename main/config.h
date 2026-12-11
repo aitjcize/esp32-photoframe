@@ -19,34 +19,47 @@ typedef enum {
 // override is independent — it applies in both modes (empty = automatic).
 typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 
-#define IP_ADDR_STR_MAX_LEN 16  // dotted IPv4 + NUL
-
+// Setting sizes and defaults, grouped as the settings are (see NVS below)
+// General
 #define DEVICE_NAME_MAX_LEN 64
-#define WIFI_SSID_MAX_LEN 33  // 32-byte SSID + NUL
-#define WIFI_PASS_MAX_LEN 64
-#define IMAGE_URL_MAX_LEN 256
-#define HA_URL_MAX_LEN 256
-#define ROTATION_MODE_MAX_LEN 16
 #define TIMEZONE_MAX_LEN 64
-#define NTP_SERVER_MAX_LEN 128
-#define ACCESS_TOKEN_MAX_LEN 512
+#define DEFAULT_DEVICE_NAME "PhotoFrame"
+#define DEFAULT_TIMEZONE "UTC0"
 
-// Low battery badge: drawn on the picture at or below this charge (percent)
-#define LOW_BATTERY_THRESHOLD_DEFAULT 10
-#define LOW_BATTERY_THRESHOLD_MIN 5
-#define LOW_BATTERY_THRESHOLD_MAX 50
+// Network
+#define NTP_SERVER_MAX_LEN 128
+#define IP_ADDR_STR_MAX_LEN 16  // dotted IPv4 + NUL
+#define WIFI_SSID_MAX_LEN 33    // 32-byte SSID + NUL
+#define WIFI_PASS_MAX_LEN 64
+#define DEFAULT_NTP_SERVER "pool.ntp.org"
+
 // Optional password guarding the device's own HTTP API (#130). Empty disables
 // it, which is the default -- most frames live on a trusted home network.
 #define HTTP_PASSWORD_MAX_LEN 64  // buffer size: at most 63 bytes of password
+
+// Auto Rotate
+#define ROTATION_MODE_MAX_LEN 16
+
+// Auto Rotate - URL
+#define IMAGE_URL_MAX_LEN 256
+#define CA_CERT_MAX_LEN 4096
+#define ACCESS_TOKEN_MAX_LEN 512
 #define HTTP_HEADER_KEY_MAX_LEN 64
 #define HTTP_HEADER_VALUE_MAX_LEN 512
-#define CA_CERT_MAX_LEN 4096
 #define HTTP_ETAG_MAX_LEN 128
 
-#define DEFAULT_DEVICE_NAME "PhotoFrame"
+// Home Assistant
+#define HA_URL_MAX_LEN 256
 #define DEFAULT_HA_URL ""
-#define DEFAULT_TIMEZONE "UTC0"
-#define DEFAULT_NTP_SERVER "pool.ntp.org"
+
+// AI API Keys
+#define AI_API_KEY_MAX_LEN 256
+
+// Power: the low battery badge is drawn on the picture at or below this
+// charge (percent)
+#define LOW_BATTERY_THRESHOLD_DEFAULT 10
+#define LOW_BATTERY_THRESHOLD_MIN 5
+#define LOW_BATTERY_THRESHOLD_MAX 50
 
 #define DEFAULT_ALBUM_NAME "Default"
 
@@ -122,7 +135,32 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 #define MAX_CRON_RULES 7
 #define CRON_RULE_MAX_LEN 64
 
-// WiFi
+// NVS: the settings namespace, then each group's keys in the order the
+// settings are kept in config_manager
+#define NVS_NAMESPACE "photoframe"
+// The panel the board drives: kept in its own namespace, which a factory reset
+// writes back after erasing the rest (the panel is hardware, not a setting)
+#define NVS_PANEL_NAMESPACE "panel"
+#define NVS_PANEL_ID_KEY "id"
+#define NVS_SETUP_COMPLETE_KEY "setup_complete"
+// Set once the "Wi-Fi password rejected" screen is on the panel, so scheduled
+// wakes don't redraw it; cleared when WiFi connects again
+#define NVS_WIFI_REJECTED_SHOWN_KEY "wifi_rej_shown"
+
+// General
+#define NVS_DEVICE_NAME_KEY "device_name"
+#define NVS_DISPLAY_ORIENTATION_KEY "disp_orient"
+#define NVS_DISPLAY_ROTATION_DEG_KEY "disp_rot_deg"
+#define NVS_TIMEZONE_KEY "timezone"
+
+// Network: custom NTP server, static IP instead of DHCP and DNS override (#43,
+// the collapsed Advanced section in the UI), then the WiFi network
+#define NVS_NTP_SERVER_KEY "ntp_server"
+#define NVS_IP_MODE_KEY "ip_mode"
+#define NVS_STATIC_IP_KEY "static_ip"
+#define NVS_STATIC_NETMASK_KEY "static_mask"
+#define NVS_STATIC_GATEWAY_KEY "static_gw"
+#define NVS_DNS_SERVER_KEY "dns_server"
 #define NVS_WIFI_SSID_KEY "wifi_ssid"
 #define NVS_WIFI_PASS_KEY "wifi_pass"
 // WiFi operating mode (wifi_op_mode_t, #90), STA when unset
@@ -135,30 +173,8 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 // the panel of a frame that fell asleep mid-setup still works
 #define NVS_SETUP_PASS_KEY "setup_pass"
 
-// General
-#define NVS_NAMESPACE "photoframe"
-// The panel the board drives: kept in its own namespace, which a factory reset
-// writes back after erasing the rest (the panel is hardware, not a setting)
-#define NVS_PANEL_NAMESPACE "panel"
-#define NVS_PANEL_ID_KEY "id"
-#define NVS_SETUP_COMPLETE_KEY "setup_complete"
-// Set once the "Wi-Fi password rejected" screen is on the panel, so scheduled
-// wakes don't redraw it; cleared when WiFi connects again
-#define NVS_WIFI_REJECTED_SHOWN_KEY "wifi_rej_shown"
-#define NVS_DEVICE_NAME_KEY "device_name"
-#define NVS_TIMEZONE_KEY "timezone"
-#define NVS_DISPLAY_ORIENTATION_KEY "disp_orient"
-#define NVS_DISPLAY_ROTATION_DEG_KEY "disp_rot_deg"
-#define NVS_AUTO_UPDATE_KEY "auto_update"
-
-// Advanced network settings (collapsed section in the UI): custom NTP server,
-// static IP instead of DHCP, and DNS override (#43)
-#define NVS_NTP_SERVER_KEY "ntp_server"
-#define NVS_IP_MODE_KEY "ip_mode"
-#define NVS_STATIC_IP_KEY "static_ip"
-#define NVS_STATIC_NETMASK_KEY "static_mask"
-#define NVS_STATIC_GATEWAY_KEY "static_gw"
-#define NVS_DNS_SERVER_KEY "dns_server"
+// Device API password (#130)
+#define NVS_HTTP_PASSWORD_KEY "http_password"
 
 // Auto Rotate
 #define NVS_AUTO_ROTATE_KEY "auto_rotate"
@@ -178,29 +194,30 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 #define NVS_IMAGE_URL_KEY "image_url"
 #define NVS_CA_CERT_KEY "ca_cert"
 #define NVS_ACCESS_TOKEN_KEY "access_token"
-#define NVS_HTTP_PASSWORD_KEY "http_password"
 #define NVS_HTTP_HEADER_KEY_KEY "http_hdr_key"
 #define NVS_HTTP_HEADER_VALUE_KEY "http_hdr_val"
 #define NVS_SAVE_DOWNLOADED_KEY "save_dl"
 #define NVS_IMAGE_ETAG_KEY "image_etag"
 #define NVS_LAST_FETCH_ERROR_KEY "last_fetch_err"
 
-// Power
-#define NVS_DEEP_SLEEP_KEY "deep_sleep"
-
-// Debugging
-#define NVS_DEBUG_LOG_KEY "debug_log"
-#define NVS_LOW_BATT_IND_KEY "low_batt_ind"
-#define NVS_LOW_BATT_THR_KEY "low_batt_thr"
-#define NVS_LAST_CRASH_KEY "last_crash"
-
 // Home Assistant
 #define NVS_HA_URL_KEY "ha_url"
 
 // AI API Keys (for webapp client use)
-#define AI_API_KEY_MAX_LEN 256
 #define NVS_OPENAI_API_KEY_KEY "openai_key"
 #define NVS_GOOGLE_API_KEY_KEY "google_key"
+
+// Power
+#define NVS_DEEP_SLEEP_KEY "deep_sleep"
+#define NVS_LOW_BATT_IND_KEY "low_batt_ind"
+#define NVS_LOW_BATT_THR_KEY "low_batt_thr"
+
+// Firmware updates
+#define NVS_AUTO_UPDATE_KEY "auto_update"
+
+// Debugging
+#define NVS_DEBUG_LOG_KEY "debug_log"
+#define NVS_LAST_CRASH_KEY "last_crash"
 
 // OTA Configuration
 #define GITHUB_API_URL "https://api.github.com/repos/aitjcize/esp32-photoframe/releases/latest"
