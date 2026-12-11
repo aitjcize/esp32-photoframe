@@ -365,11 +365,12 @@ bool wifi_provisioning_test_sta(const char *ssid, const char *password)
     // Test with the just-saved IP configuration (#43)
     wifi_manager_apply_ip_config();
 
+    // A fresh attempt, or an earlier failed one would fail this one at once.
+    // Before the disconnect: a reconnect it triggers may finish within the
+    // delay, and resetting after would drop that connection's bit.
+    wifi_manager_begin_attempt();
     esp_wifi_disconnect();
     vTaskDelay(pdMS_TO_TICKS(100));
-
-    // A fresh attempt, or an earlier failed one would fail this one at once
-    wifi_manager_begin_attempt();
     esp_wifi_connect();
 
     EventBits_t bits =
