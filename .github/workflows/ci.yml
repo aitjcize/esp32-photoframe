@@ -57,8 +57,15 @@ jobs:
         with:
           node-version: '18'
 
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+
       - name: Install dependencies
         run: |
+          # The splash generator's tests import qrcode
+          pip install qrcode
           sudo apt-get update
           sudo apt-get install -y cmake build-essential
           # Install canvas dependencies for image processing tests
