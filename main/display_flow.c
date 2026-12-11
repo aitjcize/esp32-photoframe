@@ -63,8 +63,7 @@ esp_err_t display_flow_stream_file(const char *path, image_format_t format,
         return err;
     }
     if (release_source) {
-        // MemFS-backed source lives in PSRAM; drop the file now that the
-        // compressed copy exists
+        // A MemFS source holds PSRAM; drop it now that a copy exists
         unlink(path);
     }
     err = image_processor_process_to_display(buf, size, format, algorithm, pub);
@@ -91,9 +90,9 @@ void display_flow_retire_source(const char *source_path, image_format_t format,
     if (storage_has_persistent_storage()) {
         if (format == IMAGE_FORMAT_JPG) {
             unlink(CURRENT_PNG_PATH);
-            // The original is kept apart from .current.jpg, which holds only a
-            // thumbnail, so it alone is drawn again (#90); current_image
-            // serves it when there is no thumbnail
+            // Kept apart from the .current.jpg thumbnail so the original is what
+            // gets drawn again (#90); current_image serves it when there is no
+            // thumbnail
             if (!fresh_thumbnail) {
                 unlink(CURRENT_JPG_PATH);
             }
@@ -164,9 +163,8 @@ FILE *display_flow_open_current(const char **out_content_type)
         displayed[len - 1] = '\0';
     }
 
-    // The .jpg sibling of the displayed name is its thumbnail; serve that
-    // when present. Selection happens by fopen so a concurrent display
-    // update cannot invalidate the choice.
+    // Prefer the .jpg thumbnail sibling. Selecting by fopen keeps a concurrent
+    // display update from invalidating the choice.
     char thumbnail[512];
     snprintf(thumbnail, sizeof(thumbnail), "%s", displayed);
     char *ext = strrchr(thumbnail, '.');
@@ -185,8 +183,7 @@ FILE *display_flow_open_current(const char **out_content_type)
     }
 
     const char *orig_ext = strrchr(displayed, '.');
-    // Raw packed panel data is not renderable by a browser; report no
-    // thumbnail rather than serving .epdgz bytes as an image
+    // Browsers can't render packed panel data
     if (orig_ext && strcasecmp(orig_ext, ".epdgz") == 0) {
         return NULL;
     }

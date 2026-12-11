@@ -19,13 +19,11 @@
 #include "utils.h"
 #include "wifi_manager.h"
 
-// Applying a config object (the device API's POST /api/config and the image
-// server's config push), declared in utils.h. Kept apart from the fetch code
-// in utils.c so it is host-tested against fakes of the modules it drives.
-// Logs under the "utils" tag it always had.
+// Applies a config object from POST /api/config or the image server's push
+// (declared in utils.h); split from utils.c so it is host-tested.
 static const char *TAG = "utils";
 
-// Last cert pin error (transient, consumed by HTTP handler on failure response)
+// Consumed by the HTTP handler's failure response
 static char last_cert_pin_error[256] = {0};
 
 void utils_set_cert_pin_error(const char *msg)
@@ -47,7 +45,6 @@ const char *utils_consume_cert_pin_error(void)
     return out;
 }
 
-// Last config-validation error (transient, consumed by HTTP handler on failure)
 static char last_config_error[256] = {0};
 
 void utils_set_config_error(const char *msg)
@@ -71,11 +68,7 @@ const char *utils_consume_config_error(void)
 }
 
 // Validates, persists and activates a POSIX TZ rule; on failure `msg` says why.
-// Only the shape of the rule is checked. newlib's tzset() reports nothing
-// when it can't parse one (it quietly falls back to UTC), and a POSIX parser
-// here would only disagree with it in the corners. What is rejected is wrong
-// under any grammar: an empty rule, control or non-ASCII bytes, and a rule
-// the device would have to truncate.
+// Only the shape is checked: newlib's tzset() silently falls back to UTC.
 static esp_err_t apply_timezone(const char *tz, char *msg, size_t msg_len)
 {
     if (tz[0] == '\0') {
@@ -112,9 +105,8 @@ static bool apply_rotate_cron(cJSON *item)
         utils_set_config_error(msg);
         return false;
     }
-    // An empty schedule is ambiguous (it would silently fall back to
-    // hourly rotation, and the empty set can't be restored after a
-    // reboot). Turning auto_rotate off is the way to stop rotating.
+    // An empty schedule would fall back to hourly and can't survive a reboot;
+    // turning auto_rotate off is the way to stop rotating.
     if (count == 0) {
         utils_set_config_error("Schedule must contain at least one rule");
         return false;
@@ -152,15 +144,12 @@ static bool apply_rotate_cron(cJSON *item)
 esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
 {
     cJSON *item;
-    // The fields are independent: a rejected one is reported through
-    // utils_set_config_error (the last message wins) and the rest still apply.
+    // A rejected field is reported (last message wins); the rest still apply.
     bool had_error = false;
 
     if (from_remote) {
-        // The image server's push (X-Config-Payload, from whatever server the
-        // image URL names) sets what that server manages. Moving the frame to
-        // another network, DNS server, clock source or Home Assistant is the
-        // owner's call, made on the frame itself.
+        // A server push may not move the frame to another network, DNS, clock
+        // source or Home Assistant; that's the owner's call.
         cJSON *child = root->child;
         while (child) {
             cJSON *next = child->next;
@@ -197,10 +186,8 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
     item = cJSON_GetObjectItem(root, "display_rotation_deg");
     if (item && cJSON_IsNumber(item)) {
         int deg = item->valueint;
-        // Only 0 and 180 are supported: 90/270 swap Paint's logical
-        // dimensions, which the panel-size decode paths and dimensionless
-        // .epdgz payloads cannot represent (portrait mounting is handled by
-        // display_orientation instead)
+        // 90/270 would swap Paint's dimensions, which .epdgz payloads can't
+        // represent; portrait mounting uses display_orientation.
         if (deg == 0 || deg == 180) {
             config_manager_set_display_rotation_deg(deg);
             display_manager_initialize_paint();
@@ -219,10 +206,8 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
         }
     }
 
-    // Network. Advanced network settings (#43): custom NTP server, static IP
-    // and DNS override. Addresses are validated before persisting so a typo can't
-    // strand the frame on an unreachable address; IP settings apply on the
-    // next connect (reboot/wake).
+    // Network (#43). Addresses are validated so a typo can't strand the frame;
+    // IP settings apply on the next connect.
     item = cJSON_GetObjectItem(root, "ntp_server");
     if (item && cJSON_IsString(item)) {
         config_manager_set_ntp_server(cJSON_GetStringValue(item));
@@ -230,13 +215,9 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
         periodic_tasks_check_and_run();
     }
 
-    // Clients PATCH only changed fields, so each static address may arrive on
-    // its own (edited while already in static mode) or be absent when the
-    // request merely flips ip_mode. Store what's present, then a switch to
-    // static validates the effective (request-or-stored) values as a set.
-    // An empty string is accepted as "not set" (remote sync mirrors back the
-    // full config, including blank static fields on a DHCP device); switching
-    // to static mode below still validates the effective set.
+    // Clients send only changed fields, so store each address that is present
+    // ("" = not set) and validate the effective set when switching to static.
+    // Remote sync mirrors back blank static fields from a DHCP device.
     esp_ip4_addr_t parsed;
     item = cJSON_GetObjectItem(root, "static_ip");
     if (item && cJSON_IsString(item)) {
@@ -350,15 +331,10 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
         }
     }
 
-    // Device API password
-    // Optional password for the device's own HTTP API (#130). Send "" to
-    // disable it again. Never echoed back by GET /api/config.
-    // Refuse an over-long one rather than store a truncated prefix: the owner
-    // would then be locked out by the very password they typed.
-    // Only a client that already passed the password gate may change it. The
-    // image server's config push arrives on the frame's own outbound request,
-    // with no such check, so a compromised or misconfigured server must not
-    // be able to lock the owner out or quietly open the device.
+    // Device API password (#130); "" disables it and GET /api/config never
+    // echoes it. A server push never passed the password gate, so it may not
+    // change it. Over-long ones are refused rather than truncated, which would
+    // lock the owner out.
     item = cJSON_GetObjectItem(root, "http_password");
     if (item && from_remote) {
         ESP_LOGW(TAG, "Ignoring http_password in server-pushed config");
@@ -409,7 +385,7 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
         config_manager_set_rotation_mode(mode);
     }
 
-    // Auto Rotate - SDCARD
+    // Auto Rotate - storage
     item = cJSON_GetObjectItem(root, "sd_rotation_mode");
     if (item && cJSON_IsString(item)) {
         const char *mode_str = cJSON_GetStringValue(item);
@@ -418,7 +394,7 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
         config_manager_set_sd_rotation_mode(mode);
     }
 
-    // Auto Rotate - URL (with auto-pinning)
+    // Auto Rotate - URL (HTTPS certs are pinned on change)
     item = cJSON_GetObjectItem(root, "image_url");
     if (item && cJSON_IsString(item)) {
         const char *new_url = cJSON_GetStringValue(item);

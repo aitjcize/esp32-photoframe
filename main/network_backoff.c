@@ -24,9 +24,8 @@ int network_backoff_seconds_until_slot(time_t now, time_t not_before, const cron
         return held > fallback_sec ? held : fallback_sec;
     }
 
-    // cron_seconds_until_next() scans from the whole minute after its base,
-    // so base one second early to keep a slot that falls exactly on
-    // not_before.
+    // cron_seconds_until_next() starts at the minute after its base, so base one
+    // second early to keep a slot exactly at not_before.
     time_t base = not_before - 1;
     struct tm at;
     localtime_r(&base, &at);

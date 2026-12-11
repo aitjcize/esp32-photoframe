@@ -23,26 +23,22 @@ void power_manager_enter_sleep(void);
 void power_manager_enter_sleep_with_timer(uint32_t sleep_time_sec);
 void power_manager_reset_sleep_timer(void);
 
-/**
- * @brief Override the auto-sleep timeout at runtime (seconds).
- *
- * Resets the running countdown so the new value takes effect immediately.
- * Used to extend the window during out-of-box provisioning.
- */
+// Override the auto-sleep timeout at runtime (seconds).
+//
+// Resets the running countdown so the new value takes effect immediately.
+// Used to extend the window during out-of-box provisioning.
 void power_manager_set_auto_sleep_timeout(uint32_t seconds);
 
 // Run fn first whenever the frame is about to deep-sleep (NULL for none)
 void power_manager_set_before_sleep(void (*fn)(void));
 void power_manager_reset_rotate_timer(void);
 
-/**
- * @brief Seconds remaining until the boundary this timer wake was targeting.
- *
- * Based on the current (possibly corrected) system time. If an external RTC
- * restore or NTP sync pulled the clock backward, a positive value means the
- * timer fired early due to RTC drift and the scheduled rotation time hasn't
- * arrived yet. Returns 0 for non-timer wakes or once the boundary is reached.
- */
+// Seconds remaining until the boundary this timer wake was targeting.
+//
+// Based on the current (possibly corrected) system time. If an external RTC
+// restore or NTP sync pulled the clock backward, a positive value means the
+// timer fired early due to RTC drift and the scheduled rotation time hasn't
+// arrived yet. Returns 0 for non-timer wakes or once the boundary is reached.
 int power_manager_get_seconds_until_wake_target(void);
 
 // Outcome of a scheduled wake's network work (#121). A failure arms the

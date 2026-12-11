@@ -4,8 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Parse a non-negative integer from *pp, advancing the pointer. Returns false
-// if no digits are present.
+// Advances *pp past the digits it parses.
 static bool parse_uint(const char **pp, int *out)
 {
     const char *p = *pp;
@@ -25,9 +24,8 @@ static bool parse_uint(const char **pp, int *out)
     return true;
 }
 
-// Parse one cron field (which may contain comma-separated terms) into a bitmask
-// covering [lo, hi]. When `is_dow` is true, the value 7 is folded onto 0 (Sunday).
-// Returns false on any malformed term or out-of-range value.
+// Parses comma-separated terms into a bitmask over [lo, hi]; false on a
+// malformed term or out-of-range value.
 static bool parse_field(const char *field, int lo, int hi, bool is_dow, uint64_t *mask_out)
 {
     uint64_t mask = 0;
@@ -92,8 +90,7 @@ static bool parse_field(const char *field, int lo, int hi, bool is_dow, uint64_t
         return false;  // trailing garbage
     }
 
-    // Day-of-week: 7 is an alias for Sunday (Vixie semantics), valid anywhere
-    // including range ends, so "5-7" = Fri-Sun and "0-7" = every day.
+    // Day-of-week 7 is Sunday, so "5-7" = Fri-Sun.
     if (is_dow && (mask & (1ULL << 7))) {
         mask = (mask | 1ULL) & 0x7F;
     }
@@ -108,7 +105,6 @@ bool cron_parse(const char *expr, cron_rule_t *out)
         return false;
     }
 
-    // Split into up to 3 fields on runs of whitespace.
     char fields[3][32];
     int n = 0;
     const char *p = expr;
@@ -130,7 +126,6 @@ bool cron_parse(const char *expr, cron_rule_t *out)
         fields[n][len] = '\0';
         n++;
     }
-    // Skip trailing whitespace; reject if there is a 4th field.
     while (*p == ' ' || *p == '\t') {
         p++;
     }
@@ -173,19 +168,15 @@ int cron_seconds_until_next(const struct tm *now, const cron_rule_t *rules, int 
         return CRON_FALLBACK_SEC;
     }
 
-    // Keep the caller's DST flag. The hour after a fall-back transition
-    // happens twice, and a tm from localtime_r() says which occurrence it is;
-    // resolving it with tm_isdst = -1 instead picks whichever the libc
-    // prefers (newlib the second, glibc and macOS the first), an hour off
-    // the real instant -- enough to skip the real next slot or to wake on a
-    // non-slot. A caller that doesn't know passes -1 and lets mktime decide.
+    // Keep the caller's tm_isdst: in the repeated hour after a DST fall-back,
+    // -1 lets each libc pick a different occurrence, an hour off. A caller that
+    // doesn't know passes -1.
     struct tm base = *now;
     time_t t0 = mktime(&base);
     if (t0 == (time_t) -1) {
         return CRON_FALLBACK_SEC;
     }
 
-    // Start scanning at the next whole minute boundary.
     time_t start = t0 - (t0 % 60) + 60;
 
     for (time_t t = start; t <= t0 + CRON_MAX_HORIZON_SEC; t += 60) {

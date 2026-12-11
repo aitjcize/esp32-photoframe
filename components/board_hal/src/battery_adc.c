@@ -17,14 +17,10 @@ struct battery_adc {
     adc_cali_handle_t cali;  // NULL if eFuse calibration is unavailable
 };
 
-// Reference voltage used when an ESP32 has no Two-Point eFuse burned and the
-// line-fitting scheme falls back to a default Vref. 1100 mV is the ESP32's
-// nominal ADC reference and what esp_adc_cal used before the new API.
+// Nominal ESP32 Vref for line fitting when no Two-Point eFuse is burned
 #define BATTERY_ADC_DEFAULT_VREF_MV 1100
 
-// Create the calibration scheme the target actually supports: curve fitting on
-// the ESP32-S3 (and friends), line fitting on the original ESP32. Returns
-// ESP_ERR_NOT_SUPPORTED if neither is compiled in.
+// Curve fitting on the ESP32-S3 and friends, line fitting on the original ESP32
 static esp_err_t battery_adc_cali_create(const battery_adc_config_t *cfg, adc_cali_handle_t *out)
 {
 #if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
@@ -98,9 +94,7 @@ esp_err_t battery_adc_create(const battery_adc_config_t *cfg, battery_adc_t **ou
         return ret;
     }
 
-    // eFuse-based calibration converts raw counts to accurate millivolts; the
-    // ESP32-S3 ADC is nonlinear, so the raw*3300/4095 estimate drifts. If it is
-    // unavailable, battery_adc_read_mv() falls back to that linear estimate.
+    // The S3 ADC is nonlinear, so the linear raw*3300/4095 fallback drifts.
     if (battery_adc_cali_create(cfg, &ctx->cali) != ESP_OK) {
         ESP_LOGW(TAG, "ADC calibration unavailable; using linear estimate");
         ctx->cali = NULL;
@@ -143,10 +137,8 @@ int battery_adc_read_mv(battery_adc_t *ctx)
     float scale = cfg->cal_scale > 0.0f ? cfg->cal_scale : 1.0f;
     int pin_mv;
     if (ctx->cali && adc_cali_raw_to_voltage(ctx->cali, raw_avg, &pin_mv) == ESP_OK) {
-        // Calibrated mV at the ADC pin; undo the divider + per-unit correction.
         return (int) ((float) pin_mv * cfg->divider * scale);
     }
-    // Fallback: uncalibrated linear estimate.
     return (int) ((float) raw_avg * (3300.0f / 4095.0f) * cfg->divider * scale);
 }
 

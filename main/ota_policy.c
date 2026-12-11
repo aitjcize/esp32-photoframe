@@ -13,14 +13,12 @@ static const char *TAG = "ota_manager";
 bool ota_release_parse(const char *json_text, const char *board_name, char *latest_version,
                        size_t version_len, char *download_url, size_t url_len)
 {
-    // Parse JSON response
     cJSON *json = cJSON_Parse(json_text);
     if (json == NULL) {
         ESP_LOGE(TAG, "Failed to parse JSON response");
         return false;
     }
 
-    // Get tag_name (version)
     cJSON *tag_name = cJSON_GetObjectItem(json, "tag_name");
     if (tag_name == NULL || !cJSON_IsString(tag_name)) {
         ESP_LOGE(TAG, "tag_name not found in response");
@@ -30,7 +28,6 @@ bool ota_release_parse(const char *json_text, const char *board_name, char *late
 
     snprintf(latest_version, version_len, "%s", tag_name->valuestring);
 
-    // Get assets array and find .bin file
     cJSON *assets = cJSON_GetObjectItem(json, "assets");
     if (assets == NULL || !cJSON_IsArray(assets)) {
         ESP_LOGE(TAG, "assets not found in response");
@@ -50,12 +47,10 @@ bool ota_release_parse(const char *json_text, const char *board_name, char *late
         cJSON *name = cJSON_GetObjectItem(asset, "name");
         if (name && cJSON_IsString(name)) {
             const char *asset_name = name->valuestring;
-            // Look for board-specific binary
             if (strcmp(asset_name, target_binary) == 0) {
                 cJSON *browser_download_url = cJSON_GetObjectItem(asset, "browser_download_url");
-                // Only an https:// address that fits the buffer is followed: a download over
-                // plain http would carry the firmware without TLS, and a cut-off address would
-                // download nothing sensible.
+                // Only https:// (plain http would carry firmware without TLS), and only an
+                // address that fits the buffer (a cut-off one downloads nothing sensible)
                 if (browser_download_url && cJSON_IsString(browser_download_url) &&
                     strncmp(browser_download_url->valuestring, "https://", 8) == 0 &&
                     strlen(browser_download_url->valuestring) < url_len) {
@@ -81,12 +76,11 @@ bool ota_should_auto_install(bool automatic_check, const char *current, int cmp,
                              bool auto_update_enabled, const char *latest_version,
                              const char *rolled_back_version)
 {
-    // Automatic updates install what the daily (or boot) check finds, never
-    // what a user's "Check" finds -- that one offers Install instead.
+    // Only the daily (or boot) check installs; a user's "Check" offers Install instead
     bool auto_install = automatic_check && cmp < 0 && auto_update_enabled;
     if (auto_install && version_is_dev(current)) {
-        // Every release counts as newer than a dev build, so this would
-        // replace a test build at its first boot
+        // Every release counts as newer than a dev build, so this would replace a
+        // test build at its first boot
         ESP_LOGI(TAG, "Not installing %s automatically over development build %s", latest_version,
                  current);
         auto_install = false;
@@ -120,17 +114,15 @@ ota_trial_action_t ota_trial_decide(const char *running_label, const char *curre
                                     bool (*has_invalid_partition)(void), bool reset_was_crash,
                                     uint8_t *crashes)
 {
-    // Back where the update started. The software rollback records itself
-    // and ends the trial before restarting, so this is the bootloader's
-    // rollback -- which marks the partition on trial invalid -- or the same
-    // firmware flashed by hand, which leaves no invalid partition.
+    // Back where the update started. A software rollback ends the trial itself before
+    // restarting, so this is the bootloader's rollback, which marks the trial partition
+    // invalid, or the same firmware flashed by hand, which leaves none.
     if (strcmp(running_label, from) == 0 && strcmp(current, from_version) == 0 &&
         has_invalid_partition()) {
         return OTA_TRIAL_ROLLED_BACK;
     }
     if (strcmp(running_label, from) == 0 || version_compare(current, version) != 0) {
-        // Not the firmware on trial, and not rolled back from it: flashed by
-        // hand since, which ends the trial
+        // Flashed by hand since, which ends the trial
         return OTA_TRIAL_DROP;
     }
 
@@ -140,8 +132,8 @@ ota_trial_action_t ota_trial_decide(const char *running_label, const char *curre
     return *crashes < OTA_TRIAL_MAX_CRASHES ? OTA_TRIAL_CONTINUE : OTA_TRIAL_ROLL_BACK;
 }
 
-// Waits, a second at a time out of *timeout_s, for the running check to end;
-// false if it is still running when the time is up
+// Polls a second at a time, spending *timeout_s; false if the check is still
+// running when it runs out
 static bool wait_for_check(const ota_check_ops_t *ops, int *timeout_s)
 {
     while (*timeout_s > 0 && ops->checking(ops->ctx)) {
@@ -153,8 +145,8 @@ static bool wait_for_check(const ota_check_ops_t *ops, int *timeout_s)
 
 ota_check_result_t ota_check_and_wait(const ota_check_ops_t *ops, int timeout_s)
 {
-    // A second check can't start alongside a running one, and a request
-    // arriving just after the frame woke would otherwise fail outright
+    // A second check can't start alongside a running one, and a request just after
+    // the frame woke would otherwise fail outright
     if (ops->checking(ops->ctx)) {
         if (!wait_for_check(ops, &timeout_s)) {
             return OTA_CHECK_TIMED_OUT;

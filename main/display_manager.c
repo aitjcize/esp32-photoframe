@@ -35,14 +35,12 @@
 static const char *TAG = "display_manager";
 #define NVS_LAST_IMAGE_KEY "last_image"
 
-// Display operations (streamed processing plus the panel refresh) can
-// legitimately hold the display mutex for a minute or more; waiters queue
-// for a matching window instead of failing spuriously.
+// Streamed processing plus a panel refresh can hold the mutex for a minute or
+// more; waiters queue for it instead of failing spuriously.
 #define DISPLAY_LOCK_TIMEOUT_MS (120 * 1000)
 
-// Grayscale (gc*) panels take linear-intensity nibbles (0=black..15=white)
-// rather than Spectra ink-color indices, so both the decode mapping and the
-// "white" fill value depend on the display type.
+// Grayscale panels take intensity nibbles (0=black..15=white), not Spectra
+// ink indices.
 static bool display_is_grayscale(void)
 {
     return display_type_is_gray(BOARD_HAL_DISPLAY_TYPE);
@@ -57,12 +55,11 @@ static SemaphoreHandle_t display_mutex = NULL;
 static char current_image[64] = {0};
 // Another screen (the hotspot's join QR) is on the panel instead of a picture
 static volatile bool s_overdrawn = false;
-static char last_displayed_image[256] = {0};  // Internal state: last displayed image path
+static char last_displayed_image[256] = {0};
 
 static uint8_t *epd_image_buffer = NULL;
 static uint32_t image_buffer_size;
 
-// Load last displayed image from NVS
 static void load_last_displayed_image(void)
 {
     nvs_handle_t nvs_handle;
@@ -77,7 +74,6 @@ static void load_last_displayed_image(void)
     }
 }
 
-// Save last displayed image to NVS
 static void save_last_displayed_image(const char *filename)
 {
     if (filename == NULL) {
@@ -104,7 +100,6 @@ static void display_panel(void)
     s_overdrawn = false;
 }
 
-// Helper function to create link file pointing to current image
 static void create_image_link(const char *target_path)
 {
     FILE *fp = fopen(CURRENT_IMAGE_LINK, "w");
@@ -124,8 +119,6 @@ esp_err_t display_manager_init(void)
         ESP_LOGE(TAG, "Failed to create display mutex");
         return ESP_FAIL;
     }
-
-    // epaper_port_init() is now called by board_hal_init()
 
     image_buffer_size = ((BOARD_HAL_DISPLAY_WIDTH % 2 == 0) ? (BOARD_HAL_DISPLAY_WIDTH / 2)
                                                             : (BOARD_HAL_DISPLAY_WIDTH / 2 + 1)) *
@@ -150,10 +143,8 @@ void display_manager_initialize_paint(void)
     Paint_SelectImage(epd_image_buffer);
 }
 
-// Fill a rectangle given in viewer space, both corners inclusive. When the
-// picture was rotated into the native buffer, viewer (x, y) lands at native
-// (Paint.Width - 1 - y, x), the inverse of the mapping image_processor applies
-// to the picture.
+// Fill a rectangle given in viewer space, both corners inclusive. Rotated,
+// viewer (x, y) maps to native (Paint.Width - 1 - y, x), as in image_processor.
 static void badge_fill(bool rotated, int x0, int y0, int x1, int y1, UWORD color)
 {
     if (rotated) {
@@ -164,19 +155,12 @@ static void badge_fill(bool rotated, int x0, int y0, int x1, int y1, UWORD color
     }
 }
 
-// Low battery badge: a depleted battery icon in the top-right corner, drawn
-// into the frame buffer right before the panel refresh so it rides on top of
-// whatever picture is shown. It is drawn from the frame's own reading only,
-// after the picture is complete and after any album snapshot has been saved,
-// so a saved frame never carries it. Nothing is drawn while the frame is on
-// USB or charging, when no battery is connected, or when the reading is
-// unknown.
+// Draws a depleted battery icon in the top-right corner. Called after any album
+// snapshot is saved, so a saved frame never carries it.
 static void draw_low_battery_badge(void)
 {
 #ifdef LOW_BATTERY_BADGE_DEMO_PERCENT
-    // Visual check on a frame on USB: build with
-    //   EXTRA_CPPFLAGS=-DLOW_BATTERY_BADGE_DEMO_PERCENT=12
-    // to draw the badge on every picture.
+    // Build with EXTRA_CPPFLAGS=-DLOW_BATTERY_BADGE_DEMO_PERCENT=12 to see it on USB.
     int percent = LOW_BATTERY_BADGE_DEMO_PERCENT;
 #else
     if (!config_manager_get_low_battery_indicator()) {
@@ -193,19 +177,15 @@ static void draw_low_battery_badge(void)
 #endif
     ESP_LOGI(TAG, "Battery at %d%%, drawing low battery badge", percent);
 
-    // The badge is laid out in the viewer's space: the picture as hung. That
-    // is the native buffer unless the configured orientation differs from the
-    // panel's native layout, in which case image_processor rotated the picture
-    // into the buffer and the badge follows the same mapping, so it stays in
-    // the viewer's top-right corner with the battery lying flat.
+    // Lay out in the viewer's space; the picture is rotated into the buffer when
+    // the orientation differs from the panel's native layout.
     const bool rotated =
         (Paint.Width > Paint.Height) !=
         (config_manager_get_display_orientation() == DISPLAY_ORIENTATION_LANDSCAPE);
     const int view_w = rotated ? Paint.Height : Paint.Width;
     const int view_h = rotated ? Paint.Width : Paint.Height;
 
-    // Everything scales with the panel: one unit per 480 rows of the shorter
-    // side, so the badge keeps its proportion from 800x480 to 1600x1200.
+    // Double the size on panels whose shorter side is 960 or more.
     const int u = (view_w < view_h ? view_w : view_h) >= 960 ? 2 : 1;
     const UWORD white = display_white_color();
     const UWORD black = display_is_grayscale() ? 0x0 : EPD_7IN3E_BLACK;
@@ -271,17 +251,14 @@ esp_err_t display_manager_show_image(const char *filename)
         return ESP_ERR_TIMEOUT;
     }
 
-    // Expect absolute path from caller
     ESP_LOGI(TAG, "Displaying image: %s", filename);
     ESP_LOGI(TAG, "Free heap before display: %lu bytes", esp_get_free_heap_size());
 
     ESP_LOGI(TAG, "Clearing display buffer");
     Paint_Clear(display_white_color());
 
-    // Detect file type by extension
     const char *ext = strrchr(filename, '.');
     bool is_png = (ext != NULL && strcasecmp(ext, ".png") == 0);
-    // Check for .epdgz extension
     bool is_epdgz = (ext != NULL && strcasecmp(ext, ".epdgz") == 0);
 
     if (is_epdgz) {
@@ -291,9 +268,8 @@ esp_err_t display_manager_show_image(const char *filename)
             xSemaphoreGive(display_mutex);
             return ESP_FAIL;
         }
-        // Stored before the owner switched to a panel of another color model,
-        // on a board that has both (a board that can't switch is never
-        // second-guessed: a dark 16-level picture would pass for inks)
+        // Adapt a picture stored for another panel color model, only on boards
+        // that have both (a dark 16-level picture would pass for inks).
         size_t panel_count = 0;
         const epaper_panel_t *const *panels = board_hal_get_panels(&panel_count);
         if (epaper_panels_mix_color_models(panels, panel_count) &&
@@ -324,9 +300,6 @@ esp_err_t display_manager_show_image(const char *filename)
     ESP_LOGI(TAG, "Starting e-paper display update (this takes ~30 seconds)");
     ESP_LOGI(TAG, "Free heap before epaper_display: %lu bytes", esp_get_free_heap_size());
 
-    // 4. Update E-Paper Display
-    // This is a blocking call that takes ~25-30 seconds for 7-color e-paper
-    // It handles: Power On -> Send Data -> Refresh -> Power Off
     draw_low_battery_badge();
 
     ESP_LOGI(TAG, "Calling epaper_display...");
@@ -386,7 +359,6 @@ esp_err_t display_manager_show_rgb_buffer(const uint8_t *rgb_buffer, int width, 
     ESP_LOGI(TAG, "E-paper display update complete");
     ESP_LOGI(TAG, "Free heap after display: %lu bytes", esp_get_free_heap_size());
 
-    // Clear current_image since we displayed from buffer, not file
     current_image[0] = '\0';
 
     xSemaphoreGive(display_mutex);
@@ -424,8 +396,7 @@ esp_err_t display_manager_push_rgb_row(int y, const uint8_t *rgb_row, int width)
     return ESP_OK;
 }
 
-// zlib allocators backed by PSRAM: deflate wants ~260 KB of state, which
-// should not come out of internal RAM
+// deflate wants ~260 KB of state; keep it out of internal RAM
 static voidpf zalloc_psram(voidpf opaque, uInt items, uInt size)
 {
     (void) opaque;
@@ -438,16 +409,9 @@ static void zfree_psram(voidpf opaque, voidpf address)
     heap_caps_free(address);
 }
 
-// Gzip-deflate the current frame to path, producing the same .epdgz format
-// GUI_ReadEPDGZ renders. The reader replays the payload through
-// Paint_SetPixel in logical coordinates, so pixels are read back through
-// Paint_GetPixel (undoing the configured rotation/mirror) and streamed to
-// the deflater one logical row at a time.
-//
-// Like every .epdgz in this ecosystem (converter output, splash), the
-// payload is logical-orientation rows replayed under the rotation active at
-// display time; rotation is restricted to 0/180 (see apply_config_from_json)
-// so the dimensionless payload's row stride never changes.
+// Save the frame as .epdgz in logical coordinates, the way GUI_ReadEPDGZ replays
+// it (Paint_GetPixel undoes the rotation/mirror). Rotation is limited to 0/180
+// (apply_config_from_json) so the row stride is fixed.
 static esp_err_t display_save_frame_epdgz(const char *path)
 {
     const int width = Paint.Width;
@@ -499,7 +463,7 @@ static esp_err_t display_save_frame_epdgz(const char *path)
             }
         } while (strm.avail_out == 0);
 
-        // Yield periodically so the IDLE task can feed the watchdog
+        // Let the IDLE task feed the watchdog
         if ((y & 63) == 0) {
             vTaskDelay(1);
         }
@@ -552,12 +516,10 @@ esp_err_t display_manager_end_rgb_stream(bool show, const display_publish_t *pub
     if (show) {
         const char *record = pub ? pub->display_name : NULL;
 
-        // The snapshot is taken before the badge goes on, so the album keeps
-        // the bare picture
+        // Snapshot before the badge goes on
         if (pub && pub->save_path && display_save_frame_epdgz(pub->save_path) != ESP_OK) {
-            // The album entry does not exist -- publish the fallback name
-            // (or nothing) instead, atomically under the display mutex, so
-            // the link never points at a missing album entry
+            // Publish the fallback name instead so the link never points at a
+            // missing album entry
             ESP_LOGE(TAG, "Failed to save frame snapshot to %s", pub->save_path);
             record = pub->fallback_name;
             result = ESP_ERR_NOT_FINISHED;
@@ -570,13 +532,11 @@ esp_err_t display_manager_end_rgb_stream(bool show, const display_publish_t *pub
         ESP_LOGI(TAG, "E-paper display update complete");
 
         if (record) {
-            // Recorded while the mutex is still held so the reported state
-            // cannot race a queued display
+            // Under the mutex so it cannot race a queued display
             strncpy(current_image, record, sizeof(current_image) - 1);
             create_image_link(record);
         } else {
-            // Displayed from an anonymous buffer (or no usable fallback):
-            // remove the stale link rather than reporting the previous image
+            // Don't keep reporting the previous image
             current_image[0] = '\0';
             unlink(CURRENT_IMAGE_LINK);
         }
@@ -595,7 +555,7 @@ esp_err_t display_manager_clear(void)
     epaper_clear(epd_image_buffer, EPD_7IN3E_WHITE);
     display_panel();
 
-    // Remove the current image link so API returns 404
+    // So the API returns 404
     unlink(CURRENT_IMAGE_LINK);
     current_image[0] = '\0';
     save_last_displayed_image("");
@@ -613,19 +573,15 @@ esp_err_t display_manager_show_calibration(void)
 
     ESP_LOGI(TAG, "Displaying calibration pattern");
 
-    // Re-initialize paint with current orientation
     display_manager_initialize_paint();
 
-    // Draw the calibration pattern directly to the buffer. Grayscale panels
-    // get a gray step wedge of the levels they show ("gc16": 16, "gc4": 4)
-    // instead of the 6-color swatches.
+    // Grayscale panels get a step wedge of the levels they show
     if (display_is_grayscale()) {
         Paint_DrawGrayscaleCalibrationPattern(display_type_gray_levels(BOARD_HAL_DISPLAY_TYPE));
     } else {
         Paint_DrawCalibrationPattern();
     }
 
-    // Display the buffer
     display_panel();
 
     xSemaphoreGive(display_mutex);
@@ -636,13 +592,10 @@ esp_err_t display_manager_show_calibration(void)
 
 bool display_manager_is_busy(void)
 {
-    // Try to take the mutex without blocking
     if (xSemaphoreTake(display_mutex, 0) == pdTRUE) {
-        // Mutex was available, give it back
         xSemaphoreGive(display_mutex);
         return false;
     }
-    // Mutex is held by another task
     return true;
 }
 
@@ -736,7 +689,7 @@ static void rotate_sequential(char **enabled_albums, int album_count)
                     snprintf(fullpath, sizeof(fullpath), "%s/%s", album_path, entry->d_name);
                     ESP_LOGD(TAG, "  Found image [%ld]: %s", (long) current_idx, fullpath);
 
-                    // Keep track of the very first image in case we need to wrap
+                    // In case we need to wrap
                     if (first_image[0] == '\0') {
                         strncpy(first_image, fullpath, sizeof(first_image) - 1);
                     }
@@ -745,19 +698,14 @@ static void rotate_sequential(char **enabled_albums, int album_count)
                         ESP_LOGI(TAG, "Found target index %ld: %s", (long) target_idx, fullpath);
                         esp_err_t shown = display_manager_show_image(fullpath);
                         if (shown == ESP_ERR_TIMEOUT) {
-                            // The panel is busy with something else; another
-                            // file would only wait on the same lock again.
+                            // Another file would only wait on the same lock.
                             ESP_LOGE(TAG, "Display busy; giving up this rotation");
                             closedir(dir);
                             return;
                         }
                         if (shown != ESP_OK) {
-                            // Display failed (e.g. a transient SD-card read
-                            // glitch decoding this one file) - move the
-                            // target forward one and let the walk continue;
-                            // the very next image found becomes the new
-                            // target instead of leaving a half-rendered panel
-                            // up until the next scheduled rotation.
+                            // E.g. a transient SD read glitch: the next image
+                            // found becomes the target instead.
                             ESP_LOGW(TAG, "Failed to display %s, trying the next image instead",
                                      fullpath);
                             target_idx++;
@@ -782,17 +730,14 @@ static void rotate_sequential(char **enabled_albums, int album_count)
         "Sequential rotation finished traversal. current_idx=%ld, target_idx=%ld, found_target=%d",
         (long) current_idx, (long) target_idx, found_target);
 
-    // If we reached here, we didn't find the target index (or the list has changed and is
-    // shorter) Wrap around to the first image
+    // Past the end (or the list shrank): wrap around
     if (!found_target) {
         if (first_image[0] != '\0') {
             ESP_LOGI(TAG, "Wrapping around to start. Displaying: %s", first_image);
             if (display_manager_show_image(first_image) == ESP_OK) {
                 save_last_displayed_image(first_image);
-                config_manager_set_last_index(0);  // Reset index to 0
+                config_manager_set_last_index(0);
             } else {
-                // Nothing left to fall back to - this was already the last
-                // resort. The next scheduled rotation tries fresh.
                 ESP_LOGE(TAG, "Failed to display %s on wrap-around; giving up for this rotation",
                          first_image);
             }
@@ -842,15 +787,12 @@ static void rotate_random(char **enabled_albums, int album_count)
 {
     ESP_LOGI(TAG, "Random rotation mode");
 
-    // Load last displayed image if not already loaded
     if (last_displayed_image[0] == '\0') {
         load_last_displayed_image();
     }
 
-    // The image is picked during the album walk, so this needs the same memory
-    // for 10 images or 1000. (A list of every path, one small allocation each,
-    // used to fill internal RAM on a few hundred images and then fail every
-    // display, #165.) On the heap, since this runs on the 6 KB main task too.
+    // Picked during the album walk so memory doesn't grow with the album (#165).
+    // On the heap, since this runs on the 6 KB main task too.
     struct {
         image_pick_t pick;
         char failed[IMAGE_PICK_PATH_MAX];
@@ -874,18 +816,13 @@ static void rotate_random(char **enabled_albums, int album_count)
              (unsigned long) state->pick.candidates, chosen);
     esp_err_t shown = display_manager_show_image(chosen);
     if (shown == ESP_OK) {
-        // Store the displayed image filename in NVS
         save_last_displayed_image(chosen);
     } else if (shown == ESP_ERR_TIMEOUT) {
-        // The panel is busy with something else; another file would only
-        // wait on the same lock again.
+        // Another file would only wait on the same lock.
         ESP_LOGE(TAG, "Display busy; giving up this rotation");
     } else {
         ESP_LOGW(TAG, "Failed to display %s, trying a different image instead", chosen);
-        // Recovery from a transient read glitch (e.g. a flaky SD-card access
-        // on just this one file), not a retry loop: exactly one different
-        // image from the same candidate pool, and give up for this rotation if
-        // that fails too; the next scheduled rotation tries fresh either way.
+        // Recover from a transient read glitch with exactly one other image.
         strncpy(state->failed, chosen, sizeof(state->failed) - 1);
         state->failed[sizeof(state->failed) - 1] = '\0';
         image_pick_init(&state->pick, last_displayed_image, state->failed);
@@ -917,7 +854,6 @@ void display_manager_rotate_from_storage(void)
         return;
     }
 
-    // Get enabled albums
     char **enabled_albums = NULL;
     int album_count = 0;
     if (album_manager_get_enabled_albums(&enabled_albums, &album_count) != ESP_OK ||
@@ -931,7 +867,7 @@ void display_manager_rotate_from_storage(void)
         ESP_LOGD(TAG, "  Enabled album[%d]: %s", i, enabled_albums[i]);
     }
 
-    // Check for stale albums (removed from SD card) and disable them
+    // Disable albums removed from the SD card
     bool found_stale_albums = false;
     for (int i = 0; i < album_count; i++) {
         if (!album_manager_album_exists(enabled_albums[i])) {
@@ -942,7 +878,6 @@ void display_manager_rotate_from_storage(void)
         }
     }
 
-    // If we found stale albums, reload the enabled list
     if (found_stale_albums) {
         album_manager_free_album_list(enabled_albums, album_count);
         if (album_manager_get_enabled_albums(&enabled_albums, &album_count) != ESP_OK ||
@@ -953,7 +888,6 @@ void display_manager_rotate_from_storage(void)
         ESP_LOGI(TAG, "After cleanup: %d enabled album(s)", album_count);
     }
 
-    // Get rotation mode
     sd_rotation_mode_t mode = config_manager_get_sd_rotation_mode();
 
     if (mode == SD_ROTATION_SEQUENTIAL) {

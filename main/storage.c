@@ -60,16 +60,9 @@ static esp_err_t mount_littlefs(void)
         return ret;
     }
 
-    // The storage partition reaches the end of flash since v2.19.0, and a
-    // full reflash writes the new partition table while leaving the
-    // filesystem bytes in place. The mount above autodetects the size
-    // recorded in the superblock, so it succeeds either way; reconcile the
-    // filesystem with the partition it now lives in:
-    //  - filesystem smaller (reflash from an older layout): remount with
-    //    grow_on_mount, which expands it in place and keeps the photos
-    //  - filesystem larger (reflash to a layout with a smaller storage
-    //    partition): littlefs cannot shrink and lfs_fs_grow() asserts on a
-    //    smaller size, so reformat instead
+    // A reflash to a different partition layout (storage reaches the end of flash since
+    // v2.19.0) keeps the old filesystem, and the mount autodetects its size. Grow a smaller
+    // one in place; littlefs can't shrink (lfs_fs_grow asserts), so reformat a larger one.
     const esp_partition_t *partition = esp_partition_find_first(
         ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, LITTLEFS_PARTITION_LABEL);
     size_t fs_size = 0, fs_used = 0;
@@ -114,8 +107,7 @@ esp_err_t storage_init(void)
     esp_err_t ret = ESP_OK;
 
 #ifdef CONFIG_HAS_SDCARD
-    // For devices with SD card configured, SD card handles its own init in board_hal_init.
-    // We just check if it was successfully mounted.
+    // board_hal_init mounts the SD card
     if (sdcard_is_mounted()) {
         ESP_LOGI(TAG, "SD Card storage is active");
         current_storage_type = STORAGE_TYPE_SDCARD;
@@ -126,7 +118,6 @@ esp_err_t storage_init(void)
 #endif
 
 #ifdef CONFIG_USE_INTERNAL_FLASH_STORAGE
-    // Fallback or explicit flash storage
     if (mount_littlefs() == ESP_OK) {
         ESP_LOGI(TAG, "LittleFS storage is active");
         current_storage_type = STORAGE_TYPE_LITTLEFS;
@@ -134,7 +125,6 @@ esp_err_t storage_init(void)
     }
 #endif
 
-    // Final fallback to MemFS
     ESP_LOGW(TAG, "No persistent storage available, mounting MemFS at %s", FS_MOUNT_POINT);
     ret = memfs_mount(FS_MOUNT_POINT, 10);
     if (ret == ESP_OK) {
@@ -175,12 +165,10 @@ esp_err_t storage_format(void)
 #ifdef CONFIG_USE_INTERNAL_FLASH_STORAGE
     case STORAGE_TYPE_LITTLEFS:
         ESP_LOGW(TAG, "Formatting LittleFS partition...");
-        // Unmount, format, and remount
         esp_vfs_littlefs_unregister(LITTLEFS_PARTITION_LABEL);
         ret = esp_littlefs_format(LITTLEFS_PARTITION_LABEL);
         if (ret != ESP_OK) {
             ESP_LOGE(TAG, "Failed to format LittleFS: %s", esp_err_to_name(ret));
-            // Try to remount anyway
             mount_littlefs();
             return ret;
         }
@@ -194,8 +182,7 @@ esp_err_t storage_format(void)
 #endif
 #ifdef CONFIG_HAS_SDCARD
     case STORAGE_TYPE_SDCARD:
-        // SD card stays mounted across format; only the filesystem is
-        // reinitialised as fresh FAT32.
+        // Stays mounted; only the filesystem is reinitialised as FAT32
         ret = sdcard_format();
         if (ret != ESP_OK) {
             return ret;
@@ -207,7 +194,6 @@ esp_err_t storage_format(void)
         return ESP_ERR_NOT_SUPPORTED;
     }
 
-    // Recreate the images directory and default album regardless of backend
     mkdir(IMAGE_DIRECTORY, 0775);
     album_manager_ensure_default_album();
 
@@ -222,7 +208,7 @@ esp_err_t storage_read_wifi_credentials(char *ssid, char *password)
         return ESP_ERR_NOT_FOUND;
     }
 
-    // Try multiple possible locations, starting with the safest (config folder)
+    // Safest location (config folder) first
     const char *paths[] = {FS_MOUNT_POINT "/config/wifi.txt", FS_MOUNT_POINT "/wifi.txt", NULL};
 
     FILE *f = NULL;
@@ -241,12 +227,9 @@ esp_err_t storage_read_wifi_credentials(char *ssid, char *password)
     char line[128];
     int line_num = 0;
 
-    // Read file line by line
     while (fgets(line, sizeof(line), f) != NULL && line_num < 3) {
-        // Remove trailing newline and carriage return
         line[strcspn(line, "\r\n")] = 0;
 
-        // Skip empty lines and comments
         if (strlen(line) == 0 || line[0] == '#') {
             continue;
         }
@@ -260,7 +243,7 @@ esp_err_t storage_read_wifi_credentials(char *ssid, char *password)
             strncpy(password, line, WIFI_PASS_MAX_LEN - 1);
             password[WIFI_PASS_MAX_LEN - 1] = '\0';
             break;
-        case 2:  // Device Name (Optional)
+        case 2:  // Device name (optional)
             config_manager_set_device_name(line);
             ESP_LOGI(TAG, "Loaded Device Name from SD: %s", line);
             break;

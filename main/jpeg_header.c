@@ -40,7 +40,6 @@ bool jpeg_header_frame_size(const uint8_t *data, size_t size, int *width, int *h
             h = (int) be16(seg + 1);
             w = (int) be16(seg + 3);
         } else if (marker == 0xDA) {
-            // SOS
             if (w == 0 || h == 0) {
                 return false;
             }

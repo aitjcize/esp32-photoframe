@@ -21,8 +21,7 @@ void color_palette_get_defaults(color_palette_t *palette)
     palette->red = (color_rgb_t){135, 19, 0};
     palette->blue = (color_rgb_t){5, 64, 158};
     palette->green = (color_rgb_t){39, 102, 60};
-    // GC16 grayscale calibration (Y, 0..1; gamma shapes mid-levels), panel-
-    // measured + calibratable. Defaults are the measured ED103TC2 calibration.
+    // GC16 grayscale calibration, measured on the ED103TC2
     palette->gray_black_y = 0.009f;
     palette->gray_white_y = 0.65f;
     palette->gray_gamma = 1.42f;
@@ -66,7 +65,6 @@ esp_err_t color_palette_load(color_palette_t *palette)
     nvs_handle_t handle;
     esp_err_t err;
 
-    // Initialize with defaults first
     color_palette_get_defaults(palette);
 
     err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle);
@@ -146,9 +144,7 @@ char *color_palette_to_json(const color_palette_t *palette)
     }
 
     if (display_type_is_gray(BOARD_HAL_DISPLAY_TYPE)) {
-        // Grayscale (GC16): no per-color calibration. Report the two measured
-        // luminance endpoints (Y of full black/white); the 16-level perceived
-        // ramp is derived from these by epaper-image-convert.
+        // epaper-image-convert derives the 16-level ramp from these
         cJSON_AddNumberToObject(json, "black_y", palette->gray_black_y);
         cJSON_AddNumberToObject(json, "white_y", palette->gray_white_y);
         cJSON_AddNumberToObject(json, "gamma", palette->gray_gamma);

@@ -36,10 +36,7 @@ static inline uint8_t splash_white_nibble(void)
     return display_type_is_gray(BOARD_HAL_DISPLAY_TYPE) ? 0x0F : EPD_WHITE;
 }
 
-/**
- * Set a pixel in the 4-bit-per-pixel e-paper buffer.
- * Two pixels per byte: high nibble = even pixel, low nibble = odd pixel.
- */
+// 4bpp buffer: high nibble = even pixel, low nibble = odd pixel
 static void set_pixel(uint8_t *buffer, int width, int x, int y, uint8_t color)
 {
     if (x < 0 || x >= width || y < 0 || y >= BOARD_HAL_DISPLAY_HEIGHT)
@@ -53,7 +50,6 @@ static void set_pixel(uint8_t *buffer, int width, int x, int y, uint8_t color)
     }
 }
 
-// Context passed to the QR code display callback
 typedef struct {
     uint8_t *buffer;
     int buf_width;
@@ -64,10 +60,7 @@ typedef struct {
 
 static qr_draw_ctx_t s_qr_draw_ctx;
 
-/**
- * Check if a pixel is inside a rounded rectangle.
- * (x, y) relative to rect origin, (w, h) rect dimensions, r corner radius.
- */
+// (x, y) is relative to the rect origin; r is the corner radius
 static bool in_rounded_rect(int x, int y, int w, int h, int r)
 {
     if (x < r && y < r) {
@@ -89,16 +82,12 @@ static bool in_rounded_rect(int x, int y, int w, int h, int r)
     return true;
 }
 
-/**
- * QR code display callback — draws the QR code onto the e-paper buffer.
- */
 static void qr_draw_callback(esp_qrcode_handle_t qrcode)
 {
     qr_draw_ctx_t *ctx = &s_qr_draw_ctx;
     int qr_size = esp_qrcode_get_size(qrcode);
 
-    // Fill the exact SVG placeholder area white (target_size + 4px border, rounded)
-    // This matches the SVG's <rect rx="4" width="target_size+8" height="target_size+8"/>
+    // Matches the SVG placeholder <rect rx="4" width="target_size+8" height="target_size+8"/>
     int pad = 4;
     int rect_w = ctx->target_size + pad * 2;
     int rect_h = ctx->target_size + pad * 2;
@@ -111,8 +100,7 @@ static void qr_draw_callback(esp_qrcode_handle_t qrcode)
         }
     }
 
-    // Use fractional module size so the QR content fills target_size exactly,
-    // matching how the SVG app QR is rendered with fractional scaling.
+    // Fractional module size fills target_size exactly, like the SVG app QR
     float module_f = (float) ctx->target_size / qr_size;
 
     for (int qy = 0; qy < qr_size; qy++) {
@@ -133,10 +121,6 @@ static void qr_draw_callback(esp_qrcode_handle_t qrcode)
     }
 }
 
-/**
- * Decompress gzipped data from memory buffer.
- * Returns ESP_OK on success.
- */
 static esp_err_t decompress_gzip(const uint8_t *compressed, size_t compressed_size, uint8_t *output,
                                  size_t output_size)
 {
@@ -163,10 +147,8 @@ static esp_err_t decompress_gzip(const uint8_t *compressed, size_t compressed_si
     ESP_LOGI(TAG, "Decompressed %d -> %d bytes", (int) compressed_size,
              (int) (output_size - strm.avail_out));
 
-    // The screens are made for the board's default panel. One made in inks
-    // shown on a grayscale panel the owner picked (a 7.5" on the XIAO EE04)
-    // would put its white at near-black; a grayscale panel showing fewer
-    // levels rounds them itself.
+    // Screens are built for the board's default panel; inks shown on a grayscale
+    // panel picked at runtime (e.g. a 7.5" on the XIAO EE04) would turn white black.
     if (!display_type_is_gray(SPLASH_DISPLAY_TYPE) &&
         display_type_is_gray(BOARD_HAL_DISPLAY_TYPE)) {
         display_type_inks_to_grays(output, output_size);
@@ -183,17 +165,14 @@ static esp_err_t display_join_screen(const char *ap_password)
 
     ESP_LOGI(TAG, "Loading splash screen (%dx%d)", width, height);
 
-    // Allocate buffer for the e-paper image
     uint8_t *epd_buffer = heap_caps_malloc(buf_size, MALLOC_CAP_SPIRAM);
     if (!epd_buffer) {
         ESP_LOGE(TAG, "Failed to allocate display buffer");
         return ESP_ERR_NO_MEM;
     }
 
-    // Fill with white initially (panel-aware: grayscale white is level 15)
     memset(epd_buffer, splash_white_nibble() * 0x11, buf_size);
 
-    // Decompress the embedded EPDGZ into the buffer
     size_t epdgz_size = splash_epdgz_end - splash_epdgz_start;
     ESP_LOGI(TAG, "Decompressing EPDGZ (%d bytes)", (int) epdgz_size);
 
@@ -204,8 +183,6 @@ static esp_err_t display_join_screen(const char *ap_password)
         return ret;
     }
 
-    // WiFi QR code for the device's unique hotspot, password included: a
-    // phone camera joins with it filled in
     const char *ap_ssid = get_setup_ap_ssid();
     char wifi_qr_data[128];
     wifi_qr_payload(wifi_qr_data, sizeof(wifi_qr_data), ap_ssid, ap_password);
@@ -214,7 +191,6 @@ static esp_err_t display_join_screen(const char *ap_password)
     ESP_LOGI(TAG, "Drawing QR at (%d,%d) target %dpx", SPLASH_WIFI_QR_X, SPLASH_WIFI_QR_Y,
              SPLASH_WIFI_QR_SIZE);
 
-    // Set up draw context for the callback
     s_qr_draw_ctx = (qr_draw_ctx_t){
         .buffer = epd_buffer,
         .buf_width = width,
@@ -223,8 +199,8 @@ static esp_err_t display_join_screen(const char *ap_password)
         .target_size = SPLASH_WIFI_QR_SIZE,
     };
 
-    // Low error correction keeps the payload, password and all, at version 3:
-    // the module size the open-network QR had at medium
+    // Low ECC keeps the payload, password included, at version 3: the module
+    // size the open-network QR had at medium
     esp_qrcode_config_t qr_cfg = {
         .display_func = qr_draw_callback,
         .max_qrcode_version = 10,
@@ -240,7 +216,6 @@ static esp_err_t display_join_screen(const char *ap_password)
         return ret;
     }
 
-    // Display on e-paper
     ESP_LOGI(TAG, "Displaying splash screen");
     epaper_display(epd_buffer);
 
@@ -275,7 +250,6 @@ esp_err_t splash_screen_display_setup_complete(const char *hostname)
 
     memset(epd_buffer, splash_white_nibble() * 0x11, buf_size);
 
-    // Decompress the setup-complete EPDGZ
     size_t epdgz_size = setup_complete_epdgz_end - setup_complete_epdgz_start;
     ESP_LOGI(TAG, "Decompressing setup_complete EPDGZ (%d bytes)", (int) epdgz_size);
 
@@ -286,7 +260,6 @@ esp_err_t splash_screen_display_setup_complete(const char *hostname)
         return ret;
     }
 
-    // Generate QR code for the device's web interface URL
     char url[128];
     snprintf(url, sizeof(url), "http://%s.local", hostname);
 

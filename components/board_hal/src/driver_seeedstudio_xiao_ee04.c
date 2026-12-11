@@ -12,10 +12,8 @@
 
 static const char *TAG = "board_hal_ee04";
 
-// Pin Definitions for XIAO EE04
-// XIAO ESP32-S3 has precise battery voltage on IO1 (A0) via voltage divider (R11=100k, R10=100k =>
-// factor 2)
-#define VBAT_ADC_CHANNEL ADC_CHANNEL_0  // GPIO 1 is ADC1_CHANNEL_0
+// Battery voltage on GPIO1 via a 100k/100k divider
+#define VBAT_ADC_CHANNEL ADC_CHANNEL_0
 #define VBAT_VOLTAGE_DIVIDER 2.0f
 #define VBAT_ADC_ENABLE_PIN GPIO_NUM_6  // TPS22916 enable - must be HIGH to read battery voltage
 
@@ -31,11 +29,9 @@ esp_err_t board_hal_init(void)
 {
     ESP_LOGI(TAG, "Initializing XIAO EE04 Board HAL");
 
-    // Release any pad hold latched by the previous deep-sleep cycle so we
-    // can reconfigure the TPS22916 enable pin during init.
+    // Release the pad hold latched for the previous deep sleep
     gpio_hold_dis(VBAT_ADC_ENABLE_PIN);
 
-    // Initialize SPI bus
     ESP_LOGI(TAG, "Initializing SPI bus...");
     spi_bus_config_t bus_cfg = {
         .mosi_io_num = BOARD_HAL_SPI_MOSI_PIN,
@@ -47,7 +43,6 @@ esp_err_t board_hal_init(void)
     };
     ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus_cfg, SPI_DMA_CH_AUTO));
 
-    // Initialize E-Paper Display Port
     epaper_config_t ep_cfg = {
         .spi_host = SPI2_HOST,
         .pin_cs = BOARD_HAL_EPD_CS_PIN,
@@ -59,7 +54,6 @@ esp_err_t board_hal_init(void)
     };
     epaper_init(&ep_cfg);
 
-    // Battery voltage ADC (shared helper handles calibration + averaging).
     battery_adc_config_t vbat_cfg = {
         .unit = ADC_UNIT_1,
         .channel = VBAT_ADC_CHANNEL,
@@ -72,9 +66,7 @@ esp_err_t board_hal_init(void)
     };
     battery_adc_create(&vbat_cfg, &vbat_adc);
 
-    // Configure ADC enable pin (TPS22916 load switch)
-    // GPIO6 must be HIGH before reading battery voltage on GPIO1 (A0).
-    // The TPS22916 gates the voltage divider; without enabling it, ADC reads 0V.
+    // The TPS22916 gates the divider; the ADC reads 0V unless GPIO6 is HIGH.
     gpio_config_t io_conf = {
         .pin_bit_mask = (1ULL << VBAT_ADC_ENABLE_PIN),
         .mode = GPIO_MODE_OUTPUT,
@@ -94,16 +86,13 @@ esp_err_t board_hal_prepare_for_sleep(void)
 
     epaper_enter_deepsleep();
 
-    // Drive TPS22916 enable LOW and latch the pad so the load switch stays
-    // disabled once the digital IO domain powers down. Without the hold the
-    // pin can float, re-enable the switch, and continuously drain the
-    // 100k+100k battery divider.
+    // Latch the load switch off; a floating pin can re-enable it and drain the
+    // battery divider.
     gpio_set_direction(VBAT_ADC_ENABLE_PIN, GPIO_MODE_OUTPUT);
     gpio_set_level(VBAT_ADC_ENABLE_PIN, 0);
     gpio_hold_en(VBAT_ADC_ENABLE_PIN);
     gpio_deep_sleep_hold_en();
 
-    // Release the ADC + calibration to save power.
     battery_adc_destroy(vbat_adc);
     vbat_adc = NULL;
 
@@ -113,7 +102,7 @@ esp_err_t board_hal_prepare_for_sleep(void)
 bool board_hal_is_battery_connected(void)
 {
     int voltage = board_hal_get_battery_voltage();
-    return voltage > 2500;  // If we read > 2.5V, a battery is connected
+    return voltage > 2500;
 }
 
 int board_hal_get_battery_voltage(void)
@@ -132,16 +121,11 @@ int board_hal_get_battery_percent(void)
 
 bool board_hal_is_charging(void)
 {
-    // On BQ24070 revisions (schematic <= v1.1) the STAT charge-status outputs
-    // only drive the onboard LEDs — not routed to any XIAO GPIO — so the real
-    // charge state cannot be read; USB presence is the best available proxy
-    // (the charger charges whenever USB power is present, until done).
-    // Limitations: stays true while plugged in even after the charge completes,
-    // and reads false on data-less wall adapters (USB-serial-JTAG detection
-    // needs a USB host).
-    // TODO: schematic v1.2 (2025-10) replaced the charger with an SY6974B on
-    // I2C — probing it (like the reTerminal e1003/e1004 drivers do) would give
-    // the real charge state on those boards.
+    // The BQ24070's STAT outputs (schematic <= v1.1) only drive LEDs, so USB
+    // presence is the proxy. Stays true after charging completes and reads
+    // false on data-less wall adapters.
+    // TODO: schematic v1.2 has an SY6974B on I2C that could report the real
+    // charge state, as on the reTerminal e1003/e1004.
     return usb_serial_jtag_is_connected();
 }
 
@@ -159,6 +143,7 @@ void board_hal_shutdown(void)
 
 esp_err_t board_hal_rtc_init(void)
 {
+    // No external RTC on this board
     return ESP_ERR_NOT_SUPPORTED;
 }
 
@@ -189,7 +174,7 @@ esp_err_t board_hal_get_humidity(float *h)
 
 void board_hal_led_set(board_hal_led_t led, bool on)
 {
-    // No onboard LED on XIAO EE04
+    // No onboard LED on this board
     (void) led;
     (void) on;
 }

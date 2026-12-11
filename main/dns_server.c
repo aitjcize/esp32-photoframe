@@ -24,7 +24,6 @@ static void dns_server_task(void *pvParameters)
     uint8_t rx_buffer[DNS_MAX_LEN];
     uint8_t tx_buffer[DNS_MAX_LEN];
 
-    // Create UDP socket
     dns_socket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (dns_socket < 0) {
         ESP_LOGE(TAG, "Failed to create socket");
@@ -32,7 +31,6 @@ static void dns_server_task(void *pvParameters)
         return;
     }
 
-    // Bind to DNS port
     memset(&server_addr, 0, sizeof(server_addr));
     server_addr.sin_family = AF_INET;
     server_addr.sin_addr.s_addr = htonl(INADDR_ANY);

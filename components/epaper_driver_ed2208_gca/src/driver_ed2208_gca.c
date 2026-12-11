@@ -16,8 +16,7 @@ static const char *TAG = "epaper_ed2208_gca";
 
 static epaper_config_t g_cfg;
 static spi_device_handle_t spi;
-// The panel's mirror (epaper_panel_t.mirror), set once at init; a refresh
-// reads it once
+// epaper_panel_t.mirror
 static bool s_mirror = false;
 
 #ifdef CONFIG_PM_ENABLE
@@ -26,15 +25,12 @@ static esp_pm_lock_handle_t pm_lock = NULL;
 
 #define EPD_WIDTH 800
 #define EPD_HEIGHT 480
-// Packed pixel buffer size: 2 pixels per byte (4-bit color depth)
+// 2 pixels per byte
 #define EPD_BUF_SIZE (EPD_WIDTH / 2 * EPD_HEIGHT)
 
-// SPI max transfer size per transaction
 #define SPI_MAX_CHUNK 4092
-// Data transfer chunk size (per CS window)
+// Per CS window
 #define DATA_CHUNK_SIZE 128
-
-// --- Low-level SPI helpers ---
 
 static void spi_begin(void)
 {
@@ -65,17 +61,13 @@ static void spi_write(const uint8_t *data, size_t len)
     }
 }
 
-// --- Display protocol helpers ---
-
-// Send a command with optional data bytes in a single CS window.
-// CS stays LOW for the entire command+data sequence.
+// Command and data in a single CS window
 static void cmd_data(uint8_t cmd, const uint8_t *data, size_t len)
 {
-    gpio_set_level(g_cfg.pin_dc, 0);  // DC low = command
+    gpio_set_level(g_cfg.pin_dc, 0);  // command
     spi_begin();
-    gpio_set_level(g_cfg.pin_cs, 0);  // CS low
+    gpio_set_level(g_cfg.pin_cs, 0);
 
-    // Send command byte via SPI command register
     spi_transaction_ext_t cmd_t = {
         .command_bits = 8,
         .base =
@@ -91,38 +83,35 @@ static void cmd_data(uint8_t cmd, const uint8_t *data, size_t len)
     assert(ret == ESP_OK);
 
     if (len > 0) {
-        gpio_set_level(g_cfg.pin_dc, 1);  // DC high = data
-        // Copy to stack buffer to avoid PSRAM DMA issues
+        gpio_set_level(g_cfg.pin_dc, 1);  // data
+        // Copy to the stack to avoid PSRAM DMA issues
         uint8_t buf[16];
         assert(len <= sizeof(buf));
         memcpy(buf, data, len);
         spi_write(buf, len);
     }
 
-    gpio_set_level(g_cfg.pin_cs, 1);  // CS high
+    gpio_set_level(g_cfg.pin_cs, 1);
     spi_end();
 }
 
-// Send a standalone command (no data bytes)
 static void send_command(uint8_t cmd)
 {
     cmd_data(cmd, NULL, 0);
 }
 
-// Send one chunk of image data in its own CS window
 static void send_chunk(const uint8_t *buf, size_t len)
 {
-    gpio_set_level(g_cfg.pin_dc, 1);  // DC high = data
+    gpio_set_level(g_cfg.pin_dc, 1);  // data
     spi_begin();
-    gpio_set_level(g_cfg.pin_cs, 0);  // CS low
+    gpio_set_level(g_cfg.pin_cs, 0);
     spi_write(buf, len);
-    gpio_set_level(g_cfg.pin_cs, 1);  // CS high
+    gpio_set_level(g_cfg.pin_cs, 1);
     spi_end();
 }
 
-// Send image buffer in DATA_CHUNK_SIZE-byte chunks, each in its own CS window,
-// copied to a stack-local buffer to avoid PSRAM DMA issues. Mirrored, each row
-// is sent in chunks taken from its far end with the pixels reversed.
+// Chunks are copied to the stack to avoid PSRAM DMA issues. Mirrored rows are
+// sent from their far end with the pixels reversed.
 static void send_buffer(const uint8_t *data, int len, bool mirror)
 {
     uint8_t buf[DATA_CHUNK_SIZE];
@@ -147,8 +136,6 @@ static void send_buffer(const uint8_t *data, int len, bool mirror)
         int remaining = len;
         while (remaining > 0) {
             int chunk = (remaining > DATA_CHUNK_SIZE) ? DATA_CHUNK_SIZE : remaining;
-
-            // Copy to stack buffer (internal RAM) for reliable DMA
             memcpy(buf, ptr, chunk);
             send_chunk(buf, chunk);
 
@@ -179,21 +166,17 @@ static void wait_busy(const char *label)
     }
 }
 
-// --- Hardware setup ---
-
 static void gpio_init(void)
 {
-    // Release any pad holds latched by a previous deep-sleep cycle
-    // (see epaper_enter_deepsleep) so gpio_config + gpio_set_level
-    // below can re-drive these pins.
+    // Release pad holds latched for the last deep sleep
     gpio_hold_dis(g_cfg.pin_cs);
     gpio_hold_dis(g_cfg.pin_dc);
     gpio_hold_dis(g_cfg.pin_rst);
 
-    // Set desired output levels BEFORE enabling output drivers to avoid glitches
-    gpio_set_level(g_cfg.pin_cs, 1);   // CS HIGH = deselected
-    gpio_set_level(g_cfg.pin_dc, 0);   // DC LOW = command mode
-    gpio_set_level(g_cfg.pin_rst, 1);  // RST HIGH = not in reset
+    // Levels before enabling outputs, to avoid glitches
+    gpio_set_level(g_cfg.pin_cs, 1);
+    gpio_set_level(g_cfg.pin_dc, 0);
+    gpio_set_level(g_cfg.pin_rst, 1);
 
     gpio_config_t out_conf = {
         .mode = GPIO_MODE_OUTPUT,
@@ -210,9 +193,6 @@ static void gpio_init(void)
     ESP_ERROR_CHECK_WITHOUT_ABORT(gpio_config(&in_conf));
 
     if (g_cfg.pin_enable >= 0) {
-        // Release any pad hold latched by a previous deep-sleep cycle
-        // (see epaper_enter_deepsleep) so gpio_config + gpio_set_level
-        // below can re-drive the enable pin.
         gpio_hold_dis(g_cfg.pin_enable);
         gpio_config_t en_conf = {
             .mode = GPIO_MODE_OUTPUT,
@@ -246,8 +226,6 @@ static void hw_reset(void)
     vTaskDelay(pdMS_TO_TICKS(50));
 }
 
-// --- Display operations ---
-
 static void send_init_sequence(void)
 {
     cmd_data(0xAA, (uint8_t[]){0x49, 0x55, 0x20, 0x08, 0x09, 0x18}, 6);  // CMDH
@@ -265,8 +243,6 @@ static void send_init_sequence(void)
     cmd_data(0xE3, (uint8_t[]){0x2F}, 1);                                // PWS
 }
 
-// Full display update cycle:
-// RESET -> INIT -> wait -> DTM -> DATA -> PON -> wait -> DRF -> wait -> POF -> wait -> DSLP
 static void display_update_cycle(uint8_t *image)
 {
 #ifdef CONFIG_PM_ENABLE
@@ -302,8 +278,6 @@ static void display_update_cycle(uint8_t *image)
     }
 #endif
 }
-
-// --- Public API ---
 
 static uint16_t gca_get_width(void)
 {
@@ -364,18 +338,15 @@ static void gca_enter_deepsleep(void)
     }
 #endif
 
-    // display_update_cycle() already sends POF + DSLP after each update,
-    // so the display should already be in deep sleep. Send again to be safe.
+    // Already asleep after each update; sent again to be safe
     cmd_data(0x02, (uint8_t[]){0x00}, 1);  // POWER_OFF
     wait_busy("deepsleep_power_off");
     cmd_data(0x07, (uint8_t[]){0xA5}, 1);  // DEEP_SLEEP
 
     epaper_sleep_plan_t plan = epaper_sleep_plan(&g_cfg);
     if (plan.park_lines) {
-        // Drive panel-facing GPIOs LOW, pull-ups off, before VDD drops so they
-        // don't back-feed through the panel's ESD diodes once its rail is at
-        // 0V. SPI peripheral pads (MOSI/SCLK) become Hi-Z in deep sleep
-        // and don't need handling.
+        // Ground panel lines before VDD drops so they don't back-feed through
+        // its ESD diodes; MOSI/SCLK go Hi-Z in deep sleep on their own.
         gpio_set_level(g_cfg.pin_cs, 0);
         gpio_set_level(g_cfg.pin_dc, 0);
         gpio_set_level(g_cfg.pin_rst, 0);
@@ -389,14 +360,11 @@ static void gca_enter_deepsleep(void)
         }
 
         if (plan.cut_enable) {
-            vTaskDelay(pdMS_TO_TICKS(100));  // Ensure display enters sleep before cutting power
-            gpio_set_level(g_cfg.pin_enable, 0);  // Cut power
+            vTaskDelay(pdMS_TO_TICKS(100));  // let the panel enter sleep first
+            gpio_set_level(g_cfg.pin_enable, 0);
             gpio_hold_en(g_cfg.pin_enable);
         }
-        // Latch the pads low so the rail stays cut and panel-facing
-        // signals stay grounded once the digital IO domain powers down
-        // during deep sleep, and arm deep-sleep hold so the latch
-        // survives into deep sleep. All calls are idempotent.
+        // Latch the pads so the rail stays cut and lines grounded through deep sleep
         gpio_hold_en(g_cfg.pin_cs);
         gpio_hold_en(g_cfg.pin_dc);
         gpio_hold_en(g_cfg.pin_rst);

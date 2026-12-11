@@ -27,25 +27,21 @@ static const char *TAG = "wifi_manager";
 #define WIFI_CONNECTED_BIT BIT0
 #define WIFI_FAIL_BIT BIT1
 
-// Hard cap on one wifi_manager_connect(). Association plus DHCP normally takes
-// a few seconds; this only matters when the AP is out of range or DHCP never
-// answers, where waiting longer just burns battery (#121).
+// Cap on one wifi_manager_connect(); association plus DHCP normally takes a few
+// seconds, and waiting longer on an unreachable AP just burns battery (#121)
 #define WIFI_CONNECT_TIMEOUT_MS 30000
 
 static EventGroupHandle_t s_wifi_event_group;
 static bool s_is_connected = false;
-// Reconnect policy, shared between wifi_manager_connect()'s caller and the
-// event handler (which runs on the event-loop task), so guarded by
-// s_policy_lock. A mutex rather than a spinlock: the handler must decide to
-// stop retrying and publish WIFI_FAIL_BIT as one step, and event-group calls
-// are not allowed inside a critical section.
+// Shared with the event handler. A mutex, not a spinlock: the handler stops
+// retrying and sets WIFI_FAIL_BIT as one step, and event-group calls aren't
+// allowed inside a critical section.
 static SemaphoreHandle_t s_policy_lock = NULL;
 static wifi_retry_state_t s_retry;
 static esp_netif_t *s_sta_netif = NULL;
 
-// How long a frame that stays up waits before trying credentials the AP
-// rejected again. They are never dropped: an access point posing under the
-// same name can reject them on purpose, and the real one may come back.
+// Wait before a frame that stays up retries rejected credentials. Never dropped:
+// an impostor AP can reject them on purpose, and the real one may come back.
 #define WIFI_REJECTED_RETRY_MS (60 * 1000)
 static esp_timer_handle_t s_rejected_retry_timer = NULL;
 
@@ -95,10 +91,8 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
             esp_wifi_connect();
         }
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_CONNECTED) {
-        // Bring up an IPv6 link-local address so mDNS can answer AAAA queries.
-        // Without one the responder stays silent on AAAA, and clients resolving
-        // <name>.local wait out their full resolver timeout (~5s per request)
-        // before falling back to the A record.
+        // Without IPv6 mDNS ignores AAAA queries and clients stall ~5 s per
+        // lookup before falling back to A
         esp_netif_create_ip6_linklocal(s_sta_netif);
         xSemaphoreTake(s_policy_lock, portMAX_DELAY);
         wifi_retry_on_connected(&s_retry);
@@ -114,8 +108,8 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
             esp_wifi_connect();
         } else if (verdict != WIFI_RETRY_STOPPED) {
             xEventGroupSetBits(s_wifi_event_group, WIFI_FAIL_BIT);
-            // A frame that stays up tries rejected credentials again later; a
-            // bounded connect (a scheduled wake) leaves that to its next wake
+            // A frame that stays up retries later; a scheduled wake leaves the
+            // retry to its next wake
             if (verdict == WIFI_RETRY_REJECTED && s_retry.unbounded) {
                 arm_rejected_retry();
             }
@@ -124,14 +118,12 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
         ESP_LOGI(TAG, "disconnected from the AP (reason %u, RSSI %d dBm): %s", reason, rssi,
                  verdict_name(verdict));
         s_is_connected = false;
-        // Waiters on WIFI_CONNECTED_BIT (e.g. main.c's late_wifi_task) must
-        // see the link as down again, not a stale bit from an earlier IP.
+        // So waiters don't see a stale bit from an earlier IP
         xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
     } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *event = (ip_event_got_ip_t *) event_data;
         ESP_LOGI(TAG, "got ip:" IPSTR, IP2STR(&event->ip_info.ip));
-        // Applied after the address is up so it overrides DHCP-provided DNS
-        // servers too (#43).
+        // After the address is up, so it overrides DHCP's DNS too (#43)
         apply_dns_override();
         s_is_connected = true;
         xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
@@ -143,12 +135,9 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
 
 esp_err_t wifi_manager_set_performance_mode(bool enable)
 {
-    // Modem power save adds ~100ms+ of latency to every round trip, which
-    // throttles the web UI hard: bulk transfer speed is roughly one TCP send
-    // buffer (~5.7KB) per round trip, i.e. ~45KB/s at 130ms RTT. Full RX
-    // (WIFI_PS_NONE) costs ~60-70mA extra while the radio is up, so it is only
-    // enabled when someone may actually be using the UI — the policy lives in
-    // power_manager's sleep_timer_task.
+    // Power save adds ~100 ms per round trip (~45 KB/s transfers); full RX costs
+    // ~60-70 mA, so it's only on while someone may be using the UI (policy in
+    // power_manager's sleep_timer_task).
     static bool applied = false;
     static bool current = false;
     if (applied && current == enable) {
@@ -171,8 +160,7 @@ esp_err_t wifi_manager_update_hostname(void)
         return ESP_ERR_INVALID_STATE;
     }
 
-    // DHCP hostname from the device name (CamelCase, shown in router device
-    // lists). The router picks it up at the next DHCP negotiation (reconnect).
+    // Shown in router device lists from the next DHCP negotiation
     char hostname[64];
     sanitize_dhcp_hostname(config_manager_get_device_name(), hostname, sizeof(hostname));
     esp_err_t err = esp_netif_set_hostname(s_sta_netif, hostname);
@@ -198,7 +186,6 @@ esp_err_t wifi_manager_init(void)
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
-    // Create both STA and AP network interfaces
     s_sta_netif = esp_netif_create_default_wifi_sta();
     esp_netif_create_default_wifi_ap();
 
@@ -218,8 +205,7 @@ esp_err_t wifi_manager_init(void)
                                                         NULL, &instance_got_ip6));
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    // Don't start WiFi here - let wifi_manager_connect() or wifi_provisioning_start_ap() start it
-    // ESP_ERROR_CHECK(esp_wifi_start());
+    // Started by wifi_manager_connect() or wifi_provisioning_start_ap()
 
     ESP_LOGI(TAG, "wifi_manager_init finished.");
 
@@ -245,8 +231,7 @@ esp_err_t wifi_manager_apply_ip_config(void)
         if (esp_netif_str_to_ip4(config_manager_get_static_ip(), &ip_info.ip) != ESP_OK ||
             esp_netif_str_to_ip4(config_manager_get_static_netmask(), &ip_info.netmask) != ESP_OK ||
             esp_netif_str_to_ip4(config_manager_get_static_gateway(), &ip_info.gw) != ESP_OK) {
-            // Never brick the connection on a malformed config — fall back to
-            // DHCP so the frame stays reachable and the user can fix it.
+            // Fall back to DHCP so the frame stays reachable
             ESP_LOGE(TAG, "Invalid static IP config, falling back to DHCP");
             esp_netif_dhcpc_start(s_sta_netif);
             return ESP_ERR_INVALID_ARG;
@@ -257,16 +242,14 @@ esp_err_t wifi_manager_apply_ip_config(void)
         ESP_LOGI(TAG, "Static IP applied: %s/%s gw %s", config_manager_get_static_ip(),
                  config_manager_get_static_netmask(), config_manager_get_static_gateway());
     } else {
-        // Make sure DHCP runs when switching back from a static config.
-        // Returns ESP_ERR_ESP_NETIF_DHCP_ALREADY_STARTED in the normal case.
+        // In case we're switching back from static; normally returns
+        // ESP_ERR_ESP_NETIF_DHCP_ALREADY_STARTED
         esp_netif_dhcpc_start(s_sta_netif);
     }
     return ESP_OK;
 }
 
-// Apply the DNS override (if configured). Called after GOT_IP so it takes
-// precedence over DHCP-provided servers in DHCP mode; in static mode it is the
-// only DNS source (defaults to the gateway when unset).
+// In static mode this is the only DNS source, defaulting to the gateway
 static void apply_dns_override(void)
 {
     const char *dns = config_manager_get_dns_server();
@@ -305,12 +288,11 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
     wifi_config.sta.pmf_cfg.capable = true;
     wifi_config.sta.pmf_cfg.required = false;
 
-    // Stop WiFi if it's running, then set config
     esp_wifi_stop();
 
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
     ESP_ERROR_CHECK(esp_wifi_start());
-    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_MIN_MODEM));  // Enable power save at boot/connect
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_MIN_MODEM));
 
     xSemaphoreTake(s_policy_lock, portMAX_DELAY);
     wifi_retry_reset(&s_retry);
@@ -342,16 +324,14 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
             ESP_LOGW(TAG, "SSID:%s rejected the credentials %d times in a row", ssid, rejects);
             return ESP_FAIL;
         }
-        // Out of attempts without the AP ever answering (absent, still
-        // booting, out of range). Nothing is in progress now; the caller
-        // either starts over in the background or stops.
+        // The AP never answered (absent, booting, out of range); nothing is in
+        // progress now
         ESP_LOGW(TAG, "SSID:%s unreachable after %d attempts", ssid, attempts);
         return ESP_ERR_TIMEOUT;
     }
 
-    // Out of time: associated but no IP yet (DHCP not answering), or slow
-    // attempts still under way. Neither says the credentials are wrong. The
-    // attempt is still running; the caller decides whether to stop it.
+    // Out of time (e.g. DHCP not answering) but not rejected; the attempt is
+    // still running and the caller decides whether to stop it
     ESP_LOGW(TAG, "Timed out connecting to SSID:%s after %d ms (%d attempts)", ssid,
              WIFI_CONNECT_TIMEOUT_MS, attempts);
     return ESP_ERR_TIMEOUT;
@@ -359,12 +339,9 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
 
 void wifi_manager_stop_connecting(void)
 {
-    // Stop the event handler from reconnecting on its own and power the radio
-    // down, so it isn't left churning while the caller moves on (#121).
-    // esp_wifi_stop() rather than a disconnect: the handler may already have
-    // decided to retry and be about to call esp_wifi_connect(), which a
-    // disconnect issued first would not cancel; once WiFi is stopped that
-    // call simply fails.
+    // Power the radio down so it isn't left churning (#121). Stop rather than
+    // disconnect: the handler may be about to call esp_wifi_connect(), which
+    // then simply fails.
     xSemaphoreTake(s_policy_lock, portMAX_DELAY);
     wifi_retry_stop(&s_retry);
     esp_timer_stop(s_rejected_retry_timer);
@@ -375,8 +352,7 @@ void wifi_manager_stop_connecting(void)
 
 void wifi_manager_keep_reconnecting(void)
 {
-    // Under the lock, so the handler can't publish WIFI_FAIL_BIT for an old
-    // attempt after we have cleared it and started a new one.
+    // Locked so the handler can't publish WIFI_FAIL_BIT for the old attempt
     xSemaphoreTake(s_policy_lock, portMAX_DELAY);
     if (wifi_retry_set_unbounded(&s_retry)) {
         xEventGroupClearBits(s_wifi_event_group, WIFI_FAIL_BIT);
@@ -483,7 +459,6 @@ int wifi_manager_scan(wifi_ap_record_t *results, int max_results)
         return 0;
     }
 
-    // Save current WiFi mode
     wifi_mode_t original_mode;
     esp_err_t err = esp_wifi_get_mode(&original_mode);
     if (err != ESP_OK) {
@@ -491,13 +466,10 @@ int wifi_manager_scan(wifi_ap_record_t *results, int max_results)
         return 0;
     }
 
-    // Switch to APSTA mode if currently in AP-only mode
     if (original_mode == WIFI_MODE_AP) {
-        // Starting the station fires WIFI_EVENT_STA_START, which would connect
-        // to whatever station config the driver still holds (it keeps the
-        // last one in flash: a reprovisioned frame's old network, or a
-        // password the setup form just failed with). A station that is
-        // connecting can't scan, so the station starts idle.
+        // STA_START would connect to the driver's stale config (kept in flash:
+        // an old network or a failed password), and a connecting station can't
+        // scan, so it starts idle
         s_station_for_scan = true;
         err = esp_wifi_set_mode(WIFI_MODE_APSTA);
         if (err != ESP_OK) {
@@ -507,7 +479,6 @@ int wifi_manager_scan(wifi_ap_record_t *results, int max_results)
         }
     }
 
-    // Start blocking scan on all channels
     wifi_scan_config_t scan_config = {0};
     err = esp_wifi_scan_start(&scan_config, true);
     if (err != ESP_OK) {
@@ -519,7 +490,6 @@ int wifi_manager_scan(wifi_ap_record_t *results, int max_results)
         return 0;
     }
 
-    // Get number of APs found
     uint16_t ap_count = 0;
     esp_wifi_scan_get_ap_num(&ap_count);
 
@@ -532,7 +502,6 @@ int wifi_manager_scan(wifi_ap_record_t *results, int max_results)
         return 0;
     }
 
-    // Limit to max_results
     uint16_t fetch_count = (ap_count > (uint16_t) max_results) ? (uint16_t) max_results : ap_count;
     err = esp_wifi_scan_get_ap_records(&fetch_count, results);
     if (err != ESP_OK) {
@@ -544,7 +513,6 @@ int wifi_manager_scan(wifi_ap_record_t *results, int max_results)
         return 0;
     }
 
-    // Restore original WiFi mode
     if (original_mode == WIFI_MODE_AP) {
         esp_wifi_set_mode(original_mode);
         s_station_for_scan = false;

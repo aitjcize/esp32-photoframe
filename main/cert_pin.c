@@ -61,8 +61,7 @@ static esp_tls_t *tls_connect(const char *host, int port, const esp_tls_cfg_t *c
     if (esp_tls_conn_new_sync(host, strlen(host), port, cfg, tls) == 1) {
         return tls;
     }
-    // esp-tls hands back the mbedtls code already negated (a positive
-    // number) and the X.509 verification flags.
+    // esp-tls hands back the mbedtls code already negated (positive)
     int mbedtls_code = 0;
     int verify_flags = 0;
     esp_tls_error_handle_t error_handle = NULL;
@@ -115,11 +114,8 @@ static esp_err_t capture(const char *host, int port, char *err_out, size_t err_o
         return ESP_FAIL;
     }
 
-    // Pin the issuer (next cert in the chain), not the leaf, so standard mbedtls
-    // chain verification succeeds during subsequent HTTPS fetches: leaf is
-    // signed by issuer, and the issuer matches our trust anchor. A self-signed
-    // certificate is its own issuer and mbedtls trusts a leaf that matches a
-    // trust anchor byte for byte, so that one is pinned as it is.
+    // Pin the issuer, not the leaf, so normal chain verification passes on
+    // later fetches. A self-signed cert is its own issuer and is pinned as is.
     const mbedtls_x509_crt *anchor = peer_cert->next;
     if (!anchor) {
         if (!is_self_signed(peer_cert)) {

@@ -39,7 +39,6 @@ esp_err_t sdcard_init(const sdcard_config_t *config)
         .allocation_unit_size = 16 * 1024 * 3,
     };
 
-    // Configure SD card device on SPI
     sdspi_device_config_t slot_config = SDSPI_DEVICE_CONFIG_DEFAULT();
     slot_config.gpio_cs = config->cs_pin;
     slot_config.host_id = config->host_id;

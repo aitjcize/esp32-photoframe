@@ -25,8 +25,7 @@
 
 static const char *TAG = "image_processor";
 
-// Human-readable reason for the most recent processing failure, surfaced in
-// HTTP error responses
+// Reason for the last processing failure, surfaced in HTTP error responses
 static char last_error_msg[96];
 
 static void set_last_error(const char *msg)
@@ -53,7 +52,7 @@ typedef struct {
     int denominator;
 } error_diffusion_t;
 
-// Theoretical palette - used for BMP output (firmware compatibility)
+// Theoretical palette: the colors written to processed output
 static const rgb_t palette[7] = {
     {0, 0, 0},        // Black
     {255, 255, 255},  // White
@@ -64,13 +63,10 @@ static const rgb_t palette[7] = {
     {0, 255, 0}       // Green
 };
 
-// Measured palette - loaded from config or defaults via color_palette module
 static rgb_t palette_measured[7];
 
-// GC16 grayscale palettes: the framebuffer nibble i is a linear intensity.
-// Theoretical is the device output ramp (value = round(i * 255 / 15) = i * 17),
-// mirroring epaper-image-convert; measured is the calibrated perceived ramp
-// used for color matching and error diffusion.
+// Grayscale ramps indexed by framebuffer nibble: theoretical is the output
+// (i * 17); measured is the calibrated ramp used for matching and diffusion.
 // clang-format off: 18.1.3 and 18.1.8 disagree on how to break this macro
 #define GRAY(v) {(v), (v), (v)}
 // clang-format on
@@ -85,10 +81,8 @@ static bool board_is_grayscale(void)
     return display_type_is_gray(BOARD_HAL_DISPLAY_TYPE);
 }
 
-// Spacing between the ramp levels a grayscale panel shows: every level on a
-// GC16 panel, levels 0, 5, 10 and 15 on a 4-gray ("gc4") one, 0 and 15 in
-// black and white. Measured and theoretical ramps stay 16 entries long either
-// way, so a level is always the framebuffer nibble.
+// Spacing between the ramp levels the panel shows: 1 on GC16, 5 on gc4, 15 on bw.
+// The ramps stay 16 entries long, so a level is always the framebuffer nibble.
 static int gray_step(void)
 {
     return display_type_gray_step(BOARD_HAL_DISPLAY_TYPE);
@@ -119,7 +113,6 @@ static esp_err_t load_calibrated_palette(void)
         return err;
     }
 
-    // Update palette_measured array with loaded values (stored or defaults)
     palette_measured[0] = (rgb_t){palette.black.r, palette.black.g, palette.black.b};
     palette_measured[1] = (rgb_t){palette.white.r, palette.white.g, palette.white.b};
     palette_measured[2] = (rgb_t){palette.yellow.r, palette.yellow.g, palette.yellow.b};
@@ -128,9 +121,7 @@ static esp_err_t load_calibrated_palette(void)
     palette_measured[6] = (rgb_t){palette.green.r, palette.green.g, palette.green.b};
 
     if (board_is_grayscale()) {
-        // Build the measured 16-level ramp between the calibrated luminance
-        // endpoints -- same math as buildCalibratedGrayRamp() in
-        // epaper-image-convert, so device-side dithering matches the tools.
+        // Same math as buildCalibratedGrayRamp() in epaper-image-convert
         float black_l = lstar_from_y(palette.gray_black_y);
         float white_l = lstar_from_y(palette.gray_white_y);
         float gamma = palette.gray_gamma > 0.0f ? palette.gray_gamma : 1.0f;
@@ -157,13 +148,11 @@ static void init_gamma_luts(void)
         return;
     }
 
-    // sRGB byte -> linear float
     for (int i = 0; i < 256; i++) {
         float s = i / 255.0f;
         srgb_to_linear_lut[i] = s > 0.04045f ? powf((s + 0.055f) / 1.055f, 2.4f) : s / 12.92f;
     }
 
-    // linear float (scaled to 0..4095) -> sRGB byte
     for (int i = 0; i < LINEAR_TO_SRGB_SIZE; i++) {
         float lin = (float) i / (LINEAR_TO_SRGB_SIZE - 1);
         float s = lin > 0.0031308f ? 1.055f * powf(lin, 1.0f / 2.4f) - 0.055f : 12.92f * lin;
@@ -189,13 +178,10 @@ static inline uint8_t linear_to_srgb(float lin)
     return linear_to_srgb_lut[idx];
 }
 
-// Fast Compressed Dynamic Range: map source luminance into the panel's
-// measured black..white range so shadows/highlights stay distinguishable.
-// This is the known deviation from epaper-image-convert, which compresses
-// CIELAB lightness and preserves chroma: scaling luminance proportionally
-// keeps chromaticity while avoiding a per-pixel Lab round-trip on device.
-// (A per-channel remap was tried and reverted -- it compresses chroma along
-// with lightness and visibly washes out midtones.)
+// Compressed Dynamic Range: scale luminance into the panel's measured range.
+// Unlike epaper-image-convert (CIELAB), this avoids a per-pixel Lab round-trip;
+// proportional scaling keeps chromaticity. A per-channel remap was tried and
+// reverted: it compresses chroma too and washes out midtones.
 typedef struct {
     float black_Y;
     float range;
@@ -205,7 +191,6 @@ static void cdr_init(cdr_state_t *cdr)
 {
     init_gamma_luts();
 
-    // Compute display black/white luminance in linear space
     const rgb_t *mb = board_is_grayscale() ? &gray_measured[0] : &palette_measured[0];
     const rgb_t *mw = board_is_grayscale() ? &gray_measured[15] : &palette_measured[1];
     cdr->black_Y = 0.2126729f * srgb_to_linear(mb->r) + 0.7151522f * srgb_to_linear(mb->g) +
@@ -227,18 +212,13 @@ static void cdr_apply_row(const cdr_state_t *cdr, uint8_t *row, int width)
         float lg = srgb_to_linear(row[idx + 1]);
         float lb = srgb_to_linear(row[idx + 2]);
 
-        // Original luminance
         float Y = 0.2126729f * lr + 0.7151522f * lg + 0.0721750f * lb;
-
-        // Compressed luminance mapped to [black_Y, white_Y]
         float compressed_Y = cdr->black_Y + Y * cdr->range;
 
-        // Scale RGB channels proportionally
         float scale;
         if (Y > 1e-6f) {
             scale = compressed_Y / Y;
         } else {
-            // Near-black pixel: just set to display black level
             scale = 0.0f;
             lr = cdr->black_Y;
             lg = cdr->black_Y;
@@ -314,17 +294,9 @@ static const error_diffusion_t sierra_matrix[] = {
     {1, 0, 5, 32}, {2, 0, 3, 32}, {-2, 1, 2, 32}, {-1, 1, 4, 32}, {0, 1, 5, 32},
     {1, 1, 4, 32}, {2, 1, 2, 32}, {-1, 2, 2, 32}, {0, 2, 3, 32},  {1, 2, 2, 32}};
 
-// Row-streaming error-diffusion state. Three scanline error buffers support
-// matrices that diffuse up to dy=2 (Stucki, Sierra); rows must be fed strictly
-// top to bottom.
-//
-// On grayscale (GC16) panels the working value and diffused error live in
-// LINEAR LIGHT while nearest-level matching still happens in sRGB -- the same
-// hybrid as applyErrorDiffusionDither() in epaper-image-convert: the eye
-// averages the linear luminance of the dithered dots, so with only 16 levels
-// gamma-space error accounting renders visibly wrong tones. Spectra panels
-// keep the converter's tuned sRGB-space behavior (linear RGB is a poor
-// perceptual space for mixing six saturated inks).
+// Row-streaming error diffusion; rows must be fed top to bottom. Grayscale
+// diffuses in linear light (16 levels look wrong in gamma space), Spectra in sRGB
+// (linear RGB mixes six saturated inks poorly). Three error rows allow dy=2.
 typedef struct {
     int width;
     bool grayscale;
@@ -409,8 +381,6 @@ static void dither_row(dither_state_t *st, uint8_t *row)
     for (int x = 0; x < st->width; x++) {
         int idx = x * 3;
 
-        // Working value = decoded pixel + accumulated error, in the working
-        // domain (linear light on grayscale, sRGB on Spectra)
         float w[3];
         for (int c = 0; c < 3; c++) {
             float v = st->grayscale ? srgb_to_linear(row[idx + c]) : (float) row[idx + c];
@@ -418,10 +388,9 @@ static void dither_row(dither_state_t *st, uint8_t *row)
             w[c] = v < 0.0f ? 0.0f : (v > st->hi ? st->hi : v);
         }
 
-        // Nearest-level matching happens in sRGB against the measured
-        // palette; output the theoretical color (what the firmware decode
-        // paths expect); diffuse the error relative to the measured palette
-        // in the working domain.
+        // Match in sRGB against the measured palette, output the theoretical
+        // color (what the decode paths expect), and diffuse the error against
+        // the measured one
         int level;
         const rgb_t *out;
         if (st->grayscale) {
@@ -443,7 +412,6 @@ static void dither_row(dither_state_t *st, uint8_t *row)
             err[c] = w[c] - st->match_work[level][c];
         }
 
-        // Distribute error to neighboring pixels using selected algorithm
         for (int i = 0; i < st->matrix_size; i++) {
             int nx = x + st->matrix[i].dx;
             if (nx < 0 || nx >= st->width) {
@@ -467,7 +435,6 @@ static void dither_row(dither_state_t *st, uint8_t *row)
         }
     }
 
-    // Rotate error buffers for the next row
     float *temp = st->curr_errors;
     st->curr_errors = st->next_errors;
     st->next_errors = st->next2_errors;
@@ -493,22 +460,13 @@ esp_err_t image_processor_reload_palette(void)
     return ESP_OK;
 }
 
-// ---- Row-streaming processing pipeline ----
-//
-// Geometry (orientation rotate + cover-crop resize), CDR, error-diffusion
-// dithering, and both consumers (PNG encode, display paint) are all
-// row-local, so the panel-size output is never materialized: each output
-// row goes straight to a sink. The previous pipeline allocated two full
-// panel-size RGB888 intermediates (~15 MB peak on the 1872x1404 GC16
-// panel), which cannot fit in 8 MB of PSRAM; peak memory here is the
-// decoded source plus a few scanlines.
+// Every stage is row-local, so each output row goes straight to a sink and
+// the panel-size image is never materialized (it doesn't fit PSRAM on GC16).
 
 typedef esp_err_t (*row_sink_fn)(void *ctx, int y, const uint8_t *row);
 
-// The user's configured display orientation decides rotation -- the source
-// image is never auto-rotated based on its own aspect ratio. This matches
-// epaper-image-convert, which processes at the configured orientation's
-// dimensions and rotates the result back into the native panel layout.
+// The configured orientation decides rotation, never the image's own aspect
+// ratio (as in epaper-image-convert)
 static bool orientation_needs_rotation(void)
 {
     bool native_is_landscape = BOARD_HAL_DISPLAY_WIDTH > BOARD_HAL_DISPLAY_HEIGHT;
@@ -528,8 +486,7 @@ typedef struct {
     int off_x;
     int off_y;
     bool box;  // downscale: box-average the source footprint; upscale: bilinear
-    // Fit (letterbox) mode: pixels outside the processing-space content rect
-    // are background bars
+    // Fit mode: pixels outside the content rect are background bars
     bool fit;
     int content_x0;
     int content_y0;
@@ -537,30 +494,25 @@ typedef struct {
     int content_y1;
     uint8_t bg[3];      // theoretical background, fed through CDR + dither
     uint8_t bg_out[3];  // exact output-palette background, repainted post-dither
-    // Emitted row geometry: native panel rows by default, processing-space
-    // rows when the sink accepts processing order (see
-    // geometry_set_processing_order)
+    // Native panel rows, or processing-space rows (geometry_set_processing_order)
     int out_w;
     int out_h;
     bool processing_order;
-    // Optional row provider for streamed sources; when set, src is unused
-    // and rows are fetched on demand with monotonically non-decreasing
-    // minimum row index
+    // Row provider for streamed sources, replacing src; rows are requested in
+    // non-decreasing order
     const uint8_t *(*get_row)(void *ctx, int src_y);
     void *row_ctx;
 } geometry_t;
 
-// Map the background name to its theoretical output color. Only white and
-// black are supported; anything else falls back to white.
+// "black", else white
 static void background_theoretical_rgb(const char *name, uint8_t rgb[3])
 {
     uint8_t v = strcmp(name, "black") == 0 ? 0 : 255;
     rgb[0] = rgb[1] = rgb[2] = v;
 }
 
-// rotate is passed in (not re-read from config) so one snapshot governs the
-// whole pass -- geometry, decoder gating, and sink must agree even if the
-// user flips the orientation setting mid-stream
+// rotate is passed in so geometry, decoder and sink agree even if the setting
+// changes mid-stream
 static void geometry_init(geometry_t *geo, const uint8_t *src, int src_w, int src_h, bool rotate)
 {
     geo->src = src;
@@ -576,18 +528,15 @@ static void geometry_init(geometry_t *geo, const uint8_t *src, int src_w, int sr
     geo->out_h = BOARD_HAL_DISPLAY_HEIGHT;
     geo->processing_order = false;
 
-    // Cover mode: scale to fill the processing space, center-crop the excess
+    // Cover: scale to fill, center-crop the excess
     float scale_x = (float) geo->proc_w / src_w;
     float scale_y = (float) geo->proc_h / src_h;
     geo->scale = fmaxf(scale_x, scale_y);
     geo->off_x = ((int) (src_w * geo->scale) - geo->proc_w) / 2;
     geo->off_y = ((int) (src_h * geo->scale) - geo->proc_h) / 2;
 
-    // Fit mode: scale to fit inside the processing space instead, centering
-    // the content and letterboxing the rest with the configured background
-    // color (the same layout epaper-image-convert's scaleMode "fit"
-    // produces). The resample math is shared with cover mode -- off_x/off_y
-    // just become the (negative) content origin.
+    // Fit: scale to fit and letterbox; off_x/off_y become the negative
+    // content origin
     char bg_name[12] = "";
     geo->fit = processing_settings_get_scale_mode() == SCALE_MODE_FIT;
     geo->content_x0 = 0;
@@ -612,8 +561,6 @@ static void geometry_init(geometry_t *geo, const uint8_t *src, int src_w, int sr
         processing_settings_get_background_color(bg_name, sizeof(bg_name));
         background_theoretical_rgb(bg_name, geo->bg);
         if (board_is_grayscale()) {
-            // Grayscale output palette: quantize the background to its ramp
-            // level the same way content pixels are matched
             int level = find_closest_gray(geo->bg[0], geo->bg[1], geo->bg[2]);
             geo->bg_out[0] = gray_theoretical[level].r;
             geo->bg_out[1] = gray_theoretical[level].g;
@@ -623,12 +570,8 @@ static void geometry_init(geometry_t *geo, const uint8_t *src, int src_w, int sr
         }
     }
 
-    // Resampling policy, matching epaper-image-convert's canvas resize:
-    // downscales box-average the footprint so the ditherer receives correct
-    // local means (nearest-neighbor skips pixels -- thin features vanish and
-    // pre-dithered sources alias into moire), upscales interpolate
-    // bilinearly. Both operate in gamma space, like canvas drawImage, so
-    // device-processed and tool-converted images resample identically.
+    // Box-average downscales (nearest-neighbor drops thin features and aliases),
+    // bilinear upscales; both in gamma space, like epaper-image-convert's canvas
     geo->box = geo->scale < 1.0f;
 
     if (geo->fit) {
@@ -644,11 +587,9 @@ static void geometry_init(geometry_t *geo, const uint8_t *src, int src_w, int sr
     }
 }
 
-// Emit rows in processing-space order instead of native order: the sink
-// receives proc_h rows of proc_w pixels and places them itself (as native
-// columns when rotated). Source-row access then stays monotonic -- which
-// streamed decoding requires even for rotated output -- and error diffusion
-// runs in the same scanline order as epaper-image-convert's rotated output.
+// The sink gets processing-space rows and places them itself (as native
+// columns when rotated), keeping source reads monotonic for streamed decoding
+// and dithering in epaper-image-convert's rotated scanline order
 static void geometry_set_processing_order(geometry_t *geo)
 {
     geo->processing_order = true;
@@ -656,7 +597,6 @@ static void geometry_set_processing_order(geometry_t *geo)
     geo->out_h = geo->proc_h;
 }
 
-// Fetch a source pixel, clamped to the source bounds
 static const uint8_t *geometry_src_pixel(const geometry_t *geo, int sx, int sy)
 {
     if (sx < 0)
@@ -678,10 +618,8 @@ static void geometry_fill_row(const geometry_t *geo, int out_y, uint8_t *row)
     for (int out_x = 0; out_x < geo->out_w; out_x++) {
         uint8_t *out = &row[out_x * 3];
 
-        // Map the output pixel into processing space. In processing order
-        // this is the identity; in native order the rotation follows the
-        // same direction the old materialized pipeline used, so mounted
-        // frames keep their orientation.
+        // Output pixel to processing space; identity in processing order. The
+        // native-order rotation direction keeps mounted frames' orientation.
         int x, y;
         if (geo->rotate && !geo->processing_order) {
             x = out_y;
@@ -700,9 +638,8 @@ static void geometry_fill_row(const geometry_t *geo, int out_y, uint8_t *row)
         }
 
         if (geo->box) {
-            // Box average over the output pixel's source footprint, with
-            // boundary pixels weighted by their overlap area so non-integer
-            // scales resample like canvas instead of blurring
+            // Boundary pixels weighted by overlap, so non-integer scales
+            // don't blur
             float x0f = (x + geo->off_x) / geo->scale;
             float x1f = (x + 1 + geo->off_x) / geo->scale;
             float y0f = (y + geo->off_y) / geo->scale;
@@ -730,7 +667,6 @@ static void geometry_fill_row(const geometry_t *geo, int out_y, uint8_t *row)
             out[1] = (uint8_t) (acc[1] / wsum + 0.5f);
             out[2] = (uint8_t) (acc[2] / wsum + 0.5f);
         } else {
-            // Center-aligned bilinear between the four nearest source pixels
             float fx = (x + 0.5f + geo->off_x) / geo->scale - 0.5f;
             float fy = (y + 0.5f + geo->off_y) / geo->scale - 0.5f;
             int vx0 = (int) floorf(fx);
@@ -751,10 +687,7 @@ static void geometry_fill_row(const geometry_t *geo, int out_y, uint8_t *row)
     }
 }
 
-// Restore fit-mode letterbox bars to the exact output palette color after
-// dithering (the row-local equivalent of epaper-image-convert's background
-// repaint): diffusion error crossing the content boundary must not leave
-// stray dots in the bars.
+// Repaint letterbox bars after dithering so diffused error leaves no stray dots
 static void geometry_repaint_background(const geometry_t *geo, int out_y, uint8_t *row)
 {
     if (!geo->fit) {
@@ -804,10 +737,8 @@ static esp_err_t run_stream(geometry_t *geo, dither_algorithm_t dither_algorithm
         geometry_repaint_background(geo, y, row);
         err = sink(sink_ctx, y, row);
 
-        // Yield periodically so the IDLE task can feed the watchdog; dense
-        // enough that the sleep windows overlap with other busy tasks'
-        // yields (idle only runs when every higher-priority task sleeps
-        // in the same tick)
+        // Yield often enough that IDLE can feed the watchdog: it runs only
+        // when every higher-priority task sleeps in the same tick
         if ((y & 7) == 0) {
             vTaskDelay(1);
         }
@@ -832,7 +763,6 @@ static esp_err_t process_rgb_stream(const uint8_t *rgb_buffer, int width, int he
     return run_stream(&geo, dither_algorithm, sink, sink_ctx);
 }
 
-// Streaming PNG writer -- rows are written to the file as they are produced
 typedef struct {
     FILE *fp;
     png_structp png_ptr;
@@ -920,7 +850,6 @@ static esp_err_t png_writer_close(png_writer_t *pw, bool success)
     return err;
 }
 
-// Decode JPG from buffer to RGB
 static esp_err_t decode_jpg_buffer(const uint8_t *jpg_data, size_t jpg_size, uint8_t **rgb_buffer,
                                    int *width, int *height)
 {
@@ -930,9 +859,8 @@ static esp_err_t decode_jpg_buffer(const uint8_t *jpg_data, size_t jpg_size, uin
                                      .out_scale = JPEG_IMAGE_SCALE_0};
     esp_jpeg_image_output_t outimg = {0};
     int original_width = 0, original_height = 0;
-    // esp_jpeg_get_image_info reports the first SOF0 while the decoder sizes
-    // its output from the last one, so take the frame tjpgd will decode and
-    // refuse a file where the two disagree
+    // get_image_info reports the first SOF0 but the decoder uses the last;
+    // refuse a file where they disagree
     if (esp_jpeg_get_image_info(&jpeg_cfg, &outimg) != ESP_OK ||
         !jpeg_header_frame_size(jpg_data, jpg_size, &original_width, &original_height) ||
         original_width != outimg.width || original_height != outimg.height) {
@@ -942,7 +870,6 @@ static esp_err_t decode_jpg_buffer(const uint8_t *jpg_data, size_t jpg_size, uin
         return ESP_FAIL;
     }
 
-    // Scaling logic - scale down large images to save memory
     if (original_width > BOARD_HAL_DISPLAY_WIDTH * 4 ||
         original_height > BOARD_HAL_DISPLAY_HEIGHT * 4)
         jpeg_cfg.out_scale = JPEG_IMAGE_SCALE_1_4;
@@ -953,9 +880,8 @@ static esp_err_t decode_jpg_buffer(const uint8_t *jpg_data, size_t jpg_size, uin
     int div = 1 << jpeg_cfg.out_scale;
     int out_w = original_width / div;
     int out_h = original_height / div;
-    // esp_jpeg (1.3.1) multiplies the output size in 32 bits, which wraps for
-    // a forged frame; four times the panel each way already exceeds any
-    // board's PSRAM, so capping there loses nothing real
+    // esp_jpeg 1.3.1 computes the size in 32 bits, which a forged frame wraps;
+    // 4x the panel each way already exceeds any board's PSRAM
     uint64_t rgb_size = (uint64_t) out_w * out_h * 3;
     uint64_t max_size = (uint64_t) BOARD_HAL_DISPLAY_WIDTH * 4 * BOARD_HAL_DISPLAY_HEIGHT * 4 * 3;
     if (rgb_size == 0 || rgb_size > max_size) {
@@ -993,7 +919,6 @@ static esp_err_t decode_jpg_buffer(const uint8_t *jpg_data, size_t jpg_size, uin
     return ESP_OK;
 }
 
-// PNG memory read callback structure
 typedef struct {
     const uint8_t *data;
     size_t size;
@@ -1011,8 +936,6 @@ static void png_mem_read_callback(png_structp png_ptr, png_bytep data, png_size_
     mem->offset += length;
 }
 
-// Read just the PNG header dimensions, so oversized images can be rejected
-// before libpng allocates the full decoded image internally
 static bool png_peek_dims(const uint8_t *png_data, size_t png_size, int *width, int *height)
 {
     png_mem_read_t mem = {.data = png_data, .size = png_size, .offset = 0};
@@ -1039,13 +962,10 @@ static bool png_peek_dims(const uint8_t *png_data, size_t png_size, int *width, 
     return true;
 }
 
-// Decode PNG from buffer to RGB
 static esp_err_t decode_png_buffer(const uint8_t *png_data, size_t png_size, uint8_t **rgb_buffer,
                                    int *width, int *height)
 {
-    // Gate on the decoded size BEFORE the full decode: png_read_png allocates
-    // the whole image internally, so an oversized source would OOM inside
-    // libpng with a generic failure instead of this specific one
+    // Check before png_read_png allocates the whole image and OOMs generically
     int peek_w = 0, peek_h = 0;
     if (png_peek_dims(png_data, png_size, &peek_w, &peek_h) &&
         (size_t) peek_w * peek_h * 3 > 6 * 1024 * 1024) {
@@ -1076,7 +996,6 @@ static esp_err_t decode_png_buffer(const uint8_t *png_data, size_t png_size, uin
     }
 
     png_set_read_fn(png_ptr, &mem, png_mem_read_callback);
-    // The same RGB888 normalization as the streamed path, gray included
     png_read_png(png_ptr, info_ptr,
                  PNG_TRANSFORM_STRIP_16 | PNG_TRANSFORM_PACKING | PNG_TRANSFORM_EXPAND |
                      PNG_TRANSFORM_STRIP_ALPHA | PNG_TRANSFORM_GRAY_TO_RGB,
@@ -1119,16 +1038,9 @@ static esp_err_t decode_png_buffer(const uint8_t *png_data, size_t png_size, uin
     return ESP_OK;
 }
 
-// ---- Streamed PNG source ----
-//
-// When the source needs no rotation, resampling only reads a short,
-// monotonically advancing window of source rows, so the pipeline can pull
-// rows from libpng on demand into a small ring buffer instead of decoding
-// the whole image. That removes the width*height*3 source allocation (7.9 MB
-// for a panel-size upload on the 1872x1404 GC16 board -- more than the free
-// PSRAM). Rotated sources still use the buffered decoder: their first output
-// row reads the last source column. Interlaced PNGs also fall back (passes
-// cannot be composed row by row).
+// Streamed PNG source: rows are decoded on demand into a small ring buffer
+// instead of decoding the whole image (7.9 MB on GC16, more than free PSRAM).
+// Interlaced PNGs can't stream.
 
 typedef struct {
     png_structp png_ptr;
@@ -1153,13 +1065,10 @@ static void png_stream_close(png_stream_src_t *src)
     memset(src, 0, sizeof(*src));
 }
 
-// Prepares a streamed read of png_data. On ESP_OK with *supported true, the
-// caller must run png_stream_run() and then png_stream_close(); with
-// *supported false the source needs the buffered path and src is already
-// closed. png_data must stay valid until png_stream_close().
-// native_row_order: the sink needs native panel rows (PNG file output), so a
-// rotated configuration cannot stream; display sinks accept processing order
-// and stream regardless of rotation.
+// With *supported true, run png_stream_run() then png_stream_close(); false
+// means use the buffered path (src already closed). png_data must outlive
+// png_stream_close(). Native-row sinks can't stream rotated output: the first
+// output row would read the last source column.
 static esp_err_t png_stream_open(png_stream_src_t *src, const uint8_t *png_data, size_t png_size,
                                  bool native_row_order, bool rotated, bool *supported)
 {
@@ -1193,9 +1102,8 @@ static esp_err_t png_stream_open(png_stream_src_t *src, const uint8_t *png_data,
     src->width = png_get_image_width(src->png_ptr, src->info_ptr);
     src->height = png_get_image_height(src->png_ptr, src->info_ptr);
 
-    // The streamed path needs no decoded-size buffer, but work still scales
-    // with source pixels; cap dimensions so a tiny, highly compressible
-    // upload can't demand minutes of resampling (and a multi-megabyte ring)
+    // Cap dimensions so a small, highly compressible upload can't demand
+    // minutes of resampling
     if (src->width <= 0 || src->height <= 0 || src->width > 16384 || src->height > 16384 ||
         (int64_t) src->width * src->height > 24 * 1024 * 1024) {
         ESP_LOGE(TAG, "PNG too large to process: %dx%d", src->width, src->height);
@@ -1210,7 +1118,7 @@ static esp_err_t png_stream_open(png_stream_src_t *src, const uint8_t *png_data,
         return ESP_OK;
     }
 
-    // Normalize to RGB888, as decode_png_buffer's transforms do
+    // Normalize to RGB888, like decode_png_buffer
     png_byte color_type = png_get_color_type(src->png_ptr, src->info_ptr);
     png_byte bit_depth = png_get_bit_depth(src->png_ptr, src->info_ptr);
     if (color_type == PNG_COLOR_TYPE_PALETTE)
@@ -1226,9 +1134,9 @@ static esp_err_t png_stream_open(png_stream_src_t *src, const uint8_t *png_data,
         png_set_strip_16(src->png_ptr);
     if (color_type == PNG_COLOR_TYPE_GRAY || color_type == PNG_COLOR_TYPE_GRAY_ALPHA)
         png_set_gray_to_rgb(src->png_ptr);
-    // Strip alpha whether native or introduced by the tRNS expansion above
     if (color_type == PNG_COLOR_TYPE_RGB_ALPHA || color_type == PNG_COLOR_TYPE_GRAY_ALPHA ||
         has_trns)
+        // tRNS expansion above adds alpha too
         png_set_strip_alpha(src->png_ptr);
     png_read_update_info(src->png_ptr, src->info_ptr);
 
@@ -1238,11 +1146,8 @@ static esp_err_t png_stream_open(png_stream_src_t *src, const uint8_t *png_data,
         return ESP_OK;
     }
 
-    // Ring sized for the widest resample window (box footprint), plus slack.
-    // Fit mode scales by the SMALLER ratio, so each output row's footprint
-    // spans more source rows than in cover mode; size for that
-    // unconditionally rather than re-reading the scale-mode setting here (a
-    // config flip mid-stream must not shrink the ring under the geometry).
+    // Size the ring for fit mode's larger footprint regardless of the setting,
+    // so a mid-stream change can't shrink it under the geometry
     int proc_w = rotated ? BOARD_HAL_DISPLAY_HEIGHT : BOARD_HAL_DISPLAY_WIDTH;
     int proc_h = rotated ? BOARD_HAL_DISPLAY_WIDTH : BOARD_HAL_DISPLAY_HEIGHT;
     float scale_x = (float) proc_w / src->width;
@@ -1270,10 +1175,9 @@ static const uint8_t *png_stream_get_row(void *ctx, int src_y)
     png_stream_src_t *src = (png_stream_src_t *) ctx;
 
     if (!src->error && src->rows_decoded <= src_y) {
-        // Arm the longjmp target around the decode only, so a corrupt row
-        // cannot unwind past run_stream's cleanup (leaking its row and error
-        // buffers); on error the ring's stale content is served and the
-        // whole pass is failed afterwards.
+        // Arm the longjmp around the decode only, so a corrupt row can't skip
+        // run_stream's cleanup; stale ring rows are served and the pass is
+        // failed afterwards
         if (setjmp(png_jmpbuf(src->png_ptr))) {
             ESP_LOGE(TAG, "PNG decoding error");
             set_last_error("PNG decoding error");
@@ -1284,8 +1188,7 @@ static const uint8_t *png_stream_get_row(void *ctx, int src_y)
                     src->ring + (size_t) (src->rows_decoded % src->ring_rows) * src->width * 3;
                 png_read_row(src->png_ptr, (png_bytep) slot, NULL);
                 src->rows_decoded++;
-                // Cover-cropping an elongated source can skip far ahead in
-                // one request; yield so the IDLE task can feed the watchdog
+                // A cover crop can skip far ahead; let IDLE feed the watchdog
                 if ((src->rows_decoded & 63) == 0) {
                     vTaskDelay(1);
                 }
@@ -1337,9 +1240,7 @@ image_format_t image_processor_detect_format_buffer(const uint8_t *data, size_t 
     return IMAGE_FORMAT_UNKNOWN;
 }
 
-// Display sinks always receive processing-order rows. Unrotated, those are
-// native rows; rotated, each processing row is one native column (the paint
-// buffer is random access, unlike a PNG being encoded).
+// Display sinks take processing-order rows; rotated, each is a native column
 typedef struct {
     bool rotated;
     int proc_w;
@@ -1372,9 +1273,8 @@ esp_err_t image_processor_process_to_display(const uint8_t *input_data, size_t i
 
     esp_err_t err;
 
-    // The display sink accepts processing-order rows, so PNGs stream
-    // straight from the decoder regardless of rotation -- no source buffer,
-    // no decoded-size limit
+    // Display sinks accept processing order, so PNGs stream regardless of
+    // rotation
     display_sink_ctx_t sink_ctx = {
         .rotated = orientation_needs_rotation(),
         .proc_w = 0,
@@ -1406,10 +1306,9 @@ esp_err_t image_processor_process_to_display(const uint8_t *input_data, size_t i
             png_stream_close(&stream);
             return err;
         }
-        // Interlaced source: fall through to the buffered decode
+        // Interlaced: fall through to the buffered decode
     }
 
-    // Decode input to RGB
     uint8_t *rgb_buffer = NULL;
     int width = 0, height = 0;
 
@@ -1428,15 +1327,12 @@ esp_err_t image_processor_process_to_display(const uint8_t *input_data, size_t i
 
     ESP_LOGI(TAG, "Decoded image: %dx%d", width, height);
 
-    // Stream processed rows straight into the display buffer, then refresh
     err = display_manager_begin_rgb_stream();
     if (err == ESP_OK) {
         err = process_rgb_stream(rgb_buffer, width, height, dither_algorithm, display_row_sink,
                                  &sink_ctx, true, sink_ctx.rotated);
 
-        // Every row has been painted; release the decoded source before end
-        // runs the snapshot (its zlib state needs PSRAM a near-full decode
-        // could otherwise deny)
+        // Free the source before the snapshot, whose zlib state needs PSRAM
         heap_caps_free(rgb_buffer);
         rgb_buffer = NULL;
 
@@ -1459,14 +1355,12 @@ esp_err_t image_processor_process(const char *input_path, const char *output_pat
 
     last_error_msg[0] = '\0';
 
-    // Detect format first
     image_format_t format = image_processor_detect_format(input_path);
     if (format == IMAGE_FORMAT_UNKNOWN || format == IMAGE_FORMAT_BMP) {
         ESP_LOGE(TAG, "Unsupported image format for processing");
         return ESP_FAIL;
     }
 
-    // Read entire file into buffer
     FILE *fp = fopen(input_path, "rb");
     if (!fp) {
         ESP_LOGE(TAG, "Failed to open input file: %s", input_path);
@@ -1496,7 +1390,6 @@ esp_err_t image_processor_process(const char *input_path, const char *output_pat
     esp_err_t err;
     bool rotated = orientation_needs_rotation();
 
-    // Non-rotated PNGs stream straight from the decoder into the output PNG
     if (format == IMAGE_FORMAT_PNG) {
         png_stream_src_t stream;
         bool streamable = false;
@@ -1528,10 +1421,9 @@ esp_err_t image_processor_process(const char *input_path, const char *output_pat
             }
             return err;
         }
-        // Rotated or interlaced source: fall through to the buffered decode
+        // Rotated or interlaced: fall through to the buffered decode
     }
 
-    // Decode to RGB buffer
     uint8_t *rgb_buffer = NULL;
     int width = 0, height = 0;
 
@@ -1544,7 +1436,6 @@ esp_err_t image_processor_process(const char *input_path, const char *output_pat
         return ESP_ERR_NOT_SUPPORTED;
     }
 
-    // Free input file buffer immediately after decoding
     heap_caps_free(file_buffer);
 
     if (err != ESP_OK) {
@@ -1553,16 +1444,13 @@ esp_err_t image_processor_process(const char *input_path, const char *output_pat
 
     ESP_LOGI(TAG, "Decoded image: %dx%d", width, height);
 
-    // Stream processed rows straight into the output PNG
     ESP_LOGI(TAG, "Writing PNG output to %s", output_path);
     png_writer_t writer;
     err = png_writer_open(&writer, output_path, BOARD_HAL_DISPLAY_WIDTH, BOARD_HAL_DISPLAY_HEIGHT);
     if (err == ESP_OK) {
         err = process_rgb_stream(rgb_buffer, width, height, dither_algorithm, png_writer_row_sink,
                                  &writer, false, rotated);
-        // Keep the processing error (e.g. ESP_ERR_NO_MEM, which callers map
-        // to a specific response); only a failed finalize of an otherwise
-        // successful write becomes the result.
+        // Keep the processing error (callers map ESP_ERR_NO_MEM specially)
         esp_err_t close_err = png_writer_close(&writer, err == ESP_OK);
         if (err == ESP_OK) {
             err = close_err;
@@ -1580,18 +1468,16 @@ esp_err_t image_processor_process(const char *input_path, const char *output_pat
     return err;
 }
 
-// True when (r,g,b) is one of the theoretical output colors the processing
-// pipeline emits for this board
+// True when (r,g,b) is a theoretical output color for this board
 static bool pixel_in_output_palette(uint8_t r, uint8_t g, uint8_t b)
 {
     if (board_is_grayscale()) {
-        // Every ramp level is a neutral multiple of 17 (0, 17, ... 255); a
-        // 4-gray panel shows every fifth of them (0, 85, 170, 255)
+        // Ramp levels are neutral multiples of 17, spaced by gray_step()
         return r == g && g == b && r % (17 * gray_step()) == 0;
     }
     for (int i = 0; i < 7; i++) {
         if (i == 4)
-            continue;  // Skip reserved
+            continue;  // reserved
         if (r == palette[i].r && g == palette[i].g && b == palette[i].b) {
             return true;
         }
@@ -1599,14 +1485,10 @@ static bool pixel_in_output_palette(uint8_t r, uint8_t g, uint8_t b)
     return false;
 }
 
-// Shared row-streaming processed-image validation: verifies panel
-// dimensions and that every pixel is a theoretical output color, one row at
-// a time (a full-size GC16 frame decoded whole would need 7.9 MB). Expects a
-// freshly created read struct with its IO source already attached; arms its
-// own longjmp target, so callers only destroy the structs afterwards.
-// With paint_rows set, each validated row is also pushed to the display
-// stream, fusing the validation and display decodes into one pass; on a
-// failed validation the partially painted buffer is simply not refreshed.
+// Row by row, checks panel dimensions and that every pixel is an output color.
+// With paint_rows, valid rows are also pushed to the display stream; a failed
+// check just leaves it unrefreshed. Expects a fresh read struct with its IO set;
+// arms its own longjmp, so callers only destroy the structs.
 static bool check_processed_png(png_structp png_ptr, png_infop info_ptr, bool paint_rows)
 {
     png_bytep volatile row = NULL;
@@ -1628,16 +1510,13 @@ static bool check_processed_png(png_structp png_ptr, png_infop info_ptr, bool pa
         return false;
     }
 
-    // The processing pipeline always writes non-interlaced PNGs, so an Adam7
-    // file cannot be our own output -- and single-pass row reads cannot
-    // compose interlace passes anyway. Route it to processing instead.
+    // Our output is never interlaced
     if (png_get_interlace_type(png_ptr, info_ptr) != PNG_INTERLACE_NONE) {
         ESP_LOGI(TAG, "Interlaced PNG, treating as unprocessed");
         return false;
     }
 
-    // Force 8-bit RGB format (16-bit samples would double the row stride
-    // under the 3-bytes-per-pixel walk below)
+    // Force 8-bit RGB for the 3-bytes-per-pixel walk below
     png_set_expand(png_ptr);
     png_set_strip_16(png_ptr);
     png_set_strip_alpha(png_ptr);
@@ -1650,7 +1529,6 @@ static bool check_processed_png(png_structp png_ptr, png_infop info_ptr, bool pa
         return false;
     }
 
-    // Check pixels row by row
     row = (png_bytep) malloc(png_get_rowbytes(png_ptr, info_ptr));
     if (!row) {
         ESP_LOGE(TAG, "Failed to allocate row buffer");
@@ -1674,7 +1552,7 @@ static bool check_processed_png(png_structp png_ptr, png_infop info_ptr, bool pa
             display_manager_push_rgb_row(y, (const uint8_t *) row, width);
         }
 
-        // Yield periodically so the IDLE task can feed the watchdog
+        // Let IDLE feed the watchdog
         if ((y & 15) == 0) {
             vTaskDelay(1);
         }
@@ -1692,11 +1570,9 @@ esp_err_t image_processor_process_or_display_png(const char *path,
         return ESP_ERR_INVALID_ARG;
     }
 
-    // Fused fast path: a pre-processed PNG validates and paints straight
-    // from the file in a single decode, with no RAM copy of the upload (a
-    // near-5 MB source competes with the frame buffer, and on MemFS the
-    // file already lives in PSRAM). Any validation failure leaves the panel
-    // untouched and the source falls back to full processing.
+    // Fast path: validate and paint a pre-processed PNG straight from the file,
+    // with no RAM copy; a failed validation leaves the panel untouched and
+    // falls back to full processing
     FILE *fp = fopen(path, "rb");
     if (!fp) {
         ESP_LOGE(TAG, "Failed to open %s", path);
@@ -1734,7 +1610,7 @@ esp_err_t image_processor_process_or_display_png(const char *path,
     }
     fclose(fp);
 
-    // Fallback: full processing needs the compressed source in RAM
+    // Full processing needs the compressed source in RAM
     fp = fopen(path, "rb");
     if (!fp) {
         return ESP_FAIL;
@@ -1759,8 +1635,7 @@ esp_err_t image_processor_process_or_display_png(const char *path,
     }
 
     if (release_source) {
-        // MemFS-backed sources live in PSRAM; drop the file now that the
-        // compressed copy exists so the two never coexist with the decoder
+        // MemFS files live in PSRAM; don't keep two copies alongside the decoder
         unlink(path);
     }
 

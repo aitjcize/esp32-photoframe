@@ -12,29 +12,15 @@
 
 static const char *TAG = "board_hal_ee02";
 
-// Pin Definitions for XIAO EE02
-// Based on typical XIAO ESP32-S3 usage:
-// VBAT read often uses GPIO 1 with divider, or internal measurement.
-// XIAO ESP32-S3 has precise battery voltage on IO1 (A0) via voltage divider (R11=100k, R10=100k =>
-// factor 2) D0/GPIO1 is A0
-#define VBAT_ADC_CHANNEL ADC_CHANNEL_0  // GPIO 1 is ADC1_CHANNEL_0
+// VBAT on GPIO1 (A0) through a 100k/100k divider.
+#define VBAT_ADC_CHANNEL ADC_CHANNEL_0
 #define VBAT_ADC_ENABLE_PIN GPIO_NUM_6  // TPS22916 load switch enable
 #define VBAT_VOLTAGE_DIVIDER 2.0f
 
-// Optional per-unit correction for resistor-divider tolerance, measured with a
-// multimeter: set to (multimeter_mV / firmware_reported_mV). 1.0 = none.
+// Per-unit divider correction: multimeter_mV / firmware_reported_mV.
 #ifndef VBAT_CAL_SCALE
 #define VBAT_CAL_SCALE 1.0f
 #endif
-
-// USB detection (VBUS)
-// Standard XIAO S3 detects VBUS via GPIO? Or rely on internal USB serial?
-// For now, simpler approach: assume USB connected if we can print to log?
-// Actually, BQ24070 has PGOOD / CHG outputs but they might not be wired to GPIOs on the shield.
-// Let's rely on empirical behavior or assume always connected for now if not defined.
-// NOTE: EE02 schematic shows:
-// BAT_ADC -> GPIO 1 (D0/A0)
-// No direct VBUS GPIO shown on simple schematic, often internal or not wired.
 
 static battery_adc_t *vbat_adc = NULL;
 
@@ -42,11 +28,9 @@ esp_err_t board_hal_init(void)
 {
     ESP_LOGI(TAG, "Initializing XIAO EE02 Board HAL");
 
-    // Release any pad hold latched by the previous deep-sleep cycle so we
-    // can reconfigure the TPS22916 enable pin during init.
+    // Release the pad hold latched by the previous deep-sleep cycle.
     gpio_hold_dis(VBAT_ADC_ENABLE_PIN);
 
-    // Initialize SPI bus
     ESP_LOGI(TAG, "Initializing SPI bus...");
     spi_bus_config_t bus_cfg = {
         .mosi_io_num = BOARD_HAL_SPI_MOSI_PIN,
@@ -58,7 +42,6 @@ esp_err_t board_hal_init(void)
     };
     ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus_cfg, SPI_DMA_CH_AUTO));
 
-    // Initialize E-Paper Display Port
     epaper_config_t ep_cfg = {
         .spi_host = SPI2_HOST,
         .pin_cs = BOARD_HAL_EPD_CS_PIN,
@@ -70,7 +53,6 @@ esp_err_t board_hal_init(void)
     };
     epaper_init(&ep_cfg);
 
-    // Configure TPS22916 enable pin (GPIO6) as output, default LOW (disabled)
     gpio_config_t io_conf = {
         .pin_bit_mask = (1ULL << VBAT_ADC_ENABLE_PIN),
         .mode = GPIO_MODE_OUTPUT,
@@ -81,7 +63,6 @@ esp_err_t board_hal_init(void)
     ESP_ERROR_CHECK(gpio_config(&io_conf));
     gpio_set_level(VBAT_ADC_ENABLE_PIN, 0);
 
-    // Battery voltage ADC (shared helper handles calibration + averaging).
     battery_adc_config_t vbat_cfg = {
         .unit = ADC_UNIT_1,
         .channel = VBAT_ADC_CHANNEL,
@@ -103,16 +84,13 @@ esp_err_t board_hal_prepare_for_sleep(void)
 
     epaper_enter_deepsleep();
 
-    // Drive TPS22916 enable LOW and latch the pad so the load switch stays
-    // disabled once the digital IO domain powers down. Without the hold the
-    // pin can float, re-enable the switch, and continuously drain the
-    // 100k+100k battery divider.
+    // Hold the load switch off through deep sleep; a floating pin can enable it
+    // and drain the battery through the divider.
     gpio_set_direction(VBAT_ADC_ENABLE_PIN, GPIO_MODE_OUTPUT);
     gpio_set_level(VBAT_ADC_ENABLE_PIN, 0);
     gpio_hold_en(VBAT_ADC_ENABLE_PIN);
     gpio_deep_sleep_hold_en();
 
-    // Release the ADC + calibration to save power.
     battery_adc_destroy(vbat_adc);
     vbat_adc = NULL;
 
@@ -140,13 +118,8 @@ int board_hal_get_battery_percent(void)
 
 bool board_hal_is_charging(void)
 {
-    // The BQ24070's STAT1/STAT2 charge-status outputs only drive the onboard
-    // LEDs — they are not routed to any XIAO GPIO (EE02 schematic v1.0), so the
-    // real charge state cannot be read. The charger charges whenever USB power
-    // is present (until done), so USB presence is the best available proxy.
-    // Limitations: stays true while plugged in even after the charge completes,
-    // and reads false on data-less wall adapters (USB-serial-JTAG detection
-    // needs a USB host).
+    // The charger's status outputs aren't wired to a GPIO, so USB presence is
+    // the proxy (true after charging completes, false on data-less adapters).
     return usb_serial_jtag_is_connected();
 }
 
@@ -157,8 +130,6 @@ bool board_hal_is_usb_connected(void)
 
 void board_hal_shutdown(void)
 {
-    // BQ24070 doesn't have software shutdown command via I2C like AXP.
-    // We can only enter deep sleep.
     ESP_LOGI(TAG, "Shutdown not supported on BQ24070, entering deep sleep instead");
     board_hal_prepare_for_sleep();
     esp_deep_sleep_start();
@@ -166,13 +137,12 @@ void board_hal_shutdown(void)
 
 esp_err_t board_hal_rtc_init(void)
 {
-    // No external RTC on XIAO EE02, rely on internal
+    // No external RTC on this board
     return ESP_ERR_NOT_SUPPORTED;
 }
 
 esp_err_t board_hal_rtc_get_time(time_t *t)
 {
-    // TODO: Could return internal time if desired, but main.c handles fallback.
     return ESP_ERR_NOT_SUPPORTED;
 }
 
@@ -198,7 +168,7 @@ esp_err_t board_hal_get_humidity(float *h)
 
 void board_hal_led_set(board_hal_led_t led, bool on)
 {
-    // No onboard LED on XIAO EE02
+    // No onboard LED on this board
     (void) led;
     (void) on;
 }

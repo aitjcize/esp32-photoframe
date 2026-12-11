@@ -86,33 +86,16 @@ extern const uint8_t icon_svg_end[] asm("_binary_icon_svg_gz_end");
 extern const uint8_t measurement_sample_jpg_start[] asm("_binary_measurement_sample_jpg_start");
 extern const uint8_t measurement_sample_jpg_end[] asm("_binary_measurement_sample_jpg_end");
 
-// --- Optional HTTP API authentication (#130) ---
-//
-// Off by default: config_manager_get_http_password() returns "" unless the
-// owner sets one, and most frames sit on a trusted home network. When a
-// password is set, every route registered through register_uri() is gated,
-// so a new endpoint is protected by construction rather than by remembering
-// to add a check.
-//
-// HTTP Basic, deliberately: browsers prompt for it natively, so this needs no
-// login page, session or cookie in the webapp. The username is ignored; the
-// password is the whole credential.
-//
-// This is not confidential over plain HTTP -- the credential is base64, not
-// encrypted, and a passive listener on the same network can replay it. It
-// raises the bar against casual access on a shared LAN; it is not a defence
-// against an attacker who can already sniff your traffic. Serving TLS from the
-// device was considered and rejected (cert trust, RAM, battery).
-//
-// The captive-portal provisioning server in wifi_provisioning.c is a separate
-// httpd instance and is intentionally not gated -- there is nothing to
-// authenticate against before the device has been configured.
+// Optional HTTP Basic auth (#130), off unless the owner sets a password; the
+// username is ignored. Basic because browsers prompt for it natively (no login
+// page or session). Plain HTTP, so it only deters casual access on the LAN;
+// device TLS was rejected (cert trust, RAM, battery). The captive-portal
+// provisioning httpd is separate and intentionally ungated.
 
 typedef esp_err_t (*http_handler_fn)(httpd_req_t *);
 
-// Client address for the brute-force limiter, as 16 bytes (IPv4 is stored
-// v4-mapped). Falls back to all-zero, i.e. one shared bucket, if the peer
-// can't be read.
+// Client address for the brute-force limiter (IPv4 v4-mapped); all-zero, one
+// shared bucket, if the peer can't be read.
 static void client_addr(httpd_req_t *req, uint8_t out[HTTP_AUTH_ADDR_LEN])
 {
     memset(out, 0, HTTP_AUTH_ADDR_LEN);
@@ -136,13 +119,12 @@ static auth_result_t http_auth_check(httpd_req_t *req, int64_t *retry_after_ms)
 {
     const char *expected = config_manager_get_http_password();
     if (expected == NULL || expected[0] == '\0') {
-        return AUTH_OK;  // authentication disabled
+        return AUTH_OK;
     }
 
     size_t len = httpd_req_get_hdr_value_len(req, "Authorization");
     if (len == 0) {
-        // No credential offered: the browser's first request before it shows
-        // its password prompt. Not a guess, so it doesn't count.
+        // The browser's first request before it prompts; not a guess.
         return AUTH_DENIED;
     }
 
@@ -180,9 +162,8 @@ static bool get_header(httpd_req_t *req, const char *name, char *buf, size_t siz
     return true;
 }
 
-// Refuse a browser request a web page made rather than the owner (see
-// request_guard.h): one addressed to a name that could be a page's own domain
-// (DNS rebinding), or a write from another site.
+// Refuse requests a web page made rather than the owner (DNS rebinding or a
+// cross-site write; see request_guard.h).
 static bool refuse_foreign_request(httpd_req_t *req)
 {
     char host[256];
@@ -250,9 +231,7 @@ static esp_err_t auth_gate(httpd_req_t *req)
     return ((http_handler_fn) req->user_ctx)(req);
 }
 
-// Register a route behind the optional auth gate. The real handler rides in
-// user_ctx; every route goes through here so authentication cannot be
-// forgotten when a new endpoint is added.
+// Every route goes through here so a new endpoint can't miss the auth gate.
 static void register_uri(const char *uri, httpd_method_t method, http_handler_fn handler)
 {
     httpd_uri_t u = {
@@ -343,8 +322,6 @@ static esp_err_t measurement_sample_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-// The upload parsers read the body through this; httpd's own timeout code
-// passes through unchanged
 _Static_assert(HTTPD_SOCK_ERR_TIMEOUT == HTTP_UPLOAD_RECV_TIMEOUT,
                "http_upload expects httpd's receive-timeout code");
 
@@ -361,8 +338,7 @@ static void send_upload_error(httpd_req_t *req, const http_upload_error_t *err)
                         err->message);
 }
 
-// Shared multipart parsing helper (see http_upload.h); the error response is
-// sent here on failure
+// Sends the error response on failure
 static esp_err_t parse_multipart_upload(httpd_req_t *req, const char *base_dir,
                                         const char *image_filename, const char *thumb_filename,
                                         multipart_result_t *result, bool require_png)
@@ -380,9 +356,6 @@ static esp_err_t parse_multipart_upload(httpd_req_t *req, const char *base_dir,
     return ESP_OK;
 }
 
-// Read a whole file into a PSRAM buffer (caller frees with heap_caps_free)
-// ---------- Direct display flow ----------
-
 static esp_err_t send_display_success(httpd_req_t *req)
 {
     cJSON *response = cJSON_CreateObject();
@@ -399,8 +372,6 @@ static esp_err_t send_display_success(httpd_req_t *req)
     return ESP_OK;
 }
 
-// Map a processing failure to the right HTTP error, with detail when the
-// image processor recorded any
 static void send_process_error(httpd_req_t *req, esp_err_t err)
 {
     ESP_LOGE(TAG, "Failed to process image: %s", esp_err_to_name(err));
@@ -419,18 +390,13 @@ static void send_process_error(httpd_req_t *req, esp_err_t err)
     }
 }
 
-// Common tail of both direct display arms once the source image (and an
-// optional thumbnail) sit in files: put the image on the panel, retire the
-// original into the .current.* scheme, and answer the request. Consumes
-// both files.
+// Display the received image and answer the request. Consumes both files.
 static esp_err_t display_received_image(httpd_req_t *req, const char *image_path,
                                         image_format_t format, const char *thumbnail_path)
 {
     bool has_thumbnail = thumbnail_path != NULL;
 
     if (format == IMAGE_FORMAT_EPD_GZ || format == IMAGE_FORMAT_BMP) {
-        // Display-ready file formats: move into the .current.* slot and let
-        // display_manager decode from there
         const char *display_path = display_flow_stage_file(image_path, format);
         if (!display_path) {
             if (has_thumbnail)
@@ -442,9 +408,8 @@ static esp_err_t display_received_image(httpd_req_t *req, const char *image_path
         }
 
         if (display_manager_show_image(display_path) != ESP_OK) {
-            // Drop the staged file: a previous display's link may point at
-            // this .current.* name, and it must not resolve to the failed
-            // upload
+            // A previous display's link may point at this name; it must not
+            // resolve to the failed upload
             unlink(display_path);
             if (has_thumbnail)
                 unlink(thumbnail_path);
@@ -452,8 +417,7 @@ static esp_err_t display_received_image(httpd_req_t *req, const char *image_path
             return ESP_FAIL;
         }
 
-        // Stage the provided thumbnail only after a successful display so a
-        // failed request can't clobber the previous image's thumbnail
+        // Only after a successful display, to keep the previous thumbnail on failure
         if (has_thumbnail) {
             unlink(CURRENT_JPG_PATH);
             if (rename(thumbnail_path, CURRENT_JPG_PATH) != 0) {
@@ -466,10 +430,8 @@ static esp_err_t display_received_image(httpd_req_t *req, const char *image_path
         // Kept on an SD card, for a hotspot session to put back (#90)
         display_flow_drop_stale_current(display_path, has_thumbnail);
     } else {
-        // Raw PNG or JPG: process and stream rows straight to the display --
-        // no rendered-file round-trip. /api/current_image tries the .jpg
-        // sibling first, then falls back to the published name with its
-        // native content type.
+        // /api/current_image tries the .jpg sibling first, then the published
+        // name with its native content type
         display_publish_t pub = {.display_name = (format == IMAGE_FORMAT_JPG) ? CURRENT_JPG_PATH
                                                                               : CURRENT_PNG_PATH};
 
@@ -484,9 +446,8 @@ static esp_err_t display_received_image(httpd_req_t *req, const char *image_path
             return ESP_FAIL;
         }
 
-        // The device cannot encode JPEG, so the displayed original becomes
-        // the /api/current_image source; a provided thumbnail wins over a
-        // JPG original
+        // The device can't encode JPEG, so the original serves /api/current_image
+        // unless a thumbnail was provided
         display_flow_retire_source(image_path, format, has_thumbnail);
         if (has_thumbnail) {
             unlink(CURRENT_JPG_PATH);
@@ -501,8 +462,7 @@ static esp_err_t display_received_image(httpd_req_t *req, const char *image_path
     return send_display_success(req);
 }
 
-// Receive a raw request body into dest_path (the error response is sent
-// here on failure)
+// Sends the error response on failure
 static esp_err_t receive_raw_body(httpd_req_t *req, const char *dest_path)
 {
     http_upload_error_t err;
@@ -523,7 +483,6 @@ static esp_err_t display_image_direct_handler(httpd_req_t *req)
 
     power_manager_reset_sleep_timer();
 
-    // Check if display is already busy
     if (display_manager_is_busy()) {
         ESP_LOGW(TAG, "Display is busy, rejecting request");
         cJSON *response = cJSON_CreateObject();
@@ -540,15 +499,13 @@ static esp_err_t display_image_direct_handler(httpd_req_t *req)
         return ESP_OK;
     }
 
-    // Get content type to determine if it's JPG, BMP, PNG, or multipart
     char content_type[128] = {0};
     if (httpd_req_get_hdr_value_str(req, "Content-Type", content_type, sizeof(content_type)) !=
         ESP_OK) {
-        strcpy(content_type, "image/jpeg");  // Default to JPEG
+        strcpy(content_type, "image/jpeg");
     }
 
     if (strstr(content_type, "multipart/form-data") != NULL) {
-        // Multipart upload with an optional pre-rendered thumbnail
         multipart_result_t result;
         esp_err_t err = parse_multipart_upload(req, FS_MOUNT_POINT, ".current_upload.tmp",
                                                ".current_thumb.tmp", &result, false);
@@ -574,8 +531,7 @@ static esp_err_t display_image_direct_handler(httpd_req_t *req)
                                       result.has_thumbnail ? result.thumbnail_path : NULL);
     }
 
-    // Raw body upload: the format comes from the content type, or from the
-    // file magic when the header is missing/generic
+    // Falls back to the file magic when the content type is missing or generic
     image_format_t format = http_upload_format_from_content_type(content_type);
 
     if (receive_raw_body(req, CURRENT_UPLOAD_PATH) != ESP_OK) {
@@ -607,13 +563,11 @@ static esp_err_t upload_image_handler(httpd_req_t *req)
 
     ESP_LOGI(TAG, "Upload started, content length: %d", req->content_len);
 
-    // Get album name from query parameter, default to "Default"
     char album_name[128] = DEFAULT_ALBUM_NAME;
     char query[256];
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
         char album_param[128];
         if (httpd_query_key_value(query, "album", album_param, sizeof(album_param)) == ESP_OK) {
-            // URL decode the album name to handle special characters like '+'
             http_upload_url_decode(album_name, album_param, sizeof(album_name));
         }
     }
@@ -621,7 +575,6 @@ static esp_err_t upload_image_handler(httpd_req_t *req)
     ESP_LOGI(TAG, "Uploading to album: %s", album_name);
     char album_path[256];
 
-    // Get album path and ensure directory exists
     if (album_manager_get_album_path(album_name, album_path, sizeof(album_path)) != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid album name");
         return ESP_FAIL;
@@ -637,10 +590,9 @@ static esp_err_t upload_image_handler(httpd_req_t *req)
         }
     }
 
-    // Use shared multipart parser
     multipart_result_t result;
-    esp_err_t err = parse_multipart_upload(req, album_path, "temp_full.png", "temp_thumb.jpg",
-                                           &result, true);  // require_png = true
+    esp_err_t err =
+        parse_multipart_upload(req, album_path, "temp_full.png", "temp_thumb.jpg", &result, true);
     if (err != ESP_OK) {
         return ESP_FAIL;
     }
@@ -657,7 +609,6 @@ static esp_err_t upload_image_handler(httpd_req_t *req)
 
     ESP_LOGI(TAG, "Upload complete, saving PNG directly");
 
-    // Use original filename from upload
     char filename_base[120];
     char file_ext[16];
     if (!http_upload_album_file_name(result.original_filename, filename_base, sizeof(filename_base),
@@ -673,17 +624,15 @@ static esp_err_t upload_image_handler(httpd_req_t *req)
     char final_dest_path[512];
     char final_thumb_path[512];
 
-    // Use original filename (will overwrite if exists)
+    // Overwrites an existing file of the same name
     snprintf(dest_filename, sizeof(dest_filename), "%s%s", filename_base, file_ext);
     snprintf(jpg_filename, sizeof(jpg_filename), "%s.jpg", filename_base);
     snprintf(final_dest_path, sizeof(final_dest_path), "%s/%s", album_path, dest_filename);
     snprintf(final_thumb_path, sizeof(final_thumb_path), "%s/%s", album_path, jpg_filename);
 
-    // Remove old files
     unlink(final_dest_path);
     unlink(final_thumb_path);
 
-    // Move PNG/EPDGZ to final location
     ESP_LOGI(TAG, "Saving image: %s -> %s", result.image_path, final_dest_path);
     if (rename(result.image_path, final_dest_path) != 0) {
         ESP_LOGE(TAG, "Failed to move image to album");
@@ -693,7 +642,6 @@ static esp_err_t upload_image_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // Move thumbnail to final location
     if (rename(result.thumbnail_path, final_thumb_path) != 0) {
         ESP_LOGW(TAG, "Failed to move thumbnail");
         unlink(result.thumbnail_path);
@@ -722,7 +670,6 @@ static esp_err_t serve_image_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // Get filename from query parameter
     char filename[128];
     size_t buf_len = sizeof(filename);
 
@@ -731,14 +678,13 @@ static esp_err_t serve_image_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // Extract 'filepath' parameter value (album/filename format)
+    // "album/filename"
     char param_value[128];
     if (httpd_query_key_value(filename, "filepath", param_value, sizeof(param_value)) != ESP_OK) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing filepath parameter");
         return ESP_FAIL;
     }
 
-    // URL decode the filename to handle spaces and special characters
     char decoded_filename[256];
     http_upload_url_decode(decoded_filename, param_value, sizeof(decoded_filename));
 
@@ -756,7 +702,6 @@ static esp_err_t serve_image_handler(httpd_req_t *req)
     }
 
     httpd_resp_set_type(req, content_type);
-    // Cache images for 1 hour to reduce server load
     httpd_resp_set_hdr(req, "Cache-Control", "public, max-age=3600");
 
     char buffer[1024];
@@ -808,23 +753,19 @@ static esp_err_t delete_image_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // Copy filepath to local buffer before deleting JSON
     char filepath_copy[256];
     strncpy(filepath_copy, filepath_str, sizeof(filepath_copy) - 1);
     filepath_copy[sizeof(filepath_copy) - 1] = '\0';
 
-    // Build full path - filepath is "album/file.bmp" format
     char filepath[512];
     snprintf(filepath, sizeof(filepath), "%s/%s", IMAGE_DIRECTORY, filepath_copy);
 
-    // Also delete the corresponding JPEG thumbnail
     char jpg_filename[256];
     image_routes_thumbnail_name(filepath_copy, jpg_filename, sizeof(jpg_filename));
 
     char jpg_path[512];
     snprintf(jpg_path, sizeof(jpg_path), "%s/%s", IMAGE_DIRECTORY, jpg_filename);
 
-    // Delete JSON before file operations
     cJSON_Delete(root);
 
     if (unlink(filepath) != 0) {
@@ -833,7 +774,7 @@ static esp_err_t delete_image_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // Delete thumbnail (ignore errors if it doesn't exist)
+    // The thumbnail may not exist
     unlink(jpg_path);
 
     ESP_LOGI(TAG, "Image deleted successfully: %s", filepath_copy);
@@ -861,7 +802,6 @@ static esp_err_t display_image_handler(httpd_req_t *req)
 
     power_manager_reset_sleep_timer();
 
-    // Check if display is already busy
     if (display_manager_is_busy()) {
         ESP_LOGW(TAG, "Display is busy, rejecting request");
         cJSON *response = cJSON_CreateObject();
@@ -900,7 +840,6 @@ static esp_err_t display_image_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // Build absolute path - filepath is "album/file.bmp" format
     char filepath[512];
     snprintf(filepath, sizeof(filepath), "%s/%s", IMAGE_DIRECTORY, filepath_str);
 
@@ -972,8 +911,6 @@ static esp_err_t sensor_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // Check if sensor is available
-    // Check if sensor is available
     float temperature, humidity;
     bool has_temp = (board_hal_get_temperature(&temperature) == ESP_OK);
     bool has_hum = (board_hal_get_humidity(&humidity) == ESP_OK);
@@ -1000,13 +937,11 @@ static esp_err_t sensor_handler(httpd_req_t *req)
 
 static void delayed_sleep_task(void *arg)
 {
-    // Wait for HTTP response to be sent
     vTaskDelay(pdMS_TO_TICKS(1000));
 
     ESP_LOGI(TAG, "Delayed sleep task: entering sleep now");
     power_manager_enter_sleep();
 
-    // Task will be deleted when device enters deep sleep
     vTaskDelete(NULL);
 }
 
@@ -1029,7 +964,7 @@ static esp_err_t sleep_handler(httpd_req_t *req)
     free(json_str);
     cJSON_Delete(response);
 
-    // Create a task to enter sleep after HTTP response completes
+    // Sleep after the response has gone out
     xTaskCreate(delayed_sleep_task, "delayed_sleep", POWER_MANAGER_SLEEP_TASK_STACK, NULL, 5, NULL);
 
     return ESP_OK;
@@ -1083,13 +1018,10 @@ static esp_err_t rotate_handler(httpd_req_t *req)
 
     power_manager_reset_sleep_timer();
 
-    // Synchronous rotation as requested by maintainer
     esp_err_t rotated = trigger_image_rotation(ROTATION_TRIGGER_API);
     if (rotated == ESP_OK) {
-        // The server answered. A timer wake whose own fetch just failed keeps
-        // this server up for the HA/config window, and the backoff that
-        // failure armed is stale now. A failure here adds nothing the wake
-        // hasn't recorded already; on any other wake there is no backoff.
+        // Clears the backoff a failed timer-wake fetch armed. A failure adds
+        // nothing the wake hasn't recorded already.
         power_manager_record_network_wake(true);
     }
     ha_notify_update();
@@ -1099,10 +1031,8 @@ static esp_err_t rotate_handler(httpd_req_t *req)
         cJSON_AddStringToObject(response, "status", "success");
         cJSON_AddStringToObject(response, "message", "Image rotation triggered");
     } else {
-        // A failed URL fetch keeps the current picture (nothing falls back to
-        // a local rotation any more), so the caller must hear that nothing
-        // changed rather than "success". The reason is what the fetch left in
-        // last_fetch_error.
+        // A failed fetch keeps the current picture; tell the caller nothing changed,
+        // with the reason the fetch left in last_fetch_error.
         const char *why = utils_get_last_fetch_error();
         httpd_resp_set_status(req, "502 Bad Gateway");
         cJSON_AddStringToObject(response, "status", "error");
@@ -1117,8 +1047,7 @@ static esp_err_t rotate_handler(httpd_req_t *req)
     free(json_str);
     cJSON_Delete(response);
 
-    // The response above is complete either way. A handler error here would
-    // only make esp_http_server close the session under a keep-alive client.
+    // An error here would only close a keep-alive client's session.
     return ESP_OK;
 }
 
@@ -1139,7 +1068,6 @@ static esp_err_t current_image_handler(httpd_req_t *req)
     ESP_LOGI(TAG, "Serving current image (%s)", content_type);
 
     httpd_resp_set_type(req, content_type);
-    // Cache for 30 seconds since current image changes infrequently
     httpd_resp_set_hdr(req, "Cache-Control", "public, max-age=30");
 
     char buffer[1024];
@@ -1157,8 +1085,6 @@ static esp_err_t current_image_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-// Stream the debug log (previous generation first, then current) as a single
-// text download.
 static esp_err_t debug_log_download_handler(httpd_req_t *req)
 {
     const char *paths[] = {debug_log_old_path(), debug_log_current_path()};
@@ -1178,8 +1104,7 @@ static esp_err_t debug_log_download_handler(httpd_req_t *req)
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"debug.log\"");
 
-    // Hold the debug log lock so the writer task doesn't rotate the files out
-    // from under us mid-stream.
+    // Keep the writer task from rotating the files mid-stream.
     debug_log_lock();
     esp_err_t ret = ESP_OK;
     for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]) && ret == ESP_OK; i++) {
@@ -1268,8 +1193,7 @@ static esp_err_t config_handler(httpd_req_t *req)
         // General
         const char *device_name = config_manager_get_device_name();
         cJSON_AddStringToObject(root, "device_name", device_name ? device_name : "PhotoFrame");
-        // device_id is intentionally omitted here — it's reported by
-        // /api/system-info, which is what all clients read.
+        // device_id is reported by /api/system-info.
 
         cJSON_AddStringToObject(
             root, "display_orientation",
@@ -1297,14 +1221,8 @@ static esp_err_t config_handler(httpd_req_t *req)
         cJSON_AddStringToObject(root, "wifi_mode",
                                 wifi_mode_name(config_manager_get_wifi_op_mode()));
 
-        // Device API password: the one secret this endpoint does NOT return.
-        // It is the credential guarding this very endpoint, so serving it here
-        // would be circular -- anyone who reaches /api/config once, before
-        // authentication is switched on or through any gap, would walk away
-        // with the password meant to stop them. Report only whether one is
-        // set; nothing needs the value back. (The access token below is
-        // different: the server issues and can rotate it, and with
-        // authentication off this endpoint exposes far more than that anyway.)
+        // Never return the password that guards this very endpoint, only
+        // whether one is set. (The access token is server-issued and rotatable.)
         const char *http_password = config_manager_get_http_password();
         cJSON_AddBoolToObject(root, "http_auth_enabled", http_password && http_password[0] != '\0');
 
@@ -1409,9 +1327,8 @@ static esp_err_t config_handler(httpd_req_t *req)
         }
         buf[received] = '\0';
 
-        // Never log the body: it can carry WiFi credentials, API keys and the
-        // device's own HTTP password, and the debug log is persisted and
-        // served back over /api/debug/log.
+        // Never log the body: it carries secrets, and the debug log is persisted
+        // and served back over /api/debug/log.
         ESP_LOGD(TAG, "Config %s request (%d bytes)", req->method == HTTP_PATCH ? "PATCH" : "POST",
                  received);
 
@@ -1457,7 +1374,6 @@ static esp_err_t config_handler(httpd_req_t *req)
             return ESP_FAIL;
         }
 
-        // Update config timestamp for remote sync
         config_manager_touch_config();
 
         cJSON *response = cJSON_CreateObject();
@@ -1572,7 +1488,7 @@ static esp_err_t album_delete_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // Use query parameter since ESP-IDF httpd doesn't support wildcard URIs
+    // A query parameter, since httpd has no path parameters
     char query[256];
     char album_name[128];
 
@@ -1586,7 +1502,6 @@ static esp_err_t album_delete_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // URL decode the album name to handle special characters like '+'
     char decoded_album_name[128];
     http_upload_url_decode(decoded_album_name, album_name, sizeof(decoded_album_name));
 
@@ -1622,7 +1537,6 @@ static esp_err_t album_enabled_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // Get album name from query parameter
     char query[256];
     char album_name[128];
 
@@ -1636,11 +1550,9 @@ static esp_err_t album_enabled_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // URL decode the album name to handle special characters like '+'
     char decoded_album_name[128];
     http_upload_url_decode(decoded_album_name, album_name, sizeof(decoded_album_name));
 
-    // Get enabled status from JSON body
     char buf[256];
     int ret = httpd_req_recv(req, buf, MIN(req->content_len, sizeof(buf) - 1));
     if (ret <= 0) {
@@ -1707,7 +1619,6 @@ static esp_err_t album_images_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // URL decode the album name to handle special characters like '+'
     char decoded_album_name[128];
     http_upload_url_decode(decoded_album_name, album_name, sizeof(decoded_album_name));
 
@@ -1718,7 +1629,7 @@ static esp_err_t album_images_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // FAT on the SD card ignores case when matching thumbnails; LittleFS and
+    // FAT on the SD card matches thumbnails case-insensitively; LittleFS and
     // memfs do not
     image_listing_status_t listing_status;
     cJSON *response = image_routes_album_listing(
@@ -1731,7 +1642,7 @@ static esp_err_t album_images_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // Compact output: same JSON, about a third of the bytes to build and to send.
+    // About a third of the bytes of the formatted output
     char *json_str = cJSON_PrintUnformatted(response);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, json_str);
@@ -1786,14 +1697,12 @@ static esp_err_t system_info_handler(httpd_req_t *req)
 
     cJSON_AddStringToObject(response, "device_name", config_manager_get_device_name());
     cJSON_AddStringToObject(response, "device_id", get_device_id());
-    // The frame's own IPv4 address: Home Assistant believes the frame's
-    // notifications only from it, and may itself reach the frame over IPv6
+    // Home Assistant trusts the frame's notifications only from the addresses
+    // reported here; it may notify over IPv4 or any IPv6 address
     char ip[16];
     if (wifi_manager_get_ip(ip, sizeof(ip)) == ESP_OK && ip[0] != '\0') {
         cJSON_AddStringToObject(response, "ip", ip);
     }
-    // And its IPv6 addresses (link-local, ULA, global): it may notify over
-    // any of them
     esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
     esp_ip6_addr_t ip6[LWIP_IPV6_NUM_ADDRESSES];
     int ip6_count = sta ? esp_netif_get_all_ip6(sta, ip6) : 0;
@@ -1840,7 +1749,6 @@ static esp_err_t system_info_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(response, "sdcard_inserted", sdcard_inserted);
     cJSON_AddBoolToObject(response, "has_flash_storage", has_flash_storage);
 
-    // Pass along new storage properties
     cJSON_AddNumberToObject(response, "storage_total", storage_total);
     cJSON_AddNumberToObject(response, "storage_used", storage_used);
 
@@ -1867,7 +1775,6 @@ static esp_err_t ota_status_handler(httpd_req_t *req)
 
     cJSON *response = cJSON_CreateObject();
 
-    // Add state as string
     const char *state_str = "idle";
     switch (status.state) {
     case OTA_STATE_IDLE:
@@ -2013,7 +1920,7 @@ static esp_err_t keep_alive_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    // Reset sleep timer to keep device awake while webapp is actively being used
+    // Keep the device awake while the webapp is in use
     power_manager_reset_sleep_timer();
 
     httpd_resp_set_type(req, "application/json");
@@ -2024,15 +1931,14 @@ static esp_err_t keep_alive_handler(httpd_req_t *req)
 
 static void restart_task(void *arg)
 {
-    vTaskDelay(pdMS_TO_TICKS(1000));  // Wait 1 second for response to be sent
+    vTaskDelay(pdMS_TO_TICKS(1000));  // let the response go out
     ESP_LOGI(TAG, "Restarting device...");
     esp_restart();
 }
 
 static char *recv_settings_body(httpd_req_t *req);
 
-// Choose the panel the board drives, on a board that takes more than one; the
-// frame restarts to bring the new one up
+// Choose the panel on a board that takes more than one; restarts to apply it
 static esp_err_t panel_handler(httpd_req_t *req)
 {
     char *body = recv_settings_body(req);
@@ -2082,10 +1988,9 @@ static void send_json_error(httpd_req_t *req, const char *status, const char *me
     free(json);
 }
 
-// Switch between the owner's network and the standalone hotspot (#90); the
-// frame restarts into the new mode. {"mode":"hotspot"}, or from the hotspot
-// {"mode":"sta","ssid":"...","password":"..."}: the network is joined first,
-// with the hotspot kept up, and nothing changes if that fails.
+// Switch between the owner's network and the standalone hotspot (#90), then
+// restart. {"mode":"hotspot"}, or {"mode":"sta","ssid":...,"password":...}: the
+// network is test-joined with the hotspot kept up; nothing changes on failure.
 static esp_err_t wifi_mode_handler(httpd_req_t *req)
 {
     char *body = recv_settings_body(req);
@@ -2148,16 +2053,16 @@ static esp_err_t wifi_mode_handler(httpd_req_t *req)
 
     char hotspot_pass[SETUP_AP_PASSWORD_LEN + 1] = {0};
     if (mode == WIFI_OP_MODE_HOTSPOT) {
-        // A new password (a kept one may belong to another phone), drawn now
-        // that the radio is on: returned for the web UI or app to show, and
-        // shown as a join QR on the first hotspot start
+        // A fresh password (a kept one may be known to another phone); drawn
+        // now, as esp_random() is truly random only with the radio on. Returned
+        // for the UI to show, and shown as a join QR on the first hotspot start.
         wifi_mode_make_password(hotspot_pass, SETUP_AP_PASSWORD_LEN, esp_random);
         config_manager_set_hotspot_password(hotspot_pass);
         config_manager_set_hotspot_qr_pending(true);
     }
     config_manager_set_wifi_op_mode(mode);
     if (mode == WIFI_OP_MODE_STA) {
-        // Once on the network, the frame shows where to find it, as after setup
+        // Show where to find the frame once on the network, as after setup
         nvs_handle_t nvs_handle;
         if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
             nvs_set_u8(nvs_handle, NVS_SETUP_COMPLETE_KEY, 1);
@@ -2185,7 +2090,6 @@ static esp_err_t factory_reset_handler(httpd_req_t *req)
 {
     ESP_LOGI(TAG, "Factory reset requested");
 
-    // Erase all NVS data first
     ESP_LOGI(TAG, "Erasing NVS flash...");
     esp_err_t ret = nvs_flash_erase();
     if (ret != ESP_OK) {
@@ -2197,17 +2101,14 @@ static esp_err_t factory_reset_handler(httpd_req_t *req)
     }
 
     ESP_LOGI(TAG, "NVS erased successfully");
-    // The panel is hardware, not a setting: the frame must still drive the
-    // right one when it comes back up
+    // The panel is hardware, not a setting
     panel_store_keep_after_erase();
 
-    // Send success response
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req,
                        "{\"status\":\"success\",\"message\":\"Factory reset initiated. Device "
                        "will restart.\"}");
 
-    // Schedule restart in a separate task to allow HTTP response to be sent
     xTaskCreate(restart_task, "restart_task", 2048, NULL, 5, NULL);
 
     return ESP_OK;
@@ -2217,7 +2118,6 @@ static esp_err_t display_calibration_handler(httpd_req_t *req)
 {
     ESP_LOGI(TAG, "Displaying calibration pattern on e-paper");
 
-    // Generate and display calibration pattern dynamically
     esp_err_t ret = display_manager_show_calibration();
 
     if (ret == ESP_OK) {
@@ -2234,12 +2134,9 @@ static esp_err_t display_calibration_handler(httpd_req_t *req)
     }
 }
 
-// The body of a settings POST (processing settings, colour palette): a few hundred bytes of
-// JSON. Both handlers below used to allocate whatever Content-Length claimed and read it once
-// - no cap, so a large Content-Length could exhaust the heap, and a body that arrived in more
-// than one TCP segment was silently cut short at whatever httpd_req_recv() returned the first
-// time. Capped, and read until complete. Returns the NUL-terminated body (the caller frees it
-// with heap_caps_free()), or NULL after the error response was already sent.
+// Read a small JSON settings body, capped (a large Content-Length could exhaust
+// the heap) and read until complete, as it may span several TCP segments.
+// Returns it for heap_caps_free(), or NULL after sending the error response.
 #define SETTINGS_BODY_MAX_LEN 8192
 
 static char *recv_settings_body(httpd_req_t *req)
@@ -2311,10 +2208,8 @@ static esp_err_t processing_settings_handler(httpd_req_t *req)
             httpd_resp_send_500(req);
             return ESP_FAIL;
         }
-        // Advance the shared config revision: the remote sync only pulls
-        // device state whose timestamp moved forward, so without this a
-        // later server-side edit would push the server's stale processing
-        // settings back over this change
+        // The remote sync only pulls state whose timestamp moved forward; without
+        // this it would push the server's stale settings back
         config_manager_touch_config();
 
         httpd_resp_set_type(req, "application/json");
@@ -2322,11 +2217,9 @@ static esp_err_t processing_settings_handler(httpd_req_t *req)
         return ESP_OK;
 
     } else if (req->method == HTTP_DELETE) {
-        // Reset to firmware defaults
         processing_settings_t settings;
         processing_settings_get_defaults(&settings);
 
-        // Save defaults to NVS
         esp_err_t err = processing_settings_save(&settings);
         if (err != ESP_OK) {
             httpd_resp_send_500(req);
@@ -2334,9 +2227,7 @@ static esp_err_t processing_settings_handler(httpd_req_t *req)
         }
         config_manager_touch_config();
 
-        // Return the full default settings via the shared serializer so the
-        // response can never drift from the persisted fields (the previous
-        // hand-built list had already fallen behind)
+        // The shared serializer, so the response can't drift from the saved fields
         char *json_str = processing_settings_to_json(&settings);
         if (!json_str) {
             httpd_resp_send_500(req);
@@ -2355,7 +2246,6 @@ static esp_err_t processing_settings_handler(httpd_req_t *req)
 static esp_err_t time_handler(httpd_req_t *req)
 {
     if (req->method == HTTP_GET) {
-        // Return current device time
         time_t now;
         struct tm timeinfo;
         time(&now);
@@ -2387,7 +2277,6 @@ static esp_err_t time_sync_handler(httpd_req_t *req)
     if (req->method == HTTP_POST) {
         ESP_LOGI(TAG, "Manual NTP sync requested");
 
-        // Force SNTP sync
         esp_err_t err = periodic_tasks_force_run(SNTP_TASK_NAME);
         if (err != ESP_OK) {
             cJSON *response = cJSON_CreateObject();
@@ -2403,10 +2292,8 @@ static esp_err_t time_sync_handler(httpd_req_t *req)
             return ESP_OK;
         }
 
-        // Run the sync immediately
         periodic_tasks_check_and_run();
 
-        // Get the new time
         time_t now;
         struct tm timeinfo;
         time(&now);
@@ -2517,17 +2404,15 @@ static esp_err_t color_palette_handler(httpd_req_t *req)
             httpd_resp_send_500(req);
             return ESP_FAIL;
         }
-        // Same revision rule as the processing settings above
+        // Same revision rule as the processing settings
         config_manager_touch_config();
 
-        // Reload palette in image processor so subsequent uploads use the new calibration
         image_processor_reload_palette();
 
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, "{\"success\":true}");
         return ESP_OK;
     } else if (req->method == HTTP_DELETE) {
-        // Reset palette to defaults
         color_palette_t palette;
         color_palette_get_defaults(&palette);
 
@@ -2538,7 +2423,6 @@ static esp_err_t color_palette_handler(httpd_req_t *req)
         }
         config_manager_touch_config();
 
-        // Reload palette in image processor
         image_processor_reload_palette();
 
         httpd_resp_set_type(req, "application/json");
@@ -2553,12 +2437,12 @@ static esp_err_t color_palette_handler(httpd_req_t *req)
 esp_err_t http_server_init(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-    // 52 registered (55 with a hotspot's captive portal); a registration past
-    // the limit fails at boot with only a log line, so leave room
+    // 52 registered (55 with the captive portal); one past the limit fails at
+    // boot with only a log line, so leave room
     config.max_uri_handlers = 64;
-    config.stack_size = 12288;       // Increased from 8192 to 12KB
-    config.max_open_sockets = 10;    // Limit concurrent connections to prevent memory exhaustion
-    config.lru_purge_enable = true;  // Enable LRU purging of connections
+    config.stack_size = 12288;
+    config.max_open_sockets = 10;  // bounds memory use
+    config.lru_purge_enable = true;
 
     if (httpd_start(&server, &config) == ESP_OK) {
         register_uri("/", HTTP_GET, index_handler);
@@ -2663,9 +2547,8 @@ esp_err_t http_server_init(void)
 
         register_uri("/api/calibration/display", HTTP_POST, display_calibration_handler);
 
-        // A phone joining the standalone hotspot opens the web UI. Outside the
-        // auth gate and Host check: the checks name the phone maker's host,
-        // and the answer is only a page pointing at this one.
+        // Outside the auth gate and Host check: the OS probes name the phone
+        // maker's host, and the answer only points at this page.
         if (config_manager_get_wifi_op_mode() == WIFI_OP_MODE_HOTSPOT) {
             wifi_provisioning_register_captive_portal(server, "/");
         }

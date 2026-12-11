@@ -27,10 +27,8 @@ static const char *TAG = "processing_settings";
 #define NVS_PROC_SCALE_MODE_KEY "proc_smode"
 #define NVS_PROC_BG_COLOR_KEY "proc_bgcol"
 
-// The defaults are epaper-image-convert's presets over its default parameters
-// (host_tests/fixtures/processing_presets.json, which the host and web UI tests
-// check both sides against): balanced on a color panel, grayscale on a
-// grayscale one
+// epaper-image-convert's "balanced" preset on a color panel, "grayscale" on a
+// grayscale one (pinned by host_tests/fixtures/processing_presets.json)
 void processing_settings_get_defaults(processing_settings_t *settings)
 {
     bool grayscale = display_type_is_gray(BOARD_HAL_DISPLAY_TYPE);
@@ -58,7 +56,6 @@ dither_algorithm_t processing_settings_get_dithering_algorithm(void)
         processing_settings_get_defaults(&settings);
     }
 
-    // Parse dithering algorithm string to enum
     if (strcmp(settings.dither_algorithm, "stucki") == 0) {
         return DITHER_STUCKI;
     } else if (strcmp(settings.dither_algorithm, "burkes") == 0) {
@@ -67,7 +64,7 @@ dither_algorithm_t processing_settings_get_dithering_algorithm(void)
         return DITHER_SIERRA;
     }
 
-    return DITHER_FLOYD_STEINBERG;  // default
+    return DITHER_FLOYD_STEINBERG;
 }
 
 scale_mode_t processing_settings_get_scale_mode(void)
@@ -80,7 +77,7 @@ scale_mode_t processing_settings_get_scale_mode(void)
     if (strcmp(settings.scale_mode, "fit") == 0) {
         return SCALE_MODE_FIT;
     }
-    return SCALE_MODE_COVER;  // default
+    return SCALE_MODE_COVER;
 }
 
 void processing_settings_get_background_color(char *out, size_t out_size)
@@ -107,7 +104,7 @@ esp_err_t processing_settings_save(const processing_settings_t *settings)
         return err;
     }
 
-    // Save float values as uint32_t to avoid precision issues
+    // Floats are stored as their raw bits
     uint32_t exp_bits, sat_bits, cont_bits, str_bits, shad_bits, high_bits, mid_bits;
     memcpy(&exp_bits, &settings->exposure, sizeof(float));
     memcpy(&sat_bits, &settings->saturation, sizeof(float));
@@ -153,7 +150,6 @@ esp_err_t processing_settings_load(processing_settings_t *settings)
         return err;
     }
 
-    // Load with defaults as fallback
     processing_settings_get_defaults(settings);
 
     uint32_t exp_bits, sat_bits, cont_bits, str_bits, shad_bits, high_bits, mid_bits;
@@ -206,8 +202,7 @@ esp_err_t processing_settings_load(processing_settings_t *settings)
     return ESP_OK;
 }
 
-// A value that doesn't fit its field can't be one of the names it holds, so
-// it is ignored rather than cut short; what's stored always ends in a NUL
+// A value too long for its field can't be a valid name; ignore it
 static void copy_setting_string(char *dst, size_t size, const char *src)
 {
     if (strlen(src) < size) {
@@ -246,8 +241,6 @@ void processing_settings_from_json(cJSON *json, processing_settings_t *settings)
         (strcmp(item->valuestring, "cover") == 0 || strcmp(item->valuestring, "fit") == 0))
         snprintf(settings->scale_mode, sizeof(settings->scale_mode), "%s", item->valuestring);
     if ((item = cJSON_GetObjectItem(json, "backgroundColor")) && cJSON_IsString(item)) {
-        // Allowlist: guarantees termination and rejects unsupported names
-        // (the letterbox background is white or black only)
         static const char *bg_names[] = {"black", "white"};
         for (size_t i = 0; i < sizeof(bg_names) / sizeof(bg_names[0]); i++) {
             if (strcmp(item->valuestring, bg_names[i]) == 0) {

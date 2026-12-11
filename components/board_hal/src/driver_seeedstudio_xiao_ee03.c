@@ -1,7 +1,5 @@
-// Board HAL for the Seeed Studio XIAO ePaper Display Board EE03: a XIAO
-// ESP32-S3 Plus driving a 10.3" monochrome IT8951 panel (1872x1404, 16-level
-// grayscale / GC16). Same panel/controller as the reTerminal E1003, but on the
-// XIAO ePaper driver-board wiring (like the EE02/EE04 boards).
+// Seeed XIAO EE03: XIAO ESP32-S3 Plus with a 10.3" IT8951 panel (1872x1404,
+// 16-level GC16), the same panel as the reTerminal E1003 on the XIAO wiring.
 
 #include <math.h>
 
@@ -21,8 +19,7 @@
 
 static const char *TAG = "board_hal_ee03";
 
-// Battery sense: GPIO1 (ADC1_CH0) behind a 2:1 divider gated by a TPS22916 load
-// switch on GPIO6 (same circuit as the XIAO EE02/EE04 boards).
+// Battery sense: 2:1 divider gated by a TPS22916 load switch on GPIO6
 #define VBAT_ADC_CHANNEL ADC_CHANNEL_0
 #define VBAT_ADC_ENABLE_PIN GPIO_NUM_6
 #define VBAT_VOLTAGE_DIVIDER 2.0f
@@ -40,8 +37,7 @@ esp_err_t board_hal_init(void)
 {
     ESP_LOGI(TAG, "Initializing XIAO EE03 (10.3\" IT8951) Board HAL");
 
-    // Release any pad hold latched by the previous deep-sleep cycle so we can
-    // reconfigure the battery load-switch, LED, PWR_EN, and IT8951 bus pins.
+    // Release the pad holds latched for the previous deep sleep
     gpio_hold_dis(VBAT_ADC_ENABLE_PIN);
     gpio_hold_dis(BOARD_HAL_LED_PIN);
     gpio_hold_dis(BOARD_HAL_PWR_EN_PIN);
@@ -50,7 +46,7 @@ esp_err_t board_hal_init(void)
     gpio_hold_dis(BOARD_HAL_SPI_MOSI_PIN);
     gpio_hold_dis(BOARD_HAL_EPD_RST_PIN);
 
-    // --- SPI bus (IT8951 only; no microSD on this board) ---
+    // SPI is IT8951-only; there is no microSD on this board.
     // MISO must be wired: the IT8951 is read back (GetSystemInfo / registers).
     ESP_LOGI(TAG, "Initializing SPI bus...");
     spi_bus_config_t bus_cfg = {
@@ -64,9 +60,7 @@ esp_err_t board_hal_init(void)
     };
     ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus_cfg, SPI_DMA_CH_AUTO));
 
-    // --- E-Paper Display (IT8951) ---
-    // epaper_init() drives RST + PWR_EN high (powering the subsystem, including
-    // VCC_3V3 for the SHT40 below), then resets and reads device info.
+    // epaper_init() drives PWR_EN high, which also powers the SHT40 below.
     epaper_config_t ep_cfg = {
         .spi_host = SPI2_HOST,
         .pin_cs = BOARD_HAL_EPD_CS_PIN,
@@ -78,7 +72,6 @@ esp_err_t board_hal_init(void)
     };
     epaper_init(&ep_cfg);
 
-    // --- Battery ADC (GPIO6 load switch, default disabled) ---
     gpio_config_t bat_en_cfg = {
         .pin_bit_mask = (1ULL << VBAT_ADC_ENABLE_PIN),
         .mode = GPIO_MODE_OUTPUT,
@@ -101,7 +94,6 @@ esp_err_t board_hal_init(void)
     };
     battery_adc_create(&vbat_cfg, &vbat_adc);
 
-    // --- Onboard LED (XIAO user LED, GPIO21, active-low) ---
     gpio_config_t led_cfg = {
         .pin_bit_mask = (1ULL << BOARD_HAL_LED_PIN),
         .mode = GPIO_MODE_OUTPUT,
@@ -109,9 +101,7 @@ esp_err_t board_hal_init(void)
     gpio_config(&led_cfg);
     board_hal_led_set(BOARD_HAL_LED_ACTIVITY, false);
 
-    // --- I2C bus (SHT40 temperature/humidity sensor at 0x44) ---
-    // Feeds live panel temperature to the IT8951 for better waveform selection
-    // (less ghosting than the fixed default).
+    // SHT40 feeds the IT8951 a live panel temperature for waveform selection.
     i2c_master_bus_config_t i2c_bus_config = {
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .i2c_port = 0,
@@ -151,13 +141,11 @@ esp_err_t board_hal_prepare_for_sleep(void)
 
     board_hal_led_set(BOARD_HAL_LED_ACTIVITY, false);
 
-    // Sleep the IT8951, then cut its power domain. epaper_enter_deepsleep drives
-    // PWR_EN low, powering down the whole subsystem (else it draws several mA).
+    // Also drives PWR_EN low; the subsystem draws several mA otherwise.
     epaper_enter_deepsleep();
 
-    // With the IT8951 rail now cut, any of its bus pins left HIGH back-feeds the
-    // dead chip through its input clamp diodes. Drive them LOW and latch for
-    // deep sleep so they source no current.
+    // Bus pins left HIGH would back-feed the unpowered IT8951 through its clamp
+    // diodes, so latch them LOW.
     static const gpio_num_t itcon_pins[] = {
         BOARD_HAL_EPD_CS_PIN,
         BOARD_HAL_SPI_SCLK_PIN,
@@ -170,18 +158,16 @@ esp_err_t board_hal_prepare_for_sleep(void)
         gpio_hold_en(itcon_pins[i]);
     }
 
-    // Latch the battery load-switch enable LOW so it can't float and drain the
-    // divider in deep sleep (matches EE02/EE04).
+    // Latch the battery load switch off so it can't float and drain the divider.
     gpio_set_direction(VBAT_ADC_ENABLE_PIN, GPIO_MODE_OUTPUT);
     gpio_set_level(VBAT_ADC_ENABLE_PIN, 0);
     gpio_hold_en(VBAT_ADC_ENABLE_PIN);
-    // Latch the LED OFF through deep sleep so the pad can't float and glow.
+    // Keep the LED pad from floating and glowing.
     gpio_hold_en(BOARD_HAL_LED_PIN);
-    // Latch PWR_EN LOW so the peripheral domain stays off in deep sleep.
+    // Keep the peripheral domain off in deep sleep.
     gpio_hold_en(BOARD_HAL_PWR_EN_PIN);
     gpio_deep_sleep_hold_en();
 
-    // Release the ADC + calibration to save power.
     battery_adc_destroy(vbat_adc);
     vbat_adc = NULL;
 
@@ -211,9 +197,8 @@ int board_hal_get_battery_percent(void)
 
 bool board_hal_is_charging(void)
 {
-    // No readable charge-status GPIO on this board; use USB presence as a proxy.
-    // Stays true while plugged in even after charge completes, and reads false
-    // on data-less wall adapters (USB-serial-JTAG detection needs a USB host).
+    // No charge-status GPIO; USB presence is the proxy. Stays true after charging
+    // completes; false on data-less wall adapters (JTAG detection needs a host).
     return usb_serial_jtag_is_connected();
 }
 
@@ -275,7 +260,7 @@ esp_err_t board_hal_get_humidity(float *h)
 
 void board_hal_led_set(board_hal_led_t led, bool on)
 {
-    // Single user LED (GPIO21, active-low); both POWER and ACTIVITY map to it.
+    // Single user LED; both POWER and ACTIVITY map to it.
     (void) led;
     gpio_set_level(BOARD_HAL_LED_PIN, BOARD_HAL_LED_INVERTED ? !on : on);
 }

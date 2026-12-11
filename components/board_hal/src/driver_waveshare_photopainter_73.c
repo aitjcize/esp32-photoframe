@@ -23,21 +23,18 @@ esp_err_t board_hal_init(void)
 {
     ESP_LOGI(TAG, "Initializing WaveShare PhotoPainter Board HAL");
 
-    // --- I2C bus ---
     i2c_master_bus_config_t i2c_bus_config = {
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .i2c_port = 0,
         .scl_io_num = BOARD_HAL_I2C_SCL_PIN,
         .sda_io_num = BOARD_HAL_I2C_SDA_PIN,
         .glitch_ignore_cnt = 7,
-        // The board has 4.7k pull-ups; ours would also drain through the bus
-        // the unpowered audio codecs hold low in deep sleep.
+        // External 4.7k pull-ups; ours would drain through the unpowered
+        // audio codecs holding the bus low in deep sleep
         .flags.enable_internal_pullup = false,
     };
-    // Manually recover I2C bus before initializing the master driver.
-    // If the ESP32 entered deep sleep mid-I2C-transaction, a slave may still
-    // be holding SDA low. Toggle SCL 9+ times to clock out any stuck data,
-    // then send a STOP condition (SDA low->high while SCL is high).
+    // A slave may still hold SDA low if we slept mid-transaction: clock SCL
+    // 9+ times, then send a STOP
     gpio_set_direction(BOARD_HAL_I2C_SCL_PIN, GPIO_MODE_OUTPUT_OD);
     gpio_set_direction(BOARD_HAL_I2C_SDA_PIN, GPIO_MODE_OUTPUT_OD);
     gpio_set_pull_mode(BOARD_HAL_I2C_SCL_PIN, GPIO_PULLUP_ONLY);
@@ -48,14 +45,12 @@ esp_err_t board_hal_init(void)
         gpio_set_level(BOARD_HAL_I2C_SCL_PIN, 1);
         esp_rom_delay_us(5);
     }
-    // STOP condition
     gpio_set_level(BOARD_HAL_I2C_SDA_PIN, 0);
     esp_rom_delay_us(5);
     gpio_set_level(BOARD_HAL_I2C_SCL_PIN, 1);
     esp_rom_delay_us(5);
     gpio_set_level(BOARD_HAL_I2C_SDA_PIN, 1);
     esp_rom_delay_us(5);
-    // Release GPIOs so I2C driver can take over
     gpio_reset_pin(BOARD_HAL_I2C_SCL_PIN);
     gpio_reset_pin(BOARD_HAL_I2C_SDA_PIN);
 
@@ -63,7 +58,6 @@ esp_err_t board_hal_init(void)
     axp2101_init(i2c_bus, BOARD_HAL_AXP2101_IRQ_PIN);
     axp2101_cmd_init();
 
-    // Initialize SHTC3 sensor (part of this board's power/sensor hal)
     esp_err_t shtc3_ret = sensor_init(i2c_bus);
     if (shtc3_ret == ESP_OK) {
         ESP_LOGI(TAG, "SHTC3 sensor initialized successfully");
@@ -72,7 +66,6 @@ esp_err_t board_hal_init(void)
     }
 
 #ifdef CONFIG_HAS_SDCARD
-    // Initialize SD Card (SDIO)
     sdcard_config_t sd_cfg = {
         .mount_point = "/storage",  // Must match FS_MOUNT_POINT in config.h
         .clk_pin = BOARD_HAL_SD_CLK_PIN,
@@ -89,7 +82,6 @@ esp_err_t board_hal_init(void)
     }
 #endif
 
-    // Initialize SPI bus
     ESP_LOGI(TAG, "Initializing SPI bus...");
     spi_bus_config_t bus_cfg = {
         .mosi_io_num = BOARD_HAL_SPI_MOSI_PIN,
@@ -101,7 +93,6 @@ esp_err_t board_hal_init(void)
     };
     ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus_cfg, SPI_DMA_CH_AUTO));
 
-    // Initialize E-Paper Display Port
     epaper_config_t ep_cfg = {
         .spi_host = SPI2_HOST,
         .pin_cs = BOARD_HAL_EPD_CS_PIN,
@@ -114,7 +105,7 @@ esp_err_t board_hal_init(void)
     };
     epaper_init(&ep_cfg);
 
-    // Initialize onboard LEDs (active-low)
+    // LEDs are active-low
     gpio_config_t led_conf = {
         .mode = GPIO_MODE_OUTPUT,
         .pin_bit_mask = (1ULL << BOARD_HAL_LED_RED_PIN) | (1ULL << BOARD_HAL_LED_GREEN_PIN),
@@ -130,14 +121,12 @@ esp_err_t board_hal_prepare_for_sleep(void)
 {
     ESP_LOGI(TAG, "Preparing system for sleep");
 
-    // Put SHTC3 sensor to sleep
     if (sensor_is_available()) {
         sensor_sleep();
         ESP_LOGI(TAG, "SHTC3 sensor put to sleep");
     }
 
-    // Unmount the SD card before the PMIC cuts its power rail so the card
-    // sees a clean shutdown and the SDIO host releases its pins.
+    // Unmount before the PMIC cuts the card's rail, for a clean shutdown
 #ifdef CONFIG_HAS_SDCARD
     sdcard_deinit();
 #endif
@@ -150,15 +139,12 @@ esp_err_t board_hal_prepare_for_sleep(void)
     return ESP_OK;
 }
 
-// A battery reading at or above this is taken as proof a pack is attached.
-// Below any usable LiPo (3.0V cutoff) but far above the ~0mV the AXP2101
-// reports with no battery, so it separates the two cleanly.
+// Below any usable LiPo but far above the ~0 mV the AXP2101 reads with no battery
 #define BATTERY_PRESENT_MIN_MV 2500
 
 bool board_hal_is_battery_connected(void)
 {
-    // Prefer the voltage reading over the AXP2101's detection bit, which is
-    // unreliable here -- see board_hal_get_battery_percent below.
+    // The AXP2101's detection bit is unreliable; see board_hal_get_battery_percent
     if (axp2101_get_battery_voltage() >= BATTERY_PRESENT_MIN_MV) {
         return true;
     }
@@ -167,23 +153,8 @@ bool board_hal_is_battery_connected(void)
 
 int board_hal_get_battery_percent(void)
 {
-    // Don't use the AXP2101's fuel gauge: sleep preparation disables battery
-    // detection/monitoring (matching the stock firmware), so with the frame
-    // asleep almost all the time the gauge never observes the discharge and
-    // its SOC output stays frozen (#107 — stuck at a constant percentage).
-    // Derive the percentage from the battery voltage instead, like the other
-    // boards.
-    //
-    // Don't gate this on axp2101_is_battery_connected(). Sleep teardown
-    // disables battery detection (axp2101_basic_sleep_start, matching stock
-    // firmware) and init only re-enables it when a register read reports it
-    // off -- a read this chip is documented to NACK intermittently, see the
-    // USB-status cache in axp2101.cpp. With an external supply present the
-    // detection bit is ambiguous as well, which is how #120 surfaced: the
-    // frame answered -1% while charging. A plausible battery voltage is the
-    // stronger evidence, so trust that and reserve -1 for genuinely having
-    // no reading. That matters beyond the display -- -1 also went out as
-    // X-Battery-Percentage and was silently dropped server-side (#123).
+    // Sleep disables battery monitoring, so the fuel gauge freezes (#107) and
+    // the detection bit is unreliable (#120, #123); use the voltage instead.
     int voltage = axp2101_get_battery_voltage();
     if (voltage < BATTERY_PRESENT_MIN_MV) {
         return -1;

@@ -29,37 +29,24 @@
 #include "wake_policy.h"
 #include "wifi_manager.h"
 
-// RTC memory to store expected wakeup time (persists across deep sleep)
 RTC_DATA_ATTR static time_t expected_wakeup_time = 0;
 
-// Consecutive unattended wakes whose network work failed, and the earliest
-// time the next attempt may run (#121). RTC memory: survives deep sleep,
-// starts clean on a power cycle. The hold is anchored at the failure, not
-// recomputed at each sleep entry, so an early-wake re-sleep can't push the
-// schedule out again.
+// Network backoff state (#121): failed unattended wakes and the earliest next try;
+// cleared by a power cycle. Anchored at the failure, not recomputed at each
+// sleep, so an early-wake re-sleep can't push the schedule out again.
 RTC_DATA_ATTR static uint32_t network_failures = 0;
 RTC_DATA_ATTR static time_t network_retry_after = 0;
 
-// Boundary the current timer wake was targeting (from expected_wakeup_time).
-// Used to detect a wake that fired early due to RTC drift: if a clock
-// correction (external RTC restore or NTP sync) shows this is still in the
-// future, the caller skips the rotation and goes back to sleep until then.
+// Boundary this timer wake targeted, to detect a wake that RTC drift made early:
+// if a clock correction shows it is still ahead, the caller re-sleeps until then.
 static time_t wake_target_boundary = 0;
 
 static const char *TAG = "power_manager";
 
-// --- Button wake-up routing ---------------------------------------------
-//
-// On the ESP32-S3 every button is an EXT1 source: its EXT1 unit matches "any of
-// these pins low", which is exactly what a set of active-low buttons needs.
-//
-// The original ESP32's EXT1 unit can only match "all pins low" or "any pin
-// high", neither of which works for any-of-N active-low buttons. Boards on that
-// chip (the M5Paper) therefore set BOARD_HAL_WAKEUP_KEY_USE_EXT0 to route the
-// wake key to EXT0 (one pin, level-triggered low) and BOARD_HAL_EXT1_KEYS_ARE_ALL_LOW
-// so EXT1 carries just the rotate key as a single-pin ALL_LOW mask. That leaves
-// the clear key working only while the device is awake — there is no third wake
-// unit to give it.
+// Button wake routing: on the ESP32-S3 every button is an EXT1 "any low" source.
+// The original ESP32's EXT1 only does "all low" or "any high", so its boards
+// (M5Paper) put the wake key on EXT0 and the rotate key alone on EXT1; the clear
+// key can't wake (no third wake unit).
 #ifdef BOARD_HAL_WAKEUP_KEY_USE_EXT0
 #define WAKEUP_KEY_ON_EXT0 1
 #else
@@ -67,7 +54,7 @@ static const char *TAG = "power_manager";
 #endif
 
 #ifdef BOARD_HAL_EXT1_KEYS_ARE_ALL_LOW
-// Single-pin mask, so "all low" and "any low" mean the same thing.
+// Single-pin mask, so "all low" equals "any low"
 #define EXT1_WAKEUP_MODE ESP_EXT1_WAKEUP_ALL_LOW
 #define CLEAR_KEY_CAN_WAKE 0
 #else
@@ -75,8 +62,6 @@ static const char *TAG = "power_manager";
 #define CLEAR_KEY_CAN_WAKE 1
 #endif
 
-// Build the EXT1 pin mask. Keys handled by another wake unit, or that this chip
-// can't distinguish, are left out.
 static uint64_t ext1_button_mask(void)
 {
     return wake_policy_ext1_mask(BOARD_HAL_WAKEUP_KEY, BOARD_HAL_ROTATE_KEY, BOARD_HAL_CLEAR_KEY,
@@ -85,10 +70,10 @@ static uint64_t ext1_button_mask(void)
 
 static TaskHandle_t sleep_timer_task_handle = NULL;
 static TaskHandle_t rotation_timer_task_handle = NULL;
-static int64_t next_sleep_time = 0;  // Use absolute time for sleep timer
+static int64_t next_sleep_time = 0;  // esp_timer time, us
 static uint32_t auto_sleep_timeout_sec = AUTO_SLEEP_TIMEOUT_SEC;
 static wakeup_source_t wakeup_source = WAKEUP_SOURCE_NONE;
-static int64_t next_rotation_time = 0;  // Use absolute time for rotation
+static int64_t next_rotation_time = 0;  // esp_timer time, us
 static uint64_t ext1_wakeup_pin_mask = 0;
 
 static void rotation_timer_task(void *arg)
@@ -96,23 +81,18 @@ static void rotation_timer_task(void *arg)
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(1000));
 
-        // Run active rotation when:
-        // 1. USB is connected (device stays awake), OR
-        // 2. Deep sleep is disabled (device stays awake on battery)
+        // Rotate actively only while the device stays awake
         bool should_use_active_rotation =
             board_hal_is_usb_connected() || !config_manager_get_deep_sleep_enabled();
 
         if (!should_use_active_rotation) {
-            // Device will auto-sleep after 120 seconds, no need to reset timer
             continue;
         }
 
-        // Handle active rotation when device stays awake and auto-rotate enabled
         if (config_manager_get_auto_rotate()) {
-            int64_t now = esp_timer_get_time();  // Get absolute time in microseconds
+            int64_t now = esp_timer_get_time();
 
             if (next_rotation_time == 0) {
-                // Initialize next rotation time
                 int seconds_until_next = get_seconds_until_next_wakeup();
 
                 next_rotation_time = now + (seconds_until_next * 1000000LL);
@@ -121,7 +101,6 @@ static void rotation_timer_task(void *arg)
                 ESP_LOGI(TAG, "Active rotation scheduled in %d seconds (%s, %s)",
                          seconds_until_next, "cron", reason);
             } else if (now >= next_rotation_time) {
-                // Time to rotate
                 const char *reason =
                     board_hal_is_usb_connected() ? "USB powered" : "deep sleep disabled";
                 ESP_LOGI(TAG, "Active rotation triggered (%s)", reason);
@@ -129,7 +108,6 @@ static void rotation_timer_task(void *arg)
                 trigger_image_rotation(ROTATION_TRIGGER_SCHEDULE);
                 ha_notify_update();
 
-                // Schedule next rotation
                 int seconds_until_next = get_seconds_until_next_wakeup();
 
                 next_rotation_time = esp_timer_get_time() + (seconds_until_next * 1000000LL);
@@ -137,7 +115,7 @@ static void rotation_timer_task(void *arg)
                          "cron");
             }
         } else {
-            next_rotation_time = 0;  // Reset if auto-rotate disabled
+            next_rotation_time = 0;
         }
     }
 }
@@ -150,32 +128,24 @@ static void sleep_timer_task(void *arg)
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(1000));
 
-        // Tiered WiFi power-save policy: disable modem power save (full RX,
-        // low latency, fast web UI) only when a user may actually be looking —
-        // an interactive wake on a deep-sleep frame (BOOT button or cold
-        // boot/power-on, both bounded by the auto-sleep timeout), or whenever
-        // external power is present. Automated wakes (timer/rotate/clear) and
-        // always-on-battery operation keep power save: nobody is browsing, and
-        // full RX costs ~60-70mA extra.
+        // Disable modem power save only when someone may be looking (BOOT/cold-boot
+        // wake on a deep-sleep frame, or external power); full RX costs ~60-70mA.
         bool usb_powered = board_hal_is_usb_connected();
         wifi_manager_set_performance_mode(wake_policy_wifi_performance(
             config_manager_get_deep_sleep_enabled(), wakeup_source, usb_powered));
 
 #ifndef DEBUG_DEEP_SLEEP_WAKE
-        // Skip auto-sleep when USB is connected
         if (usb_powered) {
-            // Reset timer so it doesn't trigger immediately when USB is unplugged
+            // So the countdown starts fresh, not expired, when USB is unplugged
             next_sleep_time = 0;
             continue;
         }
 #endif
 
-        // Handle auto-sleep timer when on battery (only if deep sleep is enabled)
         if (config_manager_get_deep_sleep_enabled()) {
             int64_t now = esp_timer_get_time();
 
             if (next_sleep_time == 0) {
-                // Initialize sleep timer
                 next_sleep_time = now + ((int64_t) auto_sleep_timeout_sec * 1000000LL);
                 last_blink_time = now;
                 last_log_time = now;
@@ -187,7 +157,6 @@ static void sleep_timer_task(void *arg)
             int32_t remaining_sec = (int32_t) (remaining_us / 1000000LL);
 
             if (remaining_sec > 0) {
-                // Visual indicator: blink GREEN LED every 10 seconds
                 if ((now - last_blink_time) >= 10000000LL) {
                     board_hal_led_set(BOARD_HAL_LED_ACTIVITY, true);
                     vTaskDelay(pdMS_TO_TICKS(200));
@@ -195,18 +164,15 @@ static void sleep_timer_task(void *arg)
                     last_blink_time = now;
                 }
 
-                // Log countdown every 30 seconds
                 if ((now - last_log_time) >= 30000000LL) {
                     ESP_LOGI(TAG, "Auto-sleep countdown: %ld seconds remaining", remaining_sec);
                     last_log_time = now;
                 }
             } else {
-                // Time to sleep
                 ESP_LOGI(TAG, "Sleep timeout reached, entering deep sleep");
                 power_manager_enter_sleep();
             }
         } else {
-            // Deep sleep disabled - reset timer to prevent it from triggering
             next_sleep_time = 0;
         }
     }
@@ -214,19 +180,15 @@ static void sleep_timer_task(void *arg)
 
 static void power_manager_enable_auto_light_sleep(void)
 {
-    // Configure automatic light sleep with CPU frequency scaling
-    // This allows the ESP32 to automatically enter light sleep when idle
-    // and scale CPU frequency down to save power while maintaining WiFi connectivity
     esp_pm_config_t pm_config = {
-        .max_freq_mhz = 160,  // Maximum CPU frequency (160MHz for ESP32-S3)
-        .min_freq_mhz = 40,   // Minimum CPU frequency (40MHz when idle)
+        .max_freq_mhz = 160,
+        .min_freq_mhz = 40,
 #ifdef BOARD_HAL_DISABLE_AUTO_LIGHT_SLEEP
-        // This board shares the SPI bus between the e-paper panel and the SD
-        // card; automatic light sleep disturbs the bus mid-transaction and
-        // corrupts SD reads. Keep CPU frequency scaling, but no light sleep.
+        // Light sleep disturbs this board's shared panel/SD SPI bus mid-transaction
+        // and corrupts SD reads; keep only frequency scaling.
         .light_sleep_enable = false,
 #else
-        .light_sleep_enable = true,  // Enable automatic light sleep
+        .light_sleep_enable = true,
 #endif
     };
 
@@ -242,8 +204,8 @@ static void power_manager_enable_auto_light_sleep(void)
 static void power_manager_disable_auto_light_sleep(void)
 {
     esp_pm_config_t pm_config = {
-        .max_freq_mhz = 160,  // Maximum CPU frequency (160MHz for ESP32-S3)
-        .min_freq_mhz = 40,   // Minimum CPU frequency (40MHz when idle)
+        .max_freq_mhz = 160,
+        .min_freq_mhz = 40,
         .light_sleep_enable = false,
     };
 
@@ -262,16 +224,14 @@ esp_err_t power_manager_init(void)
     bool deep_sleep_enabled = config_manager_get_deep_sleep_enabled();
     ESP_LOGI(TAG, "Deep sleep %s", deep_sleep_enabled ? "enabled" : "disabled");
 
-    // Get wakeup causes bitmap (new API in ESP-IDF v6.0)
+    // Bitmap API, new in ESP-IDF v6.0
     uint32_t wakeup_causes = esp_sleep_get_wakeup_causes();
     ext1_wakeup_pin_mask = 0;
 
-    // Determine wakeup source
     const bool timer_wake = wakeup_causes & (1 << ESP_SLEEP_WAKEUP_TIMER);
     const bool ext0_wake = wakeup_causes & (1 << ESP_SLEEP_WAKEUP_EXT0);
     const bool ext1_wake = wakeup_causes & (1 << ESP_SLEEP_WAKEUP_EXT1);
     if (!timer_wake && !ext0_wake && ext1_wake) {
-        // Check which GPIO in the EXT1 mask triggered the wake
         ext1_wakeup_pin_mask = esp_sleep_get_ext1_wakeup_status();
     }
     wakeup_source =
@@ -282,10 +242,7 @@ esp_err_t power_manager_init(void)
     case WAKEUP_SOURCE_TIMER:
         ESP_LOGI(TAG, "Wakeup caused by timer (auto-rotate)");
 
-        // Check time drift and force NTP sync if needed
         if (expected_wakeup_time > 0) {
-            // Remember which boundary this wake was targeting so the early
-            // wake check can re-sleep until it if the timer fired early
             wake_target_boundary = expected_wakeup_time;
 
             time_t now;
@@ -294,17 +251,16 @@ esp_err_t power_manager_init(void)
             ESP_LOGI(TAG, "Wakeup time drift: %d seconds (expected: %ld, actual: %ld)", drift,
                      (long) expected_wakeup_time, (long) now);
 
-            // If drift exceeds 30 seconds, force NTP sync
+            // Drift over 30 s forces an NTP sync
             if (wake_policy_drift_needs_sync(expected_wakeup_time, now)) {
                 ESP_LOGW(TAG, "Time drift exceeds 30s, will force NTP sync");
                 periodic_tasks_force_run(SNTP_TASK_NAME);
             }
-            expected_wakeup_time = 0;  // Reset after checking
+            expected_wakeup_time = 0;
         }
         break;
     case WAKEUP_SOURCE_BOOT_BUTTON:
         if (ext0_wake) {
-            // See the routing notes at the top of this file
             ESP_LOGI(TAG, "Wakeup caused by wake button (EXT0, GPIO %d)", BOARD_HAL_WAKEUP_KEY);
         } else {
             ESP_LOGI(TAG, "Wakeup caused by BOOT button (GPIO %d)", BOARD_HAL_WAKEUP_KEY);
@@ -324,11 +280,9 @@ esp_err_t power_manager_init(void)
         break;
     }
 
-    // The backoff is for unattended wakes. Any other wake -- a button, a
-    // reset, a power-on -- means the owner is around and may have fixed the
-    // network; a hold left over from earlier failed timer wakes would
-    // otherwise still skip slots after they walk away. If the server is
-    // still down the next timer wake fails once and re-arms it from 5 min.
+    // Any non-timer wake means the owner is around and may have fixed the
+    // network, so drop the backoff left by earlier failed timer wakes. If it's
+    // still down, the next timer wake fails once and re-arms it from 5 min.
     if (wake_policy_clears_backoff(wakeup_source, network_failures)) {
         ESP_LOGI(TAG, "Interactive wake; clearing network backoff (%lu failed wakes)",
                  (unsigned long) network_failures);
@@ -336,7 +290,6 @@ esp_err_t power_manager_init(void)
         network_retry_after = 0;
     }
 
-    // Configure button GPIOs as input with pull-ups
     uint64_t pin_mask = 0;
     if (BOARD_HAL_WAKEUP_KEY != GPIO_NUM_NC) {
         pin_mask |= (1ULL << BOARD_HAL_WAKEUP_KEY);
@@ -350,10 +303,8 @@ esp_err_t power_manager_init(void)
 
     if (pin_mask != 0) {
 #ifdef BOARD_HAL_BUTTONS_NO_INTERNAL_PULL
-        // These pads (ESP32 GPIO34-39) are input-only: no internal pull
-        // resistors and no output latch, so neither the pull-up below nor
-        // gpio_hold_en() applies. The board provides external pull-ups, which
-        // also keeps the lines from floating during deep sleep.
+        // Input-only pads (ESP32 GPIO34-39) have no internal pulls or hold; the
+        // board's external pull-ups also keep them from floating in deep sleep.
         gpio_config_t io_conf = {.intr_type = GPIO_INTR_DISABLE,
                                  .mode = GPIO_MODE_INPUT,
                                  .pin_bit_mask = pin_mask,
@@ -368,8 +319,7 @@ esp_err_t power_manager_init(void)
                                  .pull_up_en = GPIO_PULLUP_ENABLE};
         gpio_config(&io_conf);
 
-        // Hold GPIO state during deep sleep to prevent floating
-        // This prevents false EXT1 wake-ups when timer fires
+        // Keep the pins from floating in deep sleep, which causes false EXT1 wakes
         if (BOARD_HAL_WAKEUP_KEY != GPIO_NUM_NC) {
             gpio_hold_en(BOARD_HAL_WAKEUP_KEY);
         }
@@ -383,12 +333,11 @@ esp_err_t power_manager_init(void)
 #endif
     }
 
-    // LEDs are initialized by board_hal_init(), just set initial state
-    // Power LED on when deep sleep is enabled (to indicate battery mode)
+    // The power LED marks battery (deep sleep) mode
     board_hal_led_set(BOARD_HAL_LED_POWER, deep_sleep_enabled);
     board_hal_led_set(BOARD_HAL_LED_ACTIVITY, false);
 
-    // Skip auto-sleep timer if woken by ROTATE button or timer (image generation can take >120s)
+    // Image generation after a ROTATE or timer wake can take >120s
     if (!wake_policy_starts_sleep_timer(wakeup_source)) {
         ESP_LOGI(TAG, "Woken by ROTATE button, KEY button or timer, disabling auto-sleep timer");
     } else {
@@ -418,41 +367,30 @@ void power_manager_enter_sleep(void)
         s_before_sleep();
     }
 
-    // How long this wake kept the chip up: the number that battery life
-    // actually depends on, and the first thing to compare between a frame
-    // that drains fast and one that doesn't (#121).
+    // Awake time is what battery life depends on (#121)
     ESP_LOGI(TAG, "Awake for %lld ms this wake", (long long) (esp_timer_get_time() / 1000));
 
     ESP_LOGI(TAG, "Preparing to enter deep sleep mode");
 
-    // Only notify HA offline when the network is actually up. The early-wake
-    // re-sleep (deep_sleep_wake_main check #1) calls enter_sleep before WiFi /
-    // esp_netif is initialized; issuing the HTTP notify there crashes on the
-    // uninitialized network stack, resetting the device into normal-init with no
-    // rotation (#105). wifi_manager_is_connected() reads a static bool, so it is
-    // safe to call before WiFi init.
+    // The early-wake re-sleep gets here before WiFi init, where the HTTP notify
+    // would crash (#105); wifi_manager_is_connected() is safe before init.
     if (wifi_manager_is_connected()) {
         ha_notify_offline();
     }
 
-    // The task's lowest free stack this wake, after the HTTPS notify above,
-    // usually the deepest call (#121, #179)
+    // Measured after the HTTPS notify, usually the deepest call (#121, #179)
     ESP_LOGI(TAG, "Stack headroom at sleep: task '%s' had %u bytes free (min)", pcTaskGetName(NULL),
              (unsigned) (uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)));
 
-    // Turn off LEDs before sleep
     board_hal_led_set(BOARD_HAL_LED_POWER, false);
     board_hal_led_set(BOARD_HAL_LED_ACTIVITY, false);
 
-    // Check if auto-rotate is enabled
     if (config_manager_get_auto_rotate()) {
-        // Use timer-based sleep for auto-rotate
         int wake_seconds = get_seconds_until_next_wakeup();
         time_t now;
         time(&now);
 
-        // Under network backoff (#121) the wait only ever grows: see
-        // wake_policy_sleep_seconds
+        // Network backoff (#121) only ever lengthens the wait
         cron_rule_t rules[MAX_CRON_RULES];
         int n = config_manager_get_compiled_cron_rules(rules, MAX_CRON_RULES);
         wake_seconds = wake_policy_sleep_seconds(now, wake_seconds, network_failures,
@@ -462,12 +400,11 @@ void power_manager_enter_sleep(void)
                  wake_seconds, "cron");
         esp_sleep_enable_timer_wakeup(wake_seconds * 1000000ULL);
 
-        // Store expected wakeup time in RTC memory for drift detection
+        // For drift detection on the next wake
         expected_wakeup_time = now + wake_seconds;
     }
 
-    // Enable button wake-up. See the routing notes at the top of this file for
-    // why some boards split the keys across EXT0 and EXT1.
+    // See the button routing notes at the top of this file
 #if WAKEUP_KEY_ON_EXT0
     if (BOARD_HAL_WAKEUP_KEY != GPIO_NUM_NC) {
         esp_sleep_enable_ext0_wakeup(BOARD_HAL_WAKEUP_KEY, 0);
@@ -479,25 +416,19 @@ void power_manager_enter_sleep(void)
         esp_sleep_enable_ext1_wakeup(wakeup_mask, EXT1_WAKEUP_MODE);
     }
 
-    // Stop WiFi cleanly before deep sleep so the MAC/PHY drains pending
-    // state and the modem domain transitions through a normal teardown
-    // rather than being yanked by the deep-sleep entry. Ignored if WiFi
-    // was never started.
+    // A clean teardown rather than letting deep-sleep entry yank the modem; a
+    // no-op if WiFi never started
     esp_wifi_stop();
 
-    // Flush buffered debug log lines and close the file BEFORE the board
-    // teardown below, which on SD-backed boards calls sdcard_deinit() and cuts
-    // the card's power rail -- writing to storage after that is a silent no-op
-    // and loses the tail of every session. Nothing past this point logs
-    // anything that needs to survive. Capture resumes on the next boot.
+    // Must precede the board teardown, which cuts the SD card's power on
+    // SD-backed boards; later writes are silently lost. Nothing after this logs
+    // anything that must survive.
     debug_log_flush();
 
     ESP_LOGI(TAG, "Configuring Board HAL for deep sleep");
     board_hal_prepare_for_sleep();
 
-    // Unmount LittleFS and force flash power domain off to prevent
-    // VDD_SPI from staying active during deep sleep (~1-2mA drain).
-    // See: https://github.com/aitjcize/esp32-photoframe/issues/74
+    // So the flash power domain goes off; VDD_SPI otherwise drains ~1-2mA (#74)
 #ifdef CONFIG_USE_INTERNAL_FLASH_STORAGE
     storage_unmount();
 #endif
@@ -506,11 +437,8 @@ void power_manager_enter_sleep(void)
     vTaskDelay(pdMS_TO_TICKS(100));
 
 #if CONFIG_SOC_USB_SERIAL_JTAG_SUPPORTED
-    // Power down the USB-Serial-JTAG PHY pads. The console pipes through
-    // this peripheral on S3 (CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG_ENABLED),
-    // and leaving the PHY enabled draws ~250 µA in deep sleep. After this
-    // call the console is dead until the next cold boot, which is fine —
-    // we never return from esp_deep_sleep_start().
+    // The USB-Serial-JTAG PHY draws ~250 µA in deep sleep. The console is dead
+    // after this, which is fine since we never return.
     usb_serial_jtag_ll_phy_enable_pad(false);
 #endif
 
@@ -525,7 +453,7 @@ void power_manager_reset_sleep_timer(void)
 void power_manager_set_auto_sleep_timeout(uint32_t seconds)
 {
     auto_sleep_timeout_sec = seconds;
-    next_sleep_time = 0;  // re-init on next tick so the new timeout takes effect
+    next_sleep_time = 0;  // re-init on the next tick
     ESP_LOGI(TAG, "Auto-sleep timeout set to %lu seconds", (unsigned long) seconds);
 }
 
@@ -540,10 +468,8 @@ void power_manager_reset_rotate_timer(void)
 
 void power_manager_record_network_wake(bool succeeded)
 {
-    // Only scheduled wakes feed the backoff. A ROTATE-button wake is the
-    // owner's doing: power_manager_init already dropped the hold for it, and
-    // its outcome must not arm one -- the hold decides which scheduled slots
-    // to skip, and a press two minutes before a slot must not skip that slot.
+    // Only scheduled wakes feed the backoff: a button press shortly before a
+    // slot must not make that slot get skipped.
     if (wakeup_source != WAKEUP_SOURCE_TIMER) {
         return;
     }
@@ -567,9 +493,7 @@ wakeup_source_t power_manager_get_wakeup_source(void)
 
 void power_manager_set_deep_sleep_enabled(bool enabled)
 {
-    // Save to NVS via config_manager
     config_manager_set_deep_sleep_enabled(enabled);
 
-    // Update power LED: on when deep sleep enabled, off when disabled
     board_hal_led_set(BOARD_HAL_LED_POWER, enabled);
 }

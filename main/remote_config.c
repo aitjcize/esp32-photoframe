@@ -12,8 +12,7 @@ static const char *const owner_only[] = {
 bool remote_config_key_is_owner_only(const char *key)
 {
     for (size_t i = 0; i < sizeof(owner_only) / sizeof(owner_only[0]); i++) {
-        // Case-insensitive, like the cJSON_GetObjectItem() lookups that apply
-        // the config: "DNS_SERVER" must not slip past as a different key
+        // Case-insensitive like cJSON_GetObjectItem(), so "DNS_SERVER" can't slip past
         if (strcasecmp(key, owner_only[i]) == 0) {
             return true;
         }

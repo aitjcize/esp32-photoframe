@@ -13,8 +13,7 @@ wakeup_source_t wake_policy_source(bool timer, bool ext0, bool ext1, uint64_t ex
     if (timer) {
         return WAKEUP_SOURCE_TIMER;
     } else if (ext0) {
-        // Only boards that route the wake key to EXT0 can report this cause,
-        // and EXT0 is a single pin, so there is nothing to disambiguate.
+        // Only the wake key uses EXT0
         return WAKEUP_SOURCE_BOOT_BUTTON;
     } else if (ext1) {
         if (wake_key != KEY_NONE && (ext1_pins & (1ULL << wake_key))) {
@@ -40,8 +39,7 @@ uint64_t wake_policy_ext1_mask(int wake_key, int rotate_key, int clear_key, bool
         mask |= (1ULL << rotate_key);
     }
     if (clear_key_can_wake && clear_key != KEY_NONE) {
-        // The ternary keeps the shift well-defined when the board defines no
-        // clear key (GPIO_NUM_NC is -1); the runtime guard above skips it.
+        // The ternary keeps the shift defined for GPIO_NUM_NC (-1)
         mask |= (1ULL << (clear_key < 0 ? 0 : clear_key));
     }
     return mask;
@@ -95,12 +93,9 @@ void wake_policy_record_network(bool succeeded, time_t now, uint32_t *failures, 
 int wake_policy_sleep_seconds(time_t now, int wake_seconds, uint32_t failures, time_t *retry_after,
                               const cron_rule_t *rules, int n_rules)
 {
-    // The hold was anchored with the clock as it read at the failure. If
-    // the clock has since been set back -- an NTP correction, or an
-    // external RTC that was ahead -- the anchor is off by that amount, so
-    // never hold longer than the delay this failure count earns, measured
-    // from now. (A clock set forward just ends the hold early: one attempt
-    // at the next slot, and the count carries on from there.)
+    // If the clock was set back since the failure (NTP, an RTC that was
+    // ahead), cap the hold to what this failure count earns from now. A clock
+    // set forward just ends the hold early.
     time_t hold_limit = now + network_backoff_delay_sec(failures);
     if (*retry_after > hold_limit) {
         ESP_LOGW(TAG, "Network backoff hold %lld s ahead of the clock; capping at %d s",
@@ -108,9 +103,7 @@ int wake_policy_sleep_seconds(time_t now, int wake_seconds, uint32_t failures, t
         *retry_after = hold_limit;
     }
 
-    // Under network backoff, skip slots until the hold has passed. The
-    // hold only ever lengthens the wait; the schedule is never brought
-    // forward.
+    // Skip slots until the hold has passed; it never brings a wake forward
     if (*retry_after > now) {
         int held = network_backoff_seconds_until_slot(now, *retry_after, rules, n_rules,
                                                       CRON_FALLBACK_SEC);

@@ -24,9 +24,8 @@ static const char *TAG = "board_hal_reterminal_e1002";
 static i2c_master_bus_handle_t i2c_bus = NULL;
 static i2c_master_bus_handle_t charger_i2c_bus = NULL;
 
-// Battery measurement constants
 #define VBAT_ADC_CHANNEL BOARD_HAL_BAT_ADC_PIN
-// Voltage divider ratio: 2.0 (100k/100k resistor divider)
+// 100k/100k resistor divider
 #define VBAT_VOLTAGE_DIVIDER 2.0f
 
 // Optional per-unit correction for resistor-divider tolerance, measured with a
@@ -42,8 +41,7 @@ static void board_hal_battery_adc_init(void)
     if (vbat_adc)
         return;
 
-    // GPIO1 (ADC1_CH0) behind a 2:1 divider gated by BAT_EN; the shared helper
-    // handles eFuse calibration + averaging.
+    // GPIO1 (ADC1_CH0) behind a 2:1 divider gated by BAT_EN
     battery_adc_config_t cfg = {
         .unit = ADC_UNIT_1,
         .channel = VBAT_ADC_CHANNEL,
@@ -61,9 +59,7 @@ esp_err_t board_hal_init(void)
 {
     ESP_LOGI(TAG, "Initializing %s Board HAL", BOARD_HAL_NAME);
 
-    // Release any pad holds latched by the previous deep-sleep cycle so we
-    // can reconfigure these outputs during init. Matching `gpio_hold_en()`
-    // calls in board_hal_prepare_for_sleep() re-apply the hold before sleep.
+    // Release pad holds latched by board_hal_prepare_for_sleep()
     gpio_hold_dis(BOARD_HAL_LED_PIN);
     gpio_hold_dis(BOARD_HAL_BAT_EN_PIN);
 #ifdef CONFIG_HAS_SDCARD
@@ -72,7 +68,6 @@ esp_err_t board_hal_init(void)
     sd_power_discharge(BOARD_HAL_SD_PWR_PIN, BOARD_HAL_SD_CS_PIN);
 #endif
 
-    // --- SPI bus ---
     ESP_LOGI(TAG, "Initializing SPI bus...");
 
     // Pull CS pins HIGH early to prevent interference on the shared bus
@@ -97,7 +92,6 @@ esp_err_t board_hal_init(void)
 
     ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus_cfg, SPI_DMA_CH_AUTO));
 
-    // --- E-Paper Display ---
     epaper_config_t ep_cfg = {
         .spi_host = SPI2_HOST,
         .pin_cs = BOARD_HAL_EPD_CS_PIN,
@@ -109,7 +103,6 @@ esp_err_t board_hal_init(void)
     };
     epaper_init(&ep_cfg);
 
-    // --- SD Card ---
 #ifdef CONFIG_HAS_SDCARD
     gpio_config_t sd_pwr_cfg = {
         .pin_bit_mask = (1ULL << BOARD_HAL_SD_PWR_PIN),
@@ -119,7 +112,7 @@ esp_err_t board_hal_init(void)
     gpio_set_level(BOARD_HAL_SD_PWR_PIN, 1);
     ESP_LOGI(TAG, "SD Card Power ON");
 
-    // Give SD card time to power up and stabilize
+    // Let the SD card power up and stabilize
     vTaskDelay(pdMS_TO_TICKS(500));
 
     ESP_LOGI(TAG, "Initializing SD card (SPI)...");
@@ -137,7 +130,6 @@ esp_err_t board_hal_init(void)
     }
 #endif
 
-    // --- Battery ADC ---
     gpio_config_t bat_en_cfg = {
         .pin_bit_mask = (1ULL << BOARD_HAL_BAT_EN_PIN),
         .mode = GPIO_MODE_OUTPUT,
@@ -147,7 +139,6 @@ esp_err_t board_hal_init(void)
 
     board_hal_battery_adc_init();
 
-    // --- Onboard LED (GPIO6, active-low) ---
     gpio_config_t led_cfg = {
         .pin_bit_mask = (1ULL << BOARD_HAL_LED_PIN),
         .mode = GPIO_MODE_OUTPUT,
@@ -155,7 +146,6 @@ esp_err_t board_hal_init(void)
     gpio_config(&led_cfg);
     board_hal_led_set(BOARD_HAL_LED_ACTIVITY, false);
 
-    // --- I2C bus ---
     i2c_master_bus_config_t i2c_bus_config = {
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .i2c_port = 0,
@@ -166,12 +156,10 @@ esp_err_t board_hal_init(void)
     };
     esp_err_t i2c_ret = i2c_new_master_bus(&i2c_bus_config, &i2c_bus);
     if (i2c_ret == ESP_OK) {
-        // Initialize SHT40 temperature/humidity sensor
         if (sensor_init(i2c_bus) == ESP_OK) {
             ESP_LOGI(TAG, "SHT40 sensor initialized");
         }
 
-        // Initialize PCF8563T RTC
         if (pcf8563_init(i2c_bus) == ESP_OK) {
             ESP_LOGI(TAG, "PCF8563T RTC initialized");
         }
@@ -179,9 +167,8 @@ esp_err_t board_hal_init(void)
         ESP_LOGE(TAG, "Failed to initialize I2C bus: %s", esp_err_to_name(i2c_ret));
     }
 
-    // SY6974B charger lives on a separate I2C1 bus (V1.2+). On older boards with
-    // the non-I2C ETA6003 charger, the probe in sy6974b_init() finds nothing and
-    // the driver stays disabled (callers fall back to legacy behavior).
+    // SY6974B charger on I2C1 (V1.2+); older ETA6003 boards have none and the
+    // probe leaves the driver disabled.
     i2c_master_bus_config_t charger_i2c_config = {
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .i2c_port = 1,
@@ -205,34 +192,27 @@ esp_err_t board_hal_prepare_for_sleep(void)
 {
     ESP_LOGI(TAG, "Preparing %s for sleep", BOARD_HAL_NAME);
 
-    // Put SHT40 sensor to sleep before we tear down the I2C bus
     if (sensor_is_available()) {
         sensor_sleep();
         ESP_LOGI(TAG, "SHT40 sensor put to sleep");
     }
 
-    // Turn off LED
     board_hal_led_set(BOARD_HAL_LED_ACTIVITY, false);
 
-    // Put display to deep sleep
     epaper_enter_deepsleep();
 
-    // Unmount SD card and release the SPI bus before cutting power so the
-    // card sees a clean shutdown instead of a VCC yank.
+    // Unmount before cutting power so the card sees a clean shutdown
 #ifdef CONFIG_HAS_SDCARD
     sdcard_deinit();
     gpio_set_level(BOARD_HAL_SD_PWR_PIN, 0);
 #endif
 
-    // Disable Battery Measurement
     gpio_set_level(BOARD_HAL_BAT_EN_PIN, 0);
 
-    // Release the ADC + calibration
     battery_adc_destroy(vbat_adc);
     vbat_adc = NULL;
 
-    // Latch the output pins so their levels survive into deep sleep instead
-    // of floating once the digital IO domain powers down.
+    // Latch output levels so they don't float in deep sleep
     gpio_hold_en(BOARD_HAL_LED_PIN);
     gpio_hold_en(BOARD_HAL_BAT_EN_PIN);
 #ifdef CONFIG_HAS_SDCARD
@@ -245,7 +225,6 @@ esp_err_t board_hal_prepare_for_sleep(void)
 
 bool board_hal_is_battery_connected(void)
 {
-    // If voltage > 0, assumed connected
     return board_hal_get_battery_voltage() > 500;
 }
 
@@ -270,16 +249,14 @@ int board_hal_get_battery_percent(void)
 
 bool board_hal_is_charging(void)
 {
-    // Real charge state from the SY6974B; false if no I2C charger was probed
-    // (e.g. older ETA6003 boards).
+    // False on ETA6003 boards with no I2C charger
     return sy6974b_is_charging();
 }
 
 bool board_hal_is_usb_connected(void)
 {
-    // Prefer the charger's power-good (detects any USB/adapter input, even a
-    // data-less charger). Fall back to USB-serial-JTAG on boards without an
-    // I2C charger (ETA6003), where input presence can't be sensed directly.
+    // Power-good also detects data-less chargers; ETA6003 boards can't sense
+    // input, so fall back to USB-serial-JTAG.
     if (sy6974b_is_available())
         return sy6974b_is_power_good();
     return usb_serial_jtag_is_connected();
@@ -314,7 +291,7 @@ bool board_hal_rtc_is_available(void)
 
 void board_hal_led_set(board_hal_led_t led, bool on)
 {
-    // reTerminal E1002 has a single LED — use it for both status and activity
+    // Single LED for both status and activity
     (void) led;
     gpio_set_level(BOARD_HAL_LED_PIN, BOARD_HAL_LED_INVERTED ? !on : on);
 }

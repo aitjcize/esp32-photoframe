@@ -231,7 +231,6 @@ static int memfs_unlink_vfs(void *ctx, const char *path)
 
     for (int i = 0; i < max_files_count; i++) {
         if (files[i] && strcmp(files[i]->name, path) == 0) {
-            // Check if any FD is open for this file
             for (int j = 0; j < max_fds_count; j++) {
                 if (fds[j].file == files[i]) {
                     errno = EBUSY;
@@ -272,7 +271,6 @@ static int memfs_rename_vfs(void *ctx, const char *src, const char *dst)
         return -1;
     }
 
-    // Check if src is open
     for (int j = 0; j < max_fds_count; j++) {
         if (fds[j].file == src_file) {
             errno = EBUSY;
@@ -280,10 +278,9 @@ static int memfs_rename_vfs(void *ctx, const char *src, const char *dst)
         }
     }
 
-    // If destination exists, unlink it
+    // Replace an existing destination
     for (int i = 0; i < max_files_count; i++) {
         if (files[i] && strcmp(files[i]->name, dst) == 0) {
-            // Check if dst is open
             for (int j = 0; j < max_fds_count; j++) {
                 if (fds[j].file == files[i]) {
                     errno = EBUSY;
@@ -342,7 +339,6 @@ esp_err_t memfs_mount(const char *base_path, size_t max_files)
 
 esp_err_t memfs_unmount(const char *base_path)
 {
-    // Simplified: unregister and free all
     esp_vfs_unregister(base_path);
 
     for (int i = 0; i < max_files_count; i++) {

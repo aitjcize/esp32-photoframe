@@ -26,9 +26,8 @@ static const char *TAG = "board_hal_reterminal_e1003";
 
 static i2c_master_bus_handle_t i2c_bus = NULL;
 
-// Battery measurement constants
 #define VBAT_ADC_CHANNEL BOARD_HAL_BAT_ADC_PIN
-// Voltage divider ratio: 2.0 (10k/10k resistor divider)
+// 10k/10k resistor divider
 #define VBAT_VOLTAGE_DIVIDER 2.0f
 
 // Optional per-unit correction for resistor-divider tolerance, measured with a
@@ -44,8 +43,7 @@ static void board_hal_battery_adc_init(void)
     if (vbat_adc)
         return;
 
-    // GPIO1 (ADC1_CH0) behind a 2:1 divider gated by BAT_EN; the shared helper
-    // handles eFuse calibration + averaging.
+    // GPIO1 (ADC1_CH0) behind a 2:1 divider gated by BAT_EN
     battery_adc_config_t cfg = {
         .unit = ADC_UNIT_1,
         .channel = VBAT_ADC_CHANNEL,
@@ -74,7 +72,7 @@ esp_err_t board_hal_init(void)
     sd_power_discharge(BOARD_HAL_SD_PWR_PIN, BOARD_HAL_SD_CS_PIN);
 #endif
 
-    // --- Power the IT8951 controller (ITE_VCC_EN) before any SPI access ---
+    // Power the IT8951 (ITE_VCC_EN) before any SPI access
     gpio_config_t vcc_cfg = {
         .pin_bit_mask = (1ULL << BOARD_HAL_EPD_VCC_EN_PIN),
         .mode = GPIO_MODE_OUTPUT,
@@ -83,10 +81,9 @@ esp_err_t board_hal_init(void)
     gpio_set_level(BOARD_HAL_EPD_VCC_EN_PIN, 1);
     vTaskDelay(pdMS_TO_TICKS(50));  // let the IT8951 3V3/1V8 rails settle
 
-    // --- SPI bus (shared by the IT8951 and the microSD card) ---
     ESP_LOGI(TAG, "Initializing SPI bus...");
 
-    // Pull CS pins HIGH early to avoid contention on the shared bus.
+    // Pull CS pins HIGH early to avoid contention on the shared bus
     gpio_config_t cs_cfg = {
         .pin_bit_mask = (1ULL << BOARD_HAL_EPD_CS_PIN) | (1ULL << BOARD_HAL_SD_CS_PIN),
         .mode = GPIO_MODE_OUTPUT,
@@ -102,15 +99,13 @@ esp_err_t board_hal_init(void)
         .sclk_io_num = BOARD_HAL_SPI_SCLK_PIN,
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
-        // The IT8951 driver streams image data in <=4000-byte bursts; keep the
-        // DMA buffer small so SD sector-read DMA on the shared bus is unaffected
-        // (matches the E1002/E1004 SD-shared-bus configuration).
+        // The IT8951 streams in <=4000-byte bursts; a small DMA buffer keeps SD
+        // reads on the shared bus unaffected.
         .max_transfer_sz = 4092,
         .flags = SPICOMMON_BUSFLAG_MASTER | SPICOMMON_BUSFLAG_SCLK,
     };
     ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus_cfg, SPI_DMA_CH_AUTO));
 
-    // --- E-Paper Display (IT8951) ---
     epaper_config_t ep_cfg = {
         .spi_host = SPI2_HOST,
         .pin_cs = BOARD_HAL_EPD_CS_PIN,
@@ -122,7 +117,6 @@ esp_err_t board_hal_init(void)
     };
     epaper_init(&ep_cfg);
 
-    // --- SD Card ---
 #ifdef CONFIG_HAS_SDCARD
     gpio_config_t sd_pwr_cfg = {
         .pin_bit_mask = (1ULL << BOARD_HAL_SD_PWR_PIN),
@@ -149,7 +143,6 @@ esp_err_t board_hal_init(void)
     }
 #endif
 
-    // --- Battery ADC ---
     gpio_config_t bat_en_cfg = {
         .pin_bit_mask = (1ULL << BOARD_HAL_BAT_EN_PIN),
         .mode = GPIO_MODE_OUTPUT,
@@ -159,7 +152,6 @@ esp_err_t board_hal_init(void)
 
     board_hal_battery_adc_init();
 
-    // --- Onboard LED ---
     gpio_config_t led_cfg = {
         .pin_bit_mask = (1ULL << BOARD_HAL_LED_PIN),
         .mode = GPIO_MODE_OUTPUT,
@@ -167,7 +159,7 @@ esp_err_t board_hal_init(void)
     gpio_config(&led_cfg);
     board_hal_led_set(BOARD_HAL_LED_ACTIVITY, false);
 
-    // --- I2C bus (RTC + sensor + charger on I2C0) ---
+    // RTC, sensor and charger share I2C0
     i2c_master_bus_config_t i2c_bus_config = {
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .i2c_port = 0,
@@ -180,9 +172,8 @@ esp_err_t board_hal_init(void)
     if (i2c_ret == ESP_OK) {
         if (sensor_init(i2c_bus) == ESP_OK) {
             ESP_LOGI(TAG, "SHT40 sensor initialized");
-            // Feed the live panel temperature to the IT8951 so it selects the
-            // right grayscale waveform (better tone, less ghosting than a fixed
-            // default). Re-read each wake, so deep-sleep cycles stay accurate.
+            // The IT8951 picks its grayscale waveform by temperature; a live
+            // reading each wake gives better tone and less ghosting.
             float temp_c = 0.0f, humidity = 0.0f;
             if (sensor_read(&temp_c, &humidity) == ESP_OK) {
                 epaper_set_temperature((int8_t) lroundf(temp_c));
@@ -192,7 +183,6 @@ esp_err_t board_hal_init(void)
         if (pcf8563_init(i2c_bus) == ESP_OK) {
             ESP_LOGI(TAG, "PCF8563T RTC initialized");
         }
-        // SY6974B charger shares I2C0 with the RTC/sensor.
         if (sy6974b_init(i2c_bus) == ESP_OK) {
             ESP_LOGI(TAG, "SY6974B charger initialized");
         }
@@ -217,8 +207,8 @@ esp_err_t board_hal_prepare_for_sleep(void)
     // Unused but always powered; idle it would draw ~3.3 mA through deep sleep.
     gt911_sleep(i2c_bus, BOARD_HAL_TOUCH_INT_PIN);
 
-    // Put the IT8951 to sleep + drop the EPD bias rail (epaper_enter_deepsleep
-    // cuts EPD_Drive_EN), then cut the IT8951 core power.
+    // epaper_enter_deepsleep() also drops the bias rail (EPD_Drive_EN); then
+    // cut the IT8951 core power.
     epaper_enter_deepsleep();
     gpio_set_level(BOARD_HAL_EPD_VCC_EN_PIN, 0);
 
@@ -231,7 +221,7 @@ esp_err_t board_hal_prepare_for_sleep(void)
     battery_adc_destroy(vbat_adc);
     vbat_adc = NULL;
 
-    // Latch output levels through deep sleep.
+    // Latch output levels through deep sleep
     gpio_hold_en(BOARD_HAL_LED_PIN);
     gpio_hold_en(BOARD_HAL_BAT_EN_PIN);
     gpio_hold_en(BOARD_HAL_EPD_VCC_EN_PIN);
@@ -269,14 +259,12 @@ int board_hal_get_battery_percent(void)
 
 bool board_hal_is_charging(void)
 {
-    // Real charge state from the SY6974B; false if the charger didn't probe.
     return sy6974b_is_charging();
 }
 
 bool board_hal_is_usb_connected(void)
 {
-    // Prefer the charger's power-good (detects any USB/adapter input); fall back
-    // to USB-serial-JTAG if the charger is absent.
+    // Power-good detects any USB/adapter input; JTAG is the fallback
     if (sy6974b_is_available())
         return sy6974b_is_power_good();
     return usb_serial_jtag_is_connected();

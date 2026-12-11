@@ -9,7 +9,7 @@
 
 static const char *TAG = "pcf85063_rtc";
 
-// PCF85063ATL Register addresses
+// PCF85063ATL registers
 #define PCF85063_ADDR_CONTROL_1 0x00
 #define PCF85063_ADDR_CONTROL_2 0x01
 #define PCF85063_ADDR_OFFSET 0x02
@@ -22,16 +22,14 @@ static const char *TAG = "pcf85063_rtc";
 #define PCF85063_ADDR_MONTHS 0x09
 #define PCF85063_ADDR_YEARS 0x0A
 
-// Bit masks
-#define PCF85063_STOP_BIT 0x20     // STOP bit in Control_1 register
-#define PCF85063_CAP_SEL_BIT 0x01  // Capacitor selection bit
+#define PCF85063_STOP_BIT 0x20     // in Control_1
+#define PCF85063_CAP_SEL_BIT 0x01  // 7pF load capacitance, in Control_1
 #define PCF85063_OSF_BIT 0x80      // Oscillator stop flag (in seconds register)
 
 static bool rtc_initialized = false;
 static bool rtc_available = false;
 static i2c_master_dev_handle_t rtc_dev_handle = NULL;
 
-// BCD conversion helpers
 static uint8_t bcd_to_dec(uint8_t bcd)
 {
     return (bcd >> 4) * 10 + (bcd & 0x0F);
@@ -49,10 +47,9 @@ esp_err_t pcf85063_init(i2c_master_bus_handle_t i2c_bus)
 
     ESP_LOGI(TAG, "Initializing PCF85063ATL RTC");
 
-    // Create device handle
     i2c_device_config_t dev_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
-        .device_address = 0x51,  // PCF85063 address
+        .device_address = 0x51,
         .scl_speed_hz = 100000,
     };
 
@@ -62,7 +59,7 @@ esp_err_t pcf85063_init(i2c_master_bus_handle_t i2c_bus)
         return ret;
     }
 
-    // Try to read control register to verify device presence
+    // Verify the device is present
     ret = i2c_master_transmit_receive(rtc_dev_handle, (uint8_t[]){PCF85063_ADDR_CONTROL_1}, 1,
                                       &data, 1, pdMS_TO_TICKS(100));
     if (ret != ESP_OK) {
@@ -72,9 +69,9 @@ esp_err_t pcf85063_init(i2c_master_bus_handle_t i2c_bus)
         return ret;
     }
 
-    // Clear STOP bit if set (enable counting) and set CAP_SEL for 7pF (typical for PCF85063ATL)
-    data &= ~PCF85063_STOP_BIT;    // Clear STOP bit
-    data |= PCF85063_CAP_SEL_BIT;  // Set CAP_SEL for 7pF load capacitance
+    // Start counting and select the 7pF load capacitance
+    data &= ~PCF85063_STOP_BIT;
+    data |= PCF85063_CAP_SEL_BIT;
     uint8_t write_buf[2] = {PCF85063_ADDR_CONTROL_1, data};
     ret = i2c_master_transmit(rtc_dev_handle, write_buf, 2, pdMS_TO_TICKS(100));
     if (ret != ESP_OK) {
@@ -105,7 +102,6 @@ esp_err_t pcf85063_read_time(time_t *time_out)
     uint8_t data[7];
     esp_err_t ret;
 
-    // Read time registers (seconds through years)
     ret = i2c_master_transmit_receive(rtc_dev_handle, (uint8_t[]){PCF85063_ADDR_SECONDS}, 1, data,
                                       7, pdMS_TO_TICKS(100));
     if (ret != ESP_OK) {
@@ -113,24 +109,20 @@ esp_err_t pcf85063_read_time(time_t *time_out)
         return ret;
     }
 
-    // Check oscillator stop flag
     if (data[0] & PCF85063_OSF_BIT) {
         ESP_LOGW(TAG, "PCF85063ATL oscillator was stopped - time may be invalid");
         return ESP_ERR_INVALID_STATE;
     }
 
-    // The registers hold UTC (see pcf85063_write_time), so the conversion back
-    // to a time_t does not depend on the TZ rule: timegm() reads the fields
-    // as UTC, where mktime() would read them as local time and apply the DST
-    // rule to whatever date the registers happen to hold.
+    // The registers hold UTC, so use timegm(); mktime() would apply the DST rule.
     struct tm timeinfo = {0};
     timeinfo.tm_sec = bcd_to_dec(data[0] & 0x7F);
     timeinfo.tm_min = bcd_to_dec(data[1] & 0x7F);
     timeinfo.tm_hour = bcd_to_dec(data[2] & 0x3F);
     timeinfo.tm_mday = bcd_to_dec(data[3] & 0x3F);
     timeinfo.tm_wday = bcd_to_dec(data[4] & 0x07);
-    timeinfo.tm_mon = bcd_to_dec(data[5] & 0x1F) - 1;  // tm_mon is 0-11
-    timeinfo.tm_year = bcd_to_dec(data[6]) + 100;      // Years since 1900, RTC starts at 2000
+    timeinfo.tm_mon = bcd_to_dec(data[5] & 0x1F) - 1;
+    timeinfo.tm_year = bcd_to_dec(data[6]) + 100;  // RTC starts at 2000
 
     *time_out = timegm(&timeinfo);
 
@@ -153,16 +145,13 @@ esp_err_t pcf85063_write_time(time_t time_in)
         return ESP_ERR_NOT_FOUND;
     }
 
-    // Store UTC. The RTC keeps wall-clock fields, and writing local time would
-    // bake the DST offset in force at write time into them: after the next
-    // changeover every cold boot would restore a clock one hour off until
-    // SNTP ran again (#121). UTC has no changeovers.
+    // Store UTC: local time would bake in the current DST offset and restore a
+    // clock an hour off after the next changeover (#121).
     struct tm timeinfo;
     gmtime_r(&time_in, &timeinfo);
 
     uint8_t data[7];
 
-    // Convert to BCD and prepare data
     data[0] = dec_to_bcd(timeinfo.tm_sec) & 0x7F;  // Clear OSF bit
     data[1] = dec_to_bcd(timeinfo.tm_min) & 0x7F;
     data[2] = dec_to_bcd(timeinfo.tm_hour) & 0x3F;
@@ -170,7 +159,7 @@ esp_err_t pcf85063_write_time(time_t time_in)
     data[4] = dec_to_bcd(timeinfo.tm_wday) & 0x07;
     data[5] = dec_to_bcd(timeinfo.tm_mon + 1) & 0x1F;  // Month (1-12), no century bit
 
-    // Year (0-99, assumes 2000-2099)
+    // Assumes 2000-2099
     int year = timeinfo.tm_year + 1900;
     data[6] = dec_to_bcd(year - 2000);
 

@@ -21,8 +21,7 @@ static display_orientation_t display_orientation = DISPLAY_ORIENTATION_LANDSCAPE
 static int display_rotation_deg = BOARD_HAL_DISPLAY_ROTATION_DEG;
 static char tz_string[TIMEZONE_MAX_LEN] = {0};
 
-// Network: custom NTP server, static IP instead of DHCP and DNS override (the
-// collapsed Advanced section in the UI), then the WiFi network
+// Network: NTP server, static IP and DNS (the UI's Advanced section), then WiFi
 static char ntp_server[NTP_SERVER_MAX_LEN] = {0};
 static ip_mode_t ip_mode = IP_MODE_DHCP;
 static char static_ip[IP_ADDR_STR_MAX_LEN] = {0};
@@ -55,17 +54,16 @@ static int cron_rule_count = 0;
 
 static rotation_mode_t rotation_mode = ROTATION_MODE_STORAGE;  // Resolved during init
 
-// Auto Rotate - SDCARD
+// Auto Rotate - storage
 static sd_rotation_mode_t sd_rotation_mode = SD_ROTATION_RANDOM;
 static int32_t last_index = -1;
 
 // Auto Rotate - URL
 static char image_url[IMAGE_URL_MAX_LEN] = {0};
-// The pinned CA certificate is read by the rotation task while the HTTP task
-// can replace it, so pointer, length and generation move together under a
-// lock; nothing outside this file ever sees the buffer itself.
+// The rotation task reads the pinned cert while the HTTP task may replace it,
+// so these three move together under the lock; the buffer never leaves this file.
 static SemaphoreHandle_t ca_cert_lock;
-static uint8_t *ca_cert_der = NULL;  // Heap-allocated DER certificate
+static uint8_t *ca_cert_der = NULL;  // DER, heap-allocated
 static size_t ca_cert_der_len = 0;
 static uint32_t ca_cert_generation = 0;  // Bumped by every change, see config_manager.h
 static char access_token[ACCESS_TOKEN_MAX_LEN] = {0};
@@ -82,12 +80,12 @@ static char openai_api_key[AI_API_KEY_MAX_LEN] = {0};
 static char google_api_key[AI_API_KEY_MAX_LEN] = {0};
 
 // Power
-static bool deep_sleep_enabled = true;     // Enabled by default
+static bool deep_sleep_enabled = true;
 static bool low_battery_indicator = true;  // Badge on the picture when the battery is low
 static int low_battery_threshold = LOW_BATTERY_THRESHOLD_DEFAULT;
 
 // Firmware updates
-static bool auto_update = false;  // Install firmware releases found by the daily check
+static bool auto_update = false;  // Install releases found by the daily check
 
 // Debugging
 static bool debug_log_enabled = false;
@@ -95,12 +93,8 @@ static bool debug_log_enabled = false;
 // Config sync
 static int64_t config_last_updated = 0;
 
-// ----------------------------------------------------------------------------
-// Cron schedule helpers
-// ----------------------------------------------------------------------------
-
-// Fill cron_rules_store from a '\n'-separated joined string (skips empty and
-// over-long entries, caps at MAX_CRON_RULES).
+// Fill cron_rules_store from a '\n'-joined string, skipping empty and
+// over-long entries.
 static void cron_load_from_joined(const char *joined)
 {
     cron_rule_count = 0;
@@ -123,7 +117,6 @@ static void cron_load_from_joined(const char *joined)
     }
 }
 
-// Persist the current cron_rules_store to NVS as a '\n'-joined string.
 static void cron_persist(void)
 {
     char joined[MAX_CRON_RULES * CRON_RULE_MAX_LEN];
@@ -150,8 +143,7 @@ static void cron_persist(void)
     }
 }
 
-// Convert a legacy rotation interval (seconds) into a single cron expression.
-// Mirrors the documented best-effort mapping; falls back to hourly.
+// Best-effort cron rule for a legacy rotation interval (seconds)
 static void cron_from_legacy_interval(int seconds, char *out, size_t out_len)
 {
     if (seconds >= 3600 && seconds % 3600 == 0) {
@@ -166,7 +158,7 @@ static void cron_from_legacy_interval(int seconds, char *out, size_t out_len)
     } else if (seconds >= 60 && 3600 % seconds == 0) {
         snprintf(out, out_len, "*/%d * *", seconds / 60);
     } else {
-        // Not cleanly expressible as cron (e.g. 90 min) — approximate to hourly.
+        // e.g. 90 min: approximate to hourly
         snprintf(out, out_len, "0 * *");
     }
 }
@@ -179,22 +171,20 @@ esp_err_t config_manager_init(void)
         return ESP_ERR_NO_MEM;
     }
 
-    // Rotation-schedule load is resolved after the read-only NVS handle closes
-    // (migration / default seeding may need a read-write handle).
+    // The schedule is resolved after the read-only handle closes, since
+    // migration or seeding needs a read-write one.
     char cron_buf[MAX_CRON_RULES * CRON_RULE_MAX_LEN] = {0};
     int32_t legacy_interval = 0;
     bool migrate_legacy_interval = false;
     bool seed_default_cron = true;
 
-    // STA and no hotspot password unless saved
     wifi_op_mode = WIFI_OP_MODE_STA;
     hotspot_password[0] = '\0';
     setup_password[0] = '\0';
     hotspot_qr_pending = false;
 
-    // Without a saved rotation mode: local storage where the board has
-    // persistent storage, the image URL where it doesn't (storage mode has
-    // nothing to rotate there, and can't be selected)
+    // Default when unsaved: storage mode can't be selected without persistent
+    // storage
     rotation_mode = storage_has_persistent_storage() ? ROTATION_MODE_STORAGE : ROTATION_MODE_URL;
 
     nvs_handle_t nvs_handle;
@@ -220,10 +210,8 @@ esp_err_t config_manager_init(void)
         int32_t stored_display_rotation_deg = 0;
         if (nvs_get_i32(nvs_handle, NVS_DISPLAY_ROTATION_DEG_KEY, &stored_display_rotation_deg) ==
             ESP_OK) {
-            // Only 0/180 are supported; a legacy 90/270 value would swap the
-            // paint geometry away from the native layout the streaming
-            // pipeline assumes (see apply_config_from_json). Keep the board
-            // default instead.
+            // A legacy 90/270 would break the native layout the streaming pipeline
+            // assumes (see apply_config_from_json); keep the board default
             if (stored_display_rotation_deg == 0 || stored_display_rotation_deg == 180) {
                 display_rotation_deg = stored_display_rotation_deg;
                 ESP_LOGI(TAG, "Loaded display rotation from NVS: %d degrees", display_rotation_deg);
@@ -252,7 +240,6 @@ esp_err_t config_manager_init(void)
             ESP_LOGI(TAG, "No NTP server in NVS, using default: %s", ntp_server);
         }
 
-        // Advanced network settings
         uint8_t stored_ip_mode = IP_MODE_DHCP;
         if (nvs_get_u8(nvs_handle, NVS_IP_MODE_KEY, &stored_ip_mode) == ESP_OK) {
             ip_mode = (ip_mode_t) stored_ip_mode;
@@ -272,8 +259,7 @@ esp_err_t config_manager_init(void)
             ESP_LOGI(TAG, "DNS override configured: %s", dns_server);
         }
 
-        // No WiFi network or image URL is made up when none is saved: they
-        // stay empty until the owner sets them
+        // No WiFi network or image URL is made up: they stay empty until set
         size_t wifi_ssid_len = WIFI_SSID_MAX_LEN;
         if (nvs_get_str(nvs_handle, NVS_WIFI_SSID_KEY, wifi_ssid, &wifi_ssid_len) == ESP_OK) {
             ESP_LOGI(TAG, "Loaded WiFi SSID from NVS: %s", wifi_ssid);
@@ -303,10 +289,9 @@ esp_err_t config_manager_init(void)
         esp_err_t pw_err =
             nvs_get_str(nvs_handle, NVS_HTTP_PASSWORD_KEY, http_password, &http_password_len);
         if (pw_err != ESP_OK) {
-            // Not found is the normal "auth off" default. Any other error
-            // also leaves auth off rather than failing closed: the routes that
-            // could repair it, factory reset included, sit behind the same
-            // gate, so a lockout here would need a reflash to undo.
+            // Not found means auth off. Other errors fail open too: the routes that
+            // could repair it, factory reset included, sit behind the same gate, so
+            // a lockout would need a reflash.
             if (pw_err != ESP_ERR_NVS_NOT_FOUND) {
                 ESP_LOGE(TAG, "Failed to read HTTP API password (%s); auth is OFF",
                          esp_err_to_name(pw_err));
@@ -322,8 +307,7 @@ esp_err_t config_manager_init(void)
                      auto_rotate_enabled ? "yes" : "no");
         }
 
-        // Rotation schedule (cron). If absent, fall back to migrating a legacy
-        // interval, else seed the default — both handled after this handle closes.
+        // Without cron rules, migrate a legacy interval or seed the default
         size_t cron_len = sizeof(cron_buf);
         if (nvs_get_str(nvs_handle, NVS_ROTATE_CRON_KEY, cron_buf, &cron_len) == ESP_OK) {
             cron_load_from_joined(cron_buf);
@@ -334,7 +318,7 @@ esp_err_t config_manager_init(void)
             seed_default_cron = false;
         }
 
-        uint8_t stored_mode = ROTATION_MODE_URL;  // Default fallback
+        uint8_t stored_mode = ROTATION_MODE_URL;
         if (nvs_get_u8(nvs_handle, NVS_ROTATION_MODE_KEY, &stored_mode) == ESP_OK) {
             rotation_mode = (rotation_mode_t) stored_mode;
             ESP_LOGI(TAG, "Loaded rotation mode from NVS: %s",
@@ -345,7 +329,7 @@ esp_err_t config_manager_init(void)
             ESP_LOGI(TAG, "No rotation mode in NVS, using default for no-storage: url");
         }
 
-        // Auto Rotate - SDCARD
+        // Auto Rotate - storage
         uint8_t stored_sd_mode = SD_ROTATION_RANDOM;
         if (nvs_get_u8(nvs_handle, NVS_SD_ROTATION_MODE_KEY, &stored_sd_mode) == ESP_OK) {
             sd_rotation_mode = (sd_rotation_mode_t) stored_sd_mode;
@@ -365,7 +349,7 @@ esp_err_t config_manager_init(void)
             ESP_LOGI(TAG, "Loaded image URL from NVS: %s", image_url);
         }
 
-        // CA Certificate DER blob (heap-allocated)
+        // CA certificate DER blob
         size_t blob_len = 0;
         if (nvs_get_blob(nvs_handle, NVS_CA_CERT_KEY, NULL, &blob_len) == ESP_OK && blob_len > 0) {
             ca_cert_der = malloc(blob_len);
@@ -434,7 +418,7 @@ esp_err_t config_manager_init(void)
         }
 
         // Power
-        uint8_t deep_sleep_val = 1;  // Default to enabled
+        uint8_t deep_sleep_val = 1;
         if (nvs_get_u8(nvs_handle, NVS_DEEP_SLEEP_KEY, &deep_sleep_val) == ESP_OK) {
             deep_sleep_enabled = (deep_sleep_val != 0);
             ESP_LOGI(TAG, "Loaded deep sleep setting from NVS: %s",
@@ -470,7 +454,6 @@ esp_err_t config_manager_init(void)
                      debug_log_enabled ? "enabled" : "disabled");
         }
 
-        // Config sync timestamp
         if (nvs_get_i64(nvs_handle, "cfg_updated", &config_last_updated) == ESP_OK) {
             ESP_LOGI(TAG, "Loaded config_last_updated: %lld", (long long) config_last_updated);
         }
@@ -478,22 +461,19 @@ esp_err_t config_manager_init(void)
         nvs_close(nvs_handle);
     }
 
-    // Resolve the rotation schedule now that the read-only handle is closed.
     if (migrate_legacy_interval) {
         char rule[CRON_RULE_MAX_LEN];
         cron_from_legacy_interval((int) legacy_interval, rule, sizeof(rule));
         const char *one[1] = {rule};
-        config_manager_set_cron_rules(one, 1);  // persists to NVS
+        config_manager_set_cron_rules(one, 1);
         ESP_LOGI(TAG, "Migrated legacy interval %d s -> cron \"%s\"", (int) legacy_interval, rule);
     } else if (seed_default_cron) {
-        // Fresh device: seed default in memory; persists on the first user save.
+        // Kept in memory only; persisted on the first user save
         cron_load_from_joined(DEFAULT_ROTATE_CRON);
         ESP_LOGI(TAG, "No rotation schedule in NVS, using default: %s", DEFAULT_ROTATE_CRON);
     }
 
-    // Erase the legacy quiet-hours (sleep schedule) keys. That feature was
-    // replaced by cron rules that carry their own active-hours window; the
-    // firmware no longer reads these keys, so drop them from NVS.
+    // Drop the legacy quiet-hours keys; cron rules carry their own hours now
     {
         nvs_handle_t erase_handle;
         if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &erase_handle) == ESP_OK) {
@@ -516,12 +496,10 @@ esp_err_t config_manager_init(void)
         }
     }
 
-    // Apply timezone setting
     setenv("TZ", tz_string, 1);
     tzset();
     ESP_LOGI(TAG, "Timezone set to: %s", tz_string);
 
-    // Log current system time in local timezone
     time_t now;
     struct tm timeinfo;
     time(&now);
@@ -529,12 +507,10 @@ esp_err_t config_manager_init(void)
     char strftime_buf[64];
     strftime(strftime_buf, sizeof(strftime_buf), "%Y-%m-%d %H:%M:%S", &timeinfo);
 
-    // Calculate UTC offset for display
     struct tm utc_timeinfo;
     gmtime_r(&now, &utc_timeinfo);
     int offset_hours = timeinfo.tm_hour - utc_timeinfo.tm_hour;
 
-    // Handle day boundary crossing
     if (offset_hours > 12)
         offset_hours -= 24;
     if (offset_hours < -12)
@@ -614,14 +590,12 @@ esp_err_t config_manager_set_timezone(const char *tz)
     if (tz == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    // Refuse an over-long rule rather than store a truncated prefix: a POSIX
-    // rule keeps its DST transitions at the end, so the prefix is a
-    // different zone that nothing would flag.
+    // A truncated POSIX rule silently loses its DST transitions, so refuse it
     if (strlen(tz) >= TIMEZONE_MAX_LEN) {
         return ESP_ERR_INVALID_SIZE;
     }
 
-    strcpy(tz_string, tz);  // length checked above
+    strcpy(tz_string, tz);
 
     nvs_handle_t nvs_handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
@@ -676,7 +650,6 @@ const char *config_manager_get_ntp_server(void)
 // Advanced network settings
 // ----------------------------------------------------------------------------
 
-// Persist one dotted-IPv4 string setting (helper for the network settings).
 static void set_ip_str(const char *nvs_key, char *cache, const char *value)
 {
     if (value == NULL) {
@@ -818,8 +791,8 @@ wifi_op_mode_t config_manager_get_wifi_op_mode(void)
     return wifi_op_mode;
 }
 
-// A hotspot password, SETUP_AP_PASSWORD_LEN characters or "" for none: one
-// of any other length is neither saved nor loaded, so a new one is drawn
+// SETUP_AP_PASSWORD_LEN characters or "" for none; any other length is
+// rejected, so a new one is drawn
 static void save_ap_password(const char *key, char *dest, const char *password)
 {
     if (password == NULL || (password[0] && strlen(password) != SETUP_AP_PASSWORD_LEN)) {
@@ -894,8 +867,8 @@ esp_err_t config_manager_set_http_password(const char *password)
         return ESP_ERR_INVALID_SIZE;
     }
 
-    // Persist first and only then switch the live value, so a failed write
-    // can't leave a password that guards this boot but vanishes on the next.
+    // Persist first so a failed write can't leave a password that vanishes on
+    // the next boot
     nvs_handle_t nvs_handle;
     esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle);
     if (err == ESP_OK) {
@@ -910,9 +883,9 @@ esp_err_t config_manager_set_http_password(const char *password)
         return err;
     }
 
-    strcpy(http_password, password);  // length checked above
+    strcpy(http_password, password);
 
-    // Never log the value itself.
+    // Never log the value itself
     ESP_LOGI(TAG, "HTTP API password %s", http_password[0] ? "set" : "cleared");
     return ESP_OK;
 }
@@ -1021,7 +994,7 @@ rotation_mode_t config_manager_get_rotation_mode(void)
 }
 
 // ============================================================================
-// Auto Rotate - SDCARD
+// Auto Rotate - storage
 // ============================================================================
 
 void config_manager_set_sd_rotation_mode(sd_rotation_mode_t mode)
@@ -1259,8 +1232,7 @@ void config_manager_set_image_etag(const char *etag)
 {
     const char *new_etag = etag ? etag : "";
 
-    // No-op if value unchanged — avoids NVS wear when the server does not send
-    // an ETag (empty stays empty across every 200) or repeats the same ETag.
+    // Skip unchanged values (including no ETag at all) to avoid NVS wear on every 200
     if (strncmp(image_etag, new_etag, HTTP_ETAG_MAX_LEN) == 0) {
         return;
     }
@@ -1294,9 +1266,8 @@ void config_manager_set_ha_url(const char *url)
         strncpy(ha_url, url, HA_URL_MAX_LEN - 1);
         ha_url[HA_URL_MAX_LEN - 1] = '\0';
 
-        // Strip trailing slashes so callers can safely append "/api/...".
-        // A doubled slash ("host//api/...") is a different path to Home
-        // Assistant's router and returns 404.
+        // Strip trailing slashes: callers append "/api/...", and Home Assistant
+        // 404s on a doubled slash
         size_t len = strlen(ha_url);
         while (len > 0 && ha_url[len - 1] == '/') {
             ha_url[--len] = '\0';

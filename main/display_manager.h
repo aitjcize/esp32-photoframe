@@ -34,32 +34,28 @@ esp_err_t display_manager_show_last(void);
 bool display_manager_last_restorable(void);
 void display_manager_initialize_paint(void);
 
-/**
- * @brief Display an RGB buffer directly on the e-paper display
- *
- * This function takes an already-processed RGB buffer (with colors matching
- * the 6-color palette) and displays it directly. This is more efficient for
- * SD-card-less systems where no file I/O is needed.
- *
- * @param rgb_buffer RGB888 buffer (3 bytes per pixel, already dithered to palette)
- * @param width Image width
- * @param height Image height
- * @return esp_err_t ESP_OK on success
- */
+// Display an RGB buffer directly on the e-paper display
+//
+// This function takes an already-processed RGB buffer (with colors matching
+// the 6-color palette) and displays it directly. This is more efficient for
+// SD-card-less systems where no file I/O is needed.
+//
+// @param rgb_buffer RGB888 buffer (3 bytes per pixel, already dithered to palette)
+// @param width Image width
+// @param height Image height
+// @return esp_err_t ESP_OK on success
 esp_err_t display_manager_show_rgb_buffer(const uint8_t *rgb_buffer, int width, int height);
 
-/**
- * @brief Row-streaming variant of display_manager_show_rgb_buffer
- *
- * begin acquires the display and clears the buffer; push paints one RGB row
- * (rows must arrive top to bottom); end refreshes the panel (when show is
- * true) and releases the display. After a successful begin, end MUST be
- * called on every path. Used by the image processor to display panel-size
- * images without materializing a full RGB frame.
- *
- * end publishes what the display shows (see display_publish_t) and may
- * snapshot the finished frame; pass NULL for an anonymous buffer display.
- */
+// Row-streaming variant of display_manager_show_rgb_buffer
+//
+// begin acquires the display and clears the buffer; push paints one RGB row
+// (rows must arrive top to bottom); end refreshes the panel (when show is
+// true) and releases the display. After a successful begin, end MUST be
+// called on every path. Used by the image processor to display panel-size
+// images without materializing a full RGB frame.
+//
+// end publishes what the display shows (see display_publish_t) and may
+// snapshot the finished frame; pass NULL for an anonymous buffer display.
 typedef struct {
     // Logical name recorded as the current image so /api/current_image can
     // resolve it; the named file need not exist yet. NULL clears the record.

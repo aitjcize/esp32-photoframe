@@ -17,10 +17,7 @@
 static const char *TAG = "album_manager";
 static char enabled_albums_str[512] = "";
 
-// enabled_albums_str is rewritten by the HTTP task and read by the rotation
-// path; the two-pass scan in get_enabled_albums() works on a snapshot taken
-// under this lock so the list can't change between its count and populate
-// passes.
+// Guards enabled_albums_str, written by the HTTP task and read by rotation
 #define ALBUM_LOCK_TIMEOUT_MS (5 * 1000)
 static SemaphoreHandle_t album_mutex = NULL;
 
@@ -49,7 +46,6 @@ esp_err_t album_manager_init(void)
         nvs_close(nvs_handle);
     }
 
-    // Ensure image directory exists
     struct stat st;
     if (stat(IMAGE_DIRECTORY, &st) != 0) {
         ESP_LOGI(TAG, "Creating image directory: %s", IMAGE_DIRECTORY);
@@ -219,7 +215,6 @@ esp_err_t album_manager_set_album_enabled(const char *album_name, bool enabled)
         return ESP_ERR_INVALID_ARG;
     }
 
-    // Only check existence when enabling (not when disabling during cleanup)
     if (enabled && !album_manager_album_exists(album_name)) {
         ESP_LOGE(TAG, "Album does not exist: %s", album_name);
         return ESP_ERR_NOT_FOUND;
@@ -333,9 +328,8 @@ esp_err_t album_manager_get_enabled_albums(char ***albums, int *count)
         *albums = NULL;
         return ESP_ERR_TIMEOUT;
     }
-    // Snapshot once under the lock - both passes below parse this local copy,
-    // not the shared buffer, so a concurrent set_album_enabled() can't shrink
-    // the string between the counting pass and the populate pass.
+    // Both passes below parse this snapshot so the list can't change between
+    // counting and populating
     char snapshot[512];
     strncpy(snapshot, enabled_albums_str, sizeof(snapshot) - 1);
     snapshot[sizeof(snapshot) - 1] = '\0';

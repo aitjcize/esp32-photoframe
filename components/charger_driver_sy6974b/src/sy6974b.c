@@ -5,11 +5,10 @@
 
 static const char *TAG = "sy6974b";
 
-// Silergy SY6974B single-cell switching charger. I2C address per datasheet.
+// Silergy SY6974B single-cell charger; address per datasheet
 #define SY6974B_I2C_ADDR 0x6B
 
-// REG08 (STAT0): system status.
-//   bits [7:5] BUS_STAT, bits [4:3] CHRG_STAT, bit [2] PG_STAT.
+// REG08 (STAT0): [7:5] BUS_STAT, [4:3] CHRG_STAT, [2] PG_STAT
 #define SY6974B_REG08_STAT0 0x08
 #define SY6974B_CHRG_STAT_SHIFT 3
 #define SY6974B_CHRG_STAT_MASK 0x03
@@ -19,23 +18,20 @@ static const char *TAG = "sy6974b";
 #define SY6974B_CHRG_STAT_DONE 3
 #define SY6974B_PG_STAT_BIT (1 << 2)
 
-// REG01 (POWER-ON CONFIG): charge enable lives here.
-//   bit [5] OTG_CONFIG (1 overrides/disables charging), bit [4] CHG_CONFIG.
+// REG01 (POWER-ON CONFIG): [5] OTG_CONFIG (1 disables charging), [4] CHG_CONFIG
 #define SY6974B_REG01_PWRON 0x01
 #define SY6974B_REG01_OTG_CONFIG_BIT (1 << 5)
 #define SY6974B_REG01_CHG_CONFIG_BIT (1 << 4)
 
-// REG09 (FAULT): latched fault status. Read twice; the 2nd read is current.
+// REG09 (FAULT): latched; the 2nd consecutive read is current
 #define SY6974B_REG09_FAULT 0x09
 
-// Highest register we dump for diagnostics.
 #define SY6974B_REG_MAX 0x0B
 
 static bool initialized = false;
 static bool available = false;
 static i2c_master_dev_handle_t dev_handle = NULL;
 
-// Read a single register. Returns ESP_OK on success.
 static esp_err_t sy6974b_read_reg(uint8_t reg, uint8_t *value)
 {
     if (!dev_handle)
@@ -68,7 +64,6 @@ void sy6974b_dump_registers(void)
             regs[r] = 0;
         }
     }
-    // REG09 faults are latched; the 2nd consecutive read reflects current state.
     uint8_t fault_latched = 0, fault_now = 0;
     sy6974b_read_reg(SY6974B_REG09_FAULT, &fault_latched);
     sy6974b_read_reg(SY6974B_REG09_FAULT, &fault_now);
@@ -117,14 +112,12 @@ esp_err_t sy6974b_init(i2c_master_bus_handle_t i2c_bus)
         return ret;
     }
 
-    // Probe: read the status register. A board that ships a different charger
-    // (e.g. ETA6003) won't ACK here, so we just mark ourselves unavailable.
+    // Boards with a different charger (e.g. ETA6003) won't ACK here
     uint8_t stat;
     ret = sy6974b_read_reg(SY6974B_REG08_STAT0, &stat);
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "SY6974B not present (no ACK at 0x%02x): %s", SY6974B_I2C_ADDR,
                  esp_err_to_name(ret));
-        // Release the device handle so the bus stays clean for other devices.
         i2c_master_bus_rm_device(dev_handle);
         dev_handle = NULL;
         available = false;

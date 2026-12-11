@@ -10,7 +10,7 @@
 static const char *TAG = "periodic_tasks";
 #define PERIODIC_TASKS_NVS_NAMESPACE "periodic"
 #define MAX_TASKS 16
-#define PERIODIC_CHECK_INTERVAL_MS (60 * 60 * 1000)  // Check every hour
+#define PERIODIC_CHECK_INTERVAL_MS (60 * 60 * 1000)
 
 typedef struct {
     char task_name[32];
@@ -34,7 +34,6 @@ esp_err_t periodic_tasks_init(void)
     memset(tasks, 0, sizeof(tasks));
     task_count = 0;
 
-    // Create periodic timer to check tasks every hour
     const esp_timer_create_args_t timer_args = {.callback = &periodic_check_timer_callback,
                                                 .name = "periodic_check_timer"};
 
@@ -44,7 +43,6 @@ esp_err_t periodic_tasks_init(void)
         return err;
     }
 
-    // Start periodic timer (check every hour)
     err = esp_timer_start_periodic(periodic_check_timer,
                                    (uint64_t) PERIODIC_CHECK_INTERVAL_MS * 1000ULL);
     if (err != ESP_OK) {
@@ -74,7 +72,6 @@ esp_err_t periodic_tasks_register(const char *task_name, periodic_task_callback_
         return ESP_ERR_INVALID_ARG;
     }
 
-    // Check if task already registered
     for (int i = 0; i < task_count; i++) {
         if (strcmp(tasks[i].task_name, task_name) == 0) {
             ESP_LOGW(TAG, "Task '%s' already registered, updating", task_name);
@@ -84,7 +81,6 @@ esp_err_t periodic_tasks_register(const char *task_name, periodic_task_callback_
         }
     }
 
-    // Register new task
     strncpy(tasks[task_count].task_name, task_name, sizeof(tasks[task_count].task_name) - 1);
     tasks[task_count].task_name[sizeof(tasks[task_count].task_name) - 1] = '\0';
     tasks[task_count].callback = callback;
@@ -102,7 +98,6 @@ bool periodic_tasks_should_run(const char *task_name)
         return false;
     }
 
-    // Find the task to get its interval
     uint32_t interval_seconds = 0;
     for (int i = 0; i < task_count; i++) {
         if (strcmp(tasks[i].task_name, task_name) == 0) {
@@ -116,11 +111,9 @@ bool periodic_tasks_should_run(const char *task_name)
         return false;
     }
 
-    // Get last run time from NVS
     nvs_handle_t nvs_handle;
     esp_err_t err = nvs_open(PERIODIC_TASKS_NVS_NAMESPACE, NVS_READONLY, &nvs_handle);
     if (err != ESP_OK) {
-        // If NVS doesn't exist, task should run
         ESP_LOGD(TAG, "NVS namespace not found, task '%s' should run", task_name);
         return true;
     }
@@ -130,23 +123,19 @@ bool periodic_tasks_should_run(const char *task_name)
     nvs_close(nvs_handle);
 
     if (err != ESP_OK) {
-        // If no last run time, task should run
         ESP_LOGD(TAG, "No last run time for task '%s', should run", task_name);
         return true;
     }
 
-    // Get current time
     time_t now;
     time(&now);
     int64_t current_time = (int64_t) now;
 
-    // Check if system time is not set (before year 2020)
-    if (current_time < 1577836800) {  // Jan 1, 2020
+    if (current_time < 1577836800) {  // before 2020: clock not set
         ESP_LOGW(TAG, "System time not set, cannot determine if task '%s' should run", task_name);
         return false;
     }
 
-    // Check if enough time has passed
     int64_t time_since_last_run = current_time - last_run_time;
     bool should_run = time_since_last_run >= (int64_t) interval_seconds;
 
@@ -218,7 +207,6 @@ esp_err_t periodic_tasks_force_run(const char *task_name)
         return ESP_ERR_INVALID_ARG;
     }
 
-    // Clear the last run time from NVS to force task to run on next check
     nvs_handle_t nvs_handle;
     esp_err_t err = nvs_open(PERIODIC_TASKS_NVS_NAMESPACE, NVS_READWRITE, &nvs_handle);
     if (err != ESP_OK) {

@@ -13,26 +13,25 @@
 
 static const char *TAG = "png_decoder";
 
-// Write BMP file header
 static void write_bmp_header(FILE *fp, int width, int height)
 {
-    const int row_size = ((width * 3 + 3) / 4) * 4;  // Row size padded to 4 bytes
+    const int row_size = ((width * 3 + 3) / 4) * 4;
     const int image_size = row_size * height;
     const int file_size = 54 + image_size;
 
     uint8_t header[54] = {0};
 
-    // BMP file header (14 bytes)
+    // File header (14 bytes)
     header[0] = 'B';
     header[1] = 'M';
     header[2] = file_size & 0xFF;
     header[3] = (file_size >> 8) & 0xFF;
     header[4] = (file_size >> 16) & 0xFF;
     header[5] = (file_size >> 24) & 0xFF;
-    header[10] = 54;  // Offset to pixel data
+    header[10] = 54;  // Pixel data offset
 
     // DIB header (40 bytes)
-    header[14] = 40;  // DIB header size
+    header[14] = 40;
     header[18] = width & 0xFF;
     header[19] = (width >> 8) & 0xFF;
     header[20] = (width >> 16) & 0xFF;
@@ -68,14 +67,12 @@ esp_err_t png_decode_to_bmp(const char *png_path, const char *bmp_path)
     ESP_LOGI(TAG, "Decoding PNG: %s -> %s", png_path, bmp_path);
     int64_t start_time = esp_timer_get_time();
 
-    // Open PNG file
     png_fp = fopen(png_path, "rb");
     if (!png_fp) {
         ESP_LOGE(TAG, "Failed to open PNG file: %s", png_path);
         return ESP_FAIL;
     }
 
-    // Verify PNG signature
     uint8_t sig[8];
     if (fread(sig, 1, 8, png_fp) != 8 || png_sig_cmp(sig, 0, 8) != 0) {
         ESP_LOGE(TAG, "Not a valid PNG file");
@@ -83,7 +80,6 @@ esp_err_t png_decode_to_bmp(const char *png_path, const char *bmp_path)
         return ESP_FAIL;
     }
 
-    // Create PNG read struct
     png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
     if (!png_ptr) {
         ESP_LOGE(TAG, "Failed to create PNG read struct");
@@ -91,7 +87,6 @@ esp_err_t png_decode_to_bmp(const char *png_path, const char *bmp_path)
         return ESP_FAIL;
     }
 
-    // Create PNG info struct
     info_ptr = png_create_info_struct(png_ptr);
     if (!info_ptr) {
         ESP_LOGE(TAG, "Failed to create PNG info struct");
@@ -100,17 +95,14 @@ esp_err_t png_decode_to_bmp(const char *png_path, const char *bmp_path)
         return ESP_FAIL;
     }
 
-    // Set error handling
     if (setjmp(png_jmpbuf(png_ptr))) {
         ESP_LOGE(TAG, "PNG decode error");
         goto cleanup;
     }
 
-    // Initialize PNG I/O
     png_init_io(png_ptr, png_fp);
     png_set_sig_bytes(png_ptr, 8);
 
-    // Read PNG info
     png_read_info(png_ptr, info_ptr);
 
     int width = png_get_image_width(png_ptr, info_ptr);
@@ -120,7 +112,6 @@ esp_err_t png_decode_to_bmp(const char *png_path, const char *bmp_path)
 
     ESP_LOGI(TAG, "PNG: %dx%d, color_type=%d, bit_depth=%d", width, height, color_type, bit_depth);
 
-    // Validate resolution
     if (width != BOARD_HAL_DISPLAY_WIDTH || height != BOARD_HAL_DISPLAY_HEIGHT) {
         ESP_LOGE(TAG, "Invalid PNG resolution: %dx%d (expected %dx%d)", width, height,
                  BOARD_HAL_DISPLAY_WIDTH, BOARD_HAL_DISPLAY_HEIGHT);
@@ -144,10 +135,8 @@ esp_err_t png_decode_to_bmp(const char *png_path, const char *bmp_path)
 
     png_read_update_info(png_ptr, info_ptr);
 
-    // Get actual row bytes after transformations
     size_t rowbytes = png_get_rowbytes(png_ptr, info_ptr);
 
-    // Allocate RGB buffer
     size_t rgb_size = rowbytes * height;
     rgb_buffer = heap_caps_malloc(rgb_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!rgb_buffer) {
@@ -155,7 +144,6 @@ esp_err_t png_decode_to_bmp(const char *png_path, const char *bmp_path)
         goto cleanup;
     }
 
-    // Allocate row pointers
     row_pointers = malloc(sizeof(png_bytep) * height);
     if (!row_pointers) {
         ESP_LOGE(TAG, "Failed to allocate row pointers");
@@ -166,28 +154,24 @@ esp_err_t png_decode_to_bmp(const char *png_path, const char *bmp_path)
         row_pointers[y] = (png_bytep) (rgb_buffer + (y * rowbytes));
     }
 
-    // Read image data
     png_read_image(png_ptr, (png_bytepp) row_pointers);
 
     int64_t decode_time = esp_timer_get_time();
     ESP_LOGI(TAG, "PNG decoded successfully in %.2f ms", (decode_time - start_time) / 1000.0);
 
-    // Benchmark: Test PNG write speed by copying the original PNG file
+    // Benchmark: time writing a copy of the PNG
     int64_t png_write_start = esp_timer_get_time();
     FILE *png_read_fp = fopen(png_path, "rb");
     if (png_read_fp) {
-        // Get PNG file size
         fseek(png_read_fp, 0, SEEK_END);
         long png_size = ftell(png_read_fp);
         fseek(png_read_fp, 0, SEEK_SET);
 
-        // Read entire PNG into buffer
         uint8_t *png_buffer = malloc(png_size);
         if (png_buffer) {
             fread(png_buffer, 1, png_size, png_read_fp);
             fclose(png_read_fp);
 
-            // Write PNG to test file
             char test_png_path[256];
             snprintf(test_png_path, sizeof(test_png_path), "%s.benchmark", png_path);
             FILE *png_write_fp = fopen(test_png_path, "wb");
@@ -196,7 +180,7 @@ esp_err_t png_decode_to_bmp(const char *png_path, const char *bmp_path)
                 setvbuf(png_write_fp, png_write_buffer, _IOFBF, sizeof(png_write_buffer));
                 fwrite(png_buffer, 1, png_size, png_write_fp);
                 fclose(png_write_fp);
-                unlink(test_png_path);  // Clean up test file
+                unlink(test_png_path);
 
                 int64_t png_write_end = esp_timer_get_time();
                 ESP_LOGI(TAG, "Benchmark: PNG write (%ld bytes) took %.2f ms (%.2f KB/s)", png_size,
@@ -209,21 +193,19 @@ esp_err_t png_decode_to_bmp(const char *png_path, const char *bmp_path)
         }
     }
 
-    // Write BMP file
     bmp_fp = fopen(bmp_path, "wb");
     if (!bmp_fp) {
         ESP_LOGE(TAG, "Failed to create BMP file: %s", bmp_path);
         goto cleanup;
     }
 
-    // Set large buffer for SD card writes (improves performance significantly)
-    static char write_buffer[64 * 1024];  // 64KB buffer
+    // A large buffer speeds up SD card writes significantly
+    static char write_buffer[64 * 1024];
     setvbuf((FILE *) bmp_fp, write_buffer, _IOFBF, sizeof(write_buffer));
 
     write_bmp_header((FILE *) bmp_fp, width, height);
 
-    // Write pixel data (bottom-up, BGR format)
-    // Allocate buffer for entire BMP image to write in one operation (much faster for SD card)
+    // Build the whole bottom-up BGR image to write it in one go (much faster on SD)
     const int bmp_row_size = ((width * 3 + 3) / 4) * 4;
     const size_t bmp_data_size = bmp_row_size * height;
     uint8_t *bmp_buffer = heap_caps_malloc(bmp_data_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -232,23 +214,20 @@ esp_err_t png_decode_to_bmp(const char *png_path, const char *bmp_path)
         goto cleanup;
     }
 
-    // Convert RGB to BGR and flip vertically (BMP is bottom-up)
     for (int y = 0; y < height; y++) {
-        int bmp_y = height - 1 - y;  // Flip vertically
+        int bmp_y = height - 1 - y;
         uint8_t *bmp_row = bmp_buffer + (bmp_y * bmp_row_size);
-        memset(bmp_row, 0, bmp_row_size);  // Clear padding
+        memset(bmp_row, 0, bmp_row_size);  // Padding
 
         for (int x = 0; x < width; x++) {
             int src_offset = (y * rowbytes) + (x * 3);
             int dst_offset = x * 3;
-            // Convert RGB to BGR
             bmp_row[dst_offset + 0] = ((uint8_t *) rgb_buffer)[src_offset + 2];  // B
             bmp_row[dst_offset + 1] = ((uint8_t *) rgb_buffer)[src_offset + 1];  // G
             bmp_row[dst_offset + 2] = ((uint8_t *) rgb_buffer)[src_offset + 0];  // R
         }
     }
 
-    // Write entire BMP in one operation (much faster than row-by-row)
     size_t written = fwrite(bmp_buffer, 1, bmp_data_size, (FILE *) bmp_fp);
     free(bmp_buffer);
 

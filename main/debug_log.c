@@ -18,9 +18,7 @@ static const char *TAG = "debug_log";
 #define DEBUG_LOG_PATH FS_MOUNT_POINT "/.debug.log"
 #define DEBUG_LOG_OLD_PATH FS_MOUNT_POINT "/.debug.log.old"
 
-// Lines per generation; with the current + previous generation on disk the
-// total is bounded to 2x this while always retaining at least the most
-// recent DEBUG_LOG_MAX_LINES lines.
+// Lines per generation; the current and previous generations are kept.
 #define DEBUG_LOG_MAX_LINES 5000
 
 // RAM ring buffer between the vprintf hook (any task) and the writer task.
@@ -29,8 +27,7 @@ static const char *TAG = "debug_log";
 #define RING_SIZE 8192
 #define LINE_BUF_SIZE 512
 
-// fsync cadence: cheap enough to not stall logging, tight enough that a
-// crash loses at most a few dozen lines.
+// A crash loses at most a few dozen lines.
 #define FSYNC_LINE_INTERVAL 32
 #define FSYNC_TICK_INTERVAL pdMS_TO_TICKS(5000)
 
@@ -178,7 +175,7 @@ static void sync_locked(void)
     }
 }
 
-// Caller must hold s_file_mutex. Drains the RAM ring into the file.
+// Caller must hold s_file_mutex.
 static void drain_locked(void)
 {
     char buf[256];
@@ -369,9 +366,8 @@ void debug_log_clear(void)
 
 void debug_log_flush(void)
 {
-    // Stops capture and closes the file so a following storage unmount /
-    // deep sleep leaves the filesystem clean. Config stays enabled, so
-    // capture resumes on the next boot.
+    // Closes the file so a following unmount or deep sleep leaves the
+    // filesystem clean. Config stays enabled, so capture resumes on next boot.
     capture_stop();
 }
 

@@ -33,10 +33,8 @@ FILE *image_routes_open(const char *image_dir, const char *decoded_filename,
     const char *content_type = "image/jpeg";
 
     // Filename can be "album/file.jpg" or just "file.jpg"
-    // Build full path
     snprintf(filepath, sizeof(filepath), "%s/%s", image_dir, decoded_filename);
 
-    // Detect content type from extension
     const char *ext = strrchr(decoded_filename, '.');
     if (ext) {
         if (strcasecmp(ext, ".png") == 0) {
@@ -48,10 +46,9 @@ FILE *image_routes_open(const char *image_dir, const char *decoded_filename,
 
     FILE *fp = fopen(filepath, "rb");
 
-    // If JPG doesn't exist and request was for .jpg, try .png then .bmp fallback
+    // A missing .jpg thumbnail falls back to the .png, then the .bmp
     if (!fp) {
         if (ext && strcasecmp(ext, ".jpg") == 0) {
-            // Try .png fallback first
             char png_filename[256];
             strncpy(png_filename, decoded_filename, sizeof(png_filename) - 1);
             char *png_ext = strrchr(png_filename, '.');
@@ -65,7 +62,6 @@ FILE *image_routes_open(const char *image_dir, const char *decoded_filename,
                 content_type = "image/png";
                 ESP_LOGW(TAG, "JPG thumbnail not found, serving PNG: %s", png_filename);
             } else {
-                // Try .bmp fallback
                 char bmp_filename[256];
                 strncpy(bmp_filename, decoded_filename, sizeof(bmp_filename) - 1);
                 char *bmp_ext = strrchr(bmp_filename, '.');
@@ -107,12 +103,8 @@ cJSON *image_routes_album_listing(const char *album_path, const char *decoded_al
         return NULL;
     }
 
-    // The thumbnails are ordinary entries of the directory being listed, so the
-    // directory is walked once and the names are matched in memory. Before this,
-    // every image was followed by a stat() to test whether its thumbnail existed,
-    // and each stat() makes FAT walk the whole directory again: listing an album of
-    // N photos cost N directory walks. On our device a 353-photo album stopped
-    // answering within 180 s; the single pass below answers in 0.62 s.
+    // Walk the directory once and match thumbnails in memory: a stat() per image
+    // makes FAT rescan the directory, which timed out on a 353-photo album.
     cJSON *response = cJSON_CreateArray();
     cJSON *thumbnails = cJSON_CreateArray();
     bool out_of_memory = !response || !thumbnails;
@@ -139,8 +131,7 @@ cJSON *image_routes_album_listing(const char *album_path, const char *decoded_al
                 out_of_memory = true;
             }
         } else if (strcasecmp(ext, ".jpg") == 0) {
-            // Thumbnails are only ever reported as belonging to an image, so
-            // collecting them all costs nothing when a stray .jpg is present.
+            // Only reported via their image, so a stray .jpg is harmless
             cJSON *name = cJSON_CreateString(entry->d_name);
             if (!name || !cJSON_AddItemToArray(thumbnails, name)) {
                 cJSON_Delete(name);
@@ -150,11 +141,8 @@ cJSON *image_routes_album_listing(const char *album_path, const char *decoded_al
     }
     closedir(dir);
 
-    // Each image's JPG thumbnail, whatever its own type, matched against the
-    // names collected above instead of probed with one stat() per image. The
-    // match follows the filesystem the way stat() did: FAT on the SD card
-    // ignores case, LittleFS and memfs do not (Photo.png and photo.png can both
-    // be there, each with its own thumbnail)
+    // FAT on the SD card ignores case; LittleFS and memfs do not (Photo.png and
+    // photo.png can both exist, each with its own thumbnail)
     if (!out_of_memory) {
         cJSON *image_obj;
         cJSON_ArrayForEach(image_obj, response)

@@ -19,8 +19,7 @@
 
 static const char *TAG = "ha_integration";
 
-// Accumulates the HTTP response body so we can read the rotation decision the
-// HA integration returns in the notify response.
+// Collects the notify response body, which carries HA's rotation decision
 typedef struct {
     char *buf;
     int cap;  // buffer size including the trailing NUL
@@ -42,11 +41,8 @@ static esp_err_t ha_http_event_handler(esp_http_client_event_t *evt)
     return ESP_OK;
 }
 
-// Whether Home Assistant's HTTPS (its URL's, or a redirect's from it) must
-// pass the CA bundle: one on a public name (Nabu Casa, a reverse proxy) is
-// reached across the internet, where the reply -- the rotation veto, a queued
-// install -- must not be forged. One on the local network may well have a
-// self-signed certificate, and is trusted like the rest of the LAN.
+// A public HA (Nabu Casa, reverse proxy) must pass the CA bundle so its reply
+// can't be forged; a LAN one may be self-signed and is trusted like the LAN.
 static bool ha_needs_verified_tls(const char *ha_url)
 {
     char host[256];
@@ -69,8 +65,7 @@ bool ha_is_configured(void)
 static esp_err_t ha_send_notification(const char *state, const char *log_message, int timeout_ms,
                                       bool *out_should_rotate, bool *out_install_update)
 {
-    // Default to rotating unless HA explicitly vetoes it, and to no install
-    // unless HA asks for one.
+    // Rotate unless HA vetoes it; install only if HA asks
     if (out_should_rotate != NULL) {
         *out_should_rotate = true;
     }
@@ -80,19 +75,16 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
 
     const char *ha_url = config_manager_get_ha_url();
 
-    // Check if HA URL is configured
     if (!ha_is_configured()) {
         ESP_LOGD(TAG, "HA URL not configured, skipping %s notification", state);
-        return ESP_OK;  // Not an error, just not configured
+        return ESP_OK;
     }
 
-    // Build the API endpoint URL (no query parameters)
     char url[512];
     snprintf(url, sizeof(url), "%s/api/esp32_photoframe/notify", ha_url);
 
     ESP_LOGI(TAG, "%s", log_message);
 
-    // Create JSON payload with device name and state
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) {
         ESP_LOGE(TAG, "Failed to create JSON object");
@@ -112,11 +104,9 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
         return ESP_FAIL;
     }
 
-    // Capture the response body only when the caller wants something from it.
     char resp_body[128] = {0};
     ha_response_buf_t rb = {.buf = resp_body, .cap = sizeof(resp_body), .len = 0};
 
-    // Configure HTTP client for JSON POST
     esp_http_client_config_t config = {
         .url = url,
         .method = HTTP_METHOD_POST,
@@ -135,11 +125,9 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
         return ESP_FAIL;
     }
 
-    // Set JSON content type and body
     esp_http_client_set_header(client, "Content-Type", "application/json");
     esp_http_client_set_post_field(client, json_str, strlen(json_str));
 
-    // Perform request
     esp_err_t err = esp_http_client_perform(client);
     int status_code = esp_http_client_get_status_code(client);
 
@@ -156,9 +144,8 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
         return ESP_FAIL;
     }
 
-    // Read the rotation decision and install request from the response, if
-    // requested. A successful call that omits or malforms "rotate" leaves the
-    // default (rotate); one without "install_update" asks for no install.
+    // A missing or malformed "rotate" keeps the default (rotate); a missing
+    // "install_update" means no install
     if ((out_should_rotate != NULL || out_install_update != NULL) && rb.len > 0) {
         cJSON *resp_json = cJSON_Parse(resp_body);
         if (resp_json != NULL) {

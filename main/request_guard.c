@@ -84,7 +84,7 @@ bool request_guard_host_allowed(const char *host, const char *const *own_names, 
     }
     const char *dot = strchr(name, '.');
     if (!dot) {
-        return true;  // single label, resolved only by the local network
+        return true;  // single label: resolved only on the local network
     }
     static const char *const private_suffixes[] = {".local",    ".lan",       ".home",
                                                    ".internal", ".home.arpa", ".localdomain"};

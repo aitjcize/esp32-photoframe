@@ -122,9 +122,8 @@ bool http_upload_parse_multipart(http_upload_recv_fn recv, void *ctx, int conten
         }
 
         if (!header_parsed) {
-            // The part's headers are parsed once they have all arrived:
-            // parsed early, each further read would open the file again and
-            // leak the handle. Searched only up to their end, not into data.
+            // Parse headers only once complete, or each read would reopen the
+            // file and leak the handle
             char *data_start = strstr(buf, "\r\n\r\n");
             if (data_start && data_start < buf + buf_len) {
                 *data_start = '\0';
@@ -146,14 +145,12 @@ bool http_upload_parse_multipart(http_upload_recv_fn recv, void *ctx, int conten
                         int name_len = filename_end - filename_start;
 
                         if (strcmp(current_field, "image") == 0) {
-                            // Capture original filename
                             strncpy(result->original_filename, filename_start,
                                     MIN(name_len, sizeof(result->original_filename) - 1));
                             result->original_filename[MIN(
                                 name_len, sizeof(result->original_filename) - 1)] = '\0';
 
                             if (require_png) {
-                                // Check PNG extension for image field
                                 char *ext = strrchr(result->original_filename, '.');
                                 if (!ext || (strcasecmp(ext, ".png") != 0 &&
                                              strcasecmp(ext, ".epdgz") != 0)) {
@@ -198,8 +195,7 @@ bool http_upload_parse_multipart(http_upload_recv_fn recv, void *ctx, int conten
             } else if (remaining == 0) {
                 break;
             } else if (buf_len >= MULTIPART_BUF_SIZE) {
-                // No end of the part headers in a full buffer: no reading
-                // further can find it, and nothing legitimate sends this much
+                // Part headers that fill the whole buffer can't be legitimate
                 if (fp)
                     fclose(fp);
                 free(buf);
@@ -339,12 +335,11 @@ void http_upload_url_decode(char *dst, const char *src, size_t dst_size)
     while (src[i] && j < dst_size - 1) {
         if (src[i] == '%' && isxdigit((unsigned char) src[i + 1]) &&
             isxdigit((unsigned char) src[i + 2])) {
-            // Convert hex to char; an invalid or cut-short escape is kept as text
+            // An invalid or cut-short escape is kept as text
             char hex[3] = {src[i + 1], src[i + 2], '\0'};
             dst[j++] = (char) strtol(hex, NULL, 16);
             i += 3;
         } else if (src[i] == '+') {
-            // '+' is also used for space in query strings
             dst[j++] = ' ';
             i++;
         } else {
@@ -374,13 +369,12 @@ bool http_upload_album_file_name(const char *original_filename, char *base, size
         int safe_len = MIN(base_len, (int) base_size - 1);
         snprintf(base, base_size, "%.*s", safe_len, original_filename);
     } else {
-        // Copy up to buffer size - 1 to ensure null termination
         strncpy(base, original_filename, base_size - 1);
         base[base_size - 1] = '\0';
     }
 
-    // The uploaded name becomes a file in the album: it must be one plain
-    // name, or "../../x.png" would be written outside the images folder
+    // Reject "../../x.png" and the like, which would land outside the images
+    // folder
     if (strpbrk(original_filename, "/\\") != NULL || !album_name_is_valid(base)) {
         return false;
     }

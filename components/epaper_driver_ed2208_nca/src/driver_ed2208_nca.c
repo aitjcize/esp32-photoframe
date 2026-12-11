@@ -16,8 +16,6 @@ static const char *TAG = "epaper_ed2208_nca";
 
 static epaper_config_t g_cfg;
 static spi_device_handle_t spi;
-// The panel's mirror (epaper_panel_t.mirror), set once at init; a refresh
-// reads it once
 static bool s_mirror = false;
 
 #ifdef CONFIG_PM_ENABLE
@@ -26,10 +24,10 @@ static esp_pm_lock_handle_t pm_lock = NULL;
 
 #define EPD_WIDTH 1200
 #define EPD_HEIGHT 1600
-// Packed pixel buffer size: 2 pixels per byte (4-bit color depth)
+// 4 bits per pixel
 #define EPD_BUF_SIZE (EPD_WIDTH / 2 * EPD_HEIGHT)
 
-// --- Initialization Data (from T133A01_Defines.h) ---
+// Init data from T133A01_Defines.h
 static const uint8_t PSR_V[] = {0xDF, 0x69};
 static const uint8_t PWR_V[] = {0x0F, 0x00, 0x28, 0x2C, 0x28, 0x38};
 static const uint8_t POF_V[] = {0x00};
@@ -50,51 +48,40 @@ static const uint8_t rb7DataBuf[] = {0x01};
 static const uint8_t rb0DataBuf[] = {0x01};
 static const uint8_t rb1DataBuf[] = {0x02};
 
-// --- Low-level SPI helpers ---
-
-// Clock out a command byte and its optional data. Caller owns the bus lock and
-// the CS lines; cmd_data / cmd_data_both are the entry points.
+// Caller owns the bus lock and the CS lines
 static void cmd_data_internal(uint8_t cmd, const uint8_t *data, size_t len)
 {
-    // Send Command
-    gpio_set_level(g_cfg.pin_dc, 0);  // DC low = command
+    gpio_set_level(g_cfg.pin_dc, 0);  // command
     spi_transaction_t t_cmd = {.length = 8, .tx_buffer = &cmd};
     spi_device_transmit(spi, &t_cmd);
 
-    // Send Data
     if (len > 0) {
-        gpio_set_level(g_cfg.pin_dc, 1);  // DC high = data
+        gpio_set_level(g_cfg.pin_dc, 1);  // data
         spi_transaction_t t_data = {.length = len * 8, .tx_buffer = data};
         spi_device_transmit(spi, &t_data);
     }
 }
 
-// Send a command with optional data bytes in a single CS window.
-// CS stays LOW for the entire command+data sequence, so hold the SPI bus for
-// it: the SD card shares this SPI2_HOST, and a transaction that wins the bus
-// between the command byte and its data gets clocked into the panel while CS
-// is still low. On the dual-CS E1004 that desyncs one controller and its half
-// of the panel then misses the update. Same reasoning as the pixel transfer in
-// nca_display(); this is the command path that fix left open.
+// Holds the bus for the whole CS window: an SD transaction slipping in between
+// command and data would be clocked into the panel and desync one controller.
 static void cmd_data(uint8_t cmd, const uint8_t *data, size_t len)
 {
     spi_device_acquire_bus(spi, portMAX_DELAY);
-    gpio_set_level(g_cfg.pin_cs, 0);  // CS low
+    gpio_set_level(g_cfg.pin_cs, 0);
     cmd_data_internal(cmd, data, len);
-    gpio_set_level(g_cfg.pin_cs, 1);  // CS high
+    gpio_set_level(g_cfg.pin_cs, 1);
     spi_device_release_bus(spi);
 }
 
-// Send a command targeting both controllers (CS1 LOW during the transfer).
-// Repeats cmd_data's CS handling instead of calling it: spi_device_acquire_bus
-// is not recursive, so nesting the two would deadlock the display task.
+// Sends to both controllers. Doesn't call cmd_data: spi_device_acquire_bus is
+// not recursive, so nesting would deadlock.
 static void cmd_data_both(uint8_t cmd, const uint8_t *data, size_t len)
 {
     spi_device_acquire_bus(spi, portMAX_DELAY);
     gpio_set_level(g_cfg.pin_cs1, 0);
-    gpio_set_level(g_cfg.pin_cs, 0);  // CS low
+    gpio_set_level(g_cfg.pin_cs, 0);
     cmd_data_internal(cmd, data, len);
-    gpio_set_level(g_cfg.pin_cs, 1);  // CS high
+    gpio_set_level(g_cfg.pin_cs, 1);
     gpio_set_level(g_cfg.pin_cs1, 1);
     spi_device_release_bus(spi);
     vTaskDelay(pdMS_TO_TICKS(10));
@@ -118,23 +105,19 @@ static void wait_busy(const char *label)
     }
 }
 
-// --- Hardware setup ---
-
 static void gpio_init(void)
 {
-    // Release any pad holds latched by a previous deep-sleep cycle
-    // (see epaper_enter_deepsleep) so gpio_config + gpio_set_level
-    // below can re-drive these pins.
+    // Release pad holds latched by epaper_enter_deepsleep
     gpio_hold_dis(g_cfg.pin_cs);
     gpio_hold_dis(g_cfg.pin_cs1);
     gpio_hold_dis(g_cfg.pin_dc);
     gpio_hold_dis(g_cfg.pin_rst);
 
-    // Set desired output levels BEFORE enabling output drivers to avoid glitches
-    gpio_set_level(g_cfg.pin_cs, 1);   // CS HIGH = deselected
-    gpio_set_level(g_cfg.pin_cs1, 1);  // CS1 HIGH = deselected
-    gpio_set_level(g_cfg.pin_dc, 0);   // DC LOW = command mode
-    gpio_set_level(g_cfg.pin_rst, 1);  // RST HIGH = not in reset
+    // Set levels before enabling the output drivers to avoid glitches
+    gpio_set_level(g_cfg.pin_cs, 1);
+    gpio_set_level(g_cfg.pin_cs1, 1);
+    gpio_set_level(g_cfg.pin_dc, 0);
+    gpio_set_level(g_cfg.pin_rst, 1);
 
     gpio_config_t out_conf = {
         .mode = GPIO_MODE_OUTPUT,
@@ -151,9 +134,6 @@ static void gpio_init(void)
     ESP_ERROR_CHECK_WITHOUT_ABORT(gpio_config(&in_conf));
 
     if (g_cfg.pin_enable >= 0) {
-        // Release any pad hold latched by a previous deep-sleep cycle
-        // (see epaper_enter_deepsleep) so gpio_config + gpio_set_level
-        // below can re-drive the enable pin.
         gpio_hold_dis(g_cfg.pin_enable);
         gpio_config_t en_conf = {
             .mode = GPIO_MODE_OUTPUT,
@@ -161,7 +141,7 @@ static void gpio_init(void)
         };
         ESP_ERROR_CHECK_WITHOUT_ABORT(gpio_config(&en_conf));
         gpio_set_level(g_cfg.pin_enable, 1);
-        vTaskDelay(pdMS_TO_TICKS(100));  // allow display power to stabilize
+        vTaskDelay(pdMS_TO_TICKS(100));  // let display power stabilize
     }
 }
 
@@ -185,20 +165,14 @@ static void hw_reset(void)
     vTaskDelay(pdMS_TO_TICKS(20));
 }
 
-// --- Display operations ---
-
-// The 13.3" panel has two gate driver ICs: CS selects the left half,
-// CS1 selects the right half. LOW = selected.
-// Commands 0xF0 through TRES go to both controllers (CS1 LOW).
-// Commands 0x74 and PWR through 0xB1 go to left controller only (CS1 HIGH).
+// Two driver ICs: CS selects the left half, CS1 the right (active low)
 static void send_init_sequence(void)
 {
     wait_busy("init");
 
-    // 0x74 — CS1 stays HIGH (left controller only)
+    // 0x74, and PWR through 0xB1 below, go to the left controller only
     cmd_data(0x74, r74DataBuf, sizeof(r74DataBuf));
 
-    // 0xF0 through TRES — both controllers
     cmd_data_both(0xF0, rf0DataBuf, sizeof(rf0DataBuf));
     cmd_data_both(0x00, PSR_V, sizeof(PSR_V));
     cmd_data_both(0x50, CDI_V, sizeof(CDI_V));
@@ -207,7 +181,6 @@ static void send_init_sequence(void)
     cmd_data_both(0xE3, PWS_V, sizeof(PWS_V));
     cmd_data_both(0x61, TRES_V, sizeof(TRES_V));
 
-    // PWR through 0xB1 — left controller only (CS1 stays HIGH)
     cmd_data(0x01, PWR_V, sizeof(PWR_V));
     vTaskDelay(pdMS_TO_TICKS(10));
     cmd_data(0xB6, rb6DataBuf, sizeof(rb6DataBuf));
@@ -224,7 +197,6 @@ static void send_init_sequence(void)
     vTaskDelay(pdMS_TO_TICKS(10));
 }
 
-// Convert 4-bit color index to hardware color value
 static uint8_t color_get(uint8_t c)
 {
     switch (c) {
@@ -241,14 +213,12 @@ static uint8_t color_get(uint8_t c)
     case 6:
         return 0x06;  // Green
     default:
-        return 0x01;  // Default to White
+        return 0x01;  // White
     }
 }
 
-// Fill line_buf with bytes [off, off + n) of a row as the panel gets them:
-// taken from the far end of the row with the pixels reversed when mirrored,
-// then mapped through color_get. Mirrored, the left controller thus gets the
-// right half of the picture and the right controller the left half.
+// Bytes [off, off + n) of a row as the panel gets them. Mirrored, they come
+// reversed from the far end, so each controller gets the opposite half.
 static void fill_line(uint8_t *line_buf, const uint8_t *row, size_t row_bytes, size_t off, size_t n,
                       bool mirror)
 {
@@ -262,8 +232,6 @@ static void fill_line(uint8_t *line_buf, const uint8_t *row, size_t row_bytes, s
         line_buf[i] = (color_get((b >> 4) & 0x0F) << 4) | color_get(b & 0x0F);
     }
 }
-
-// --- Public API ---
 
 static uint16_t nca_get_width(void)
 {
@@ -321,22 +289,17 @@ static void nca_display(uint8_t *image)
 
     ESP_LOGI(TAG, "Starting display update: %d bytes", EPD_BUF_SIZE);
 
-    // Reset and re-run the power/booster init before every refresh, as the
-    // ED2208-GCA driver does. Done once at boot only, the first refresh of a
-    // boot works and every later one runs through PON/DRF/POF with BUSY
-    // behaving normally yet leaves the picture unchanged: the panel's analog
-    // side is not re-armed after POF. A frame that deep-sleeps never saw
-    // this (every wake is a boot); one kept awake and rotated from Home
-    // Assistant or the web UI did (ha-esp32-photoframe #9).
+    // Re-init before every refresh: the analog side isn't re-armed after POF,
+    // so later refreshes leave the picture unchanged (ha-esp32-photoframe #9).
+    // Deep-sleeping frames never hit it, as every wake is a boot.
     hw_reset();
     send_init_sequence();
 
-    // CCSET — both controllers
+    // CCSET
     cmd_data_both(0xE0, CCSET_V_CUR, sizeof(CCSET_V_CUR));
 
     wait_busy("ccset");
 
-    // Split transfer: left half via CS, right half via CS1
     const bool mirror = s_mirror;
     uint16_t block_w_bytes = EPD_WIDTH / 2 / 2;  // 300 bytes (packed)
     uint16_t row_stride_bytes = EPD_WIDTH / 2;   // 600 bytes
@@ -347,25 +310,20 @@ static void nca_display(uint8_t *image)
         goto out;
     }
 
-    // Hold the SPI bus exclusively for the whole pixel transfer. CS/CS1 stay LOW
-    // across every per-row transmit below, so any other transaction on this
-    // shared bus (the SD card is on the same SPI2_HOST — e.g. a thumbnail being
-    // written, or the debug-log writer task) would be clocked into the panel too,
-    // desyncing the pixel stream: broken rows at the injection point and every
-    // row after it shifted. Acquiring the bus makes those SD accesses wait their
-    // turn instead of corrupting the frame. Released right after the transfer so
-    // the (multi-second) refresh wait below doesn't block the SD.
+    // Hold the shared bus for the whole pixel transfer, or SD traffic gets
+    // clocked into the panel and shifts every later row; released before the
+    // slow refresh wait.
     spi_device_acquire_bus(spi, portMAX_DELAY);
 
-    // --- Phase 1: CS (Left half) ---
+    // Left half
     gpio_set_level(g_cfg.pin_cs, 0);
 
-    gpio_set_level(g_cfg.pin_dc, 0);  // CMD
+    gpio_set_level(g_cfg.pin_dc, 0);
     uint8_t dtm_cmd = 0x10;
     spi_transaction_t t_dtm = {.length = 8, .tx_buffer = &dtm_cmd};
     spi_device_transmit(spi, &t_dtm);
 
-    gpio_set_level(g_cfg.pin_dc, 1);  // DATA
+    gpio_set_level(g_cfg.pin_dc, 1);
 
     for (uint16_t row = 0; row < EPD_HEIGHT; row++) {
         fill_line(line_buf, image + (size_t) row * row_stride_bytes, row_stride_bytes, 0,
@@ -375,13 +333,13 @@ static void nca_display(uint8_t *image)
     }
     gpio_set_level(g_cfg.pin_cs, 1);
 
-    // --- Phase 2: CS1 (Right half) ---
+    // Right half
     gpio_set_level(g_cfg.pin_cs1, 0);
 
-    gpio_set_level(g_cfg.pin_dc, 0);  // CMD
+    gpio_set_level(g_cfg.pin_dc, 0);
     spi_device_transmit(spi, &t_dtm);
 
-    gpio_set_level(g_cfg.pin_dc, 1);  // DATA
+    gpio_set_level(g_cfg.pin_dc, 1);
 
     for (uint16_t row = 0; row < EPD_HEIGHT; row++) {
         fill_line(line_buf, image + (size_t) row * row_stride_bytes, row_stride_bytes,
@@ -395,16 +353,13 @@ static void nca_display(uint8_t *image)
 
     free(line_buf);
 
-    // PON — both controllers
-    cmd_data_both(0x04, NULL, 0);
+    cmd_data_both(0x04, NULL, 0);  // PON
     wait_busy("power_on");
 
-    // DRF — both controllers
-    cmd_data_both(0x12, DRF_V, sizeof(DRF_V));
+    cmd_data_both(0x12, DRF_V, sizeof(DRF_V));  // DRF
     wait_busy("refresh");
 
-    // POF — both controllers
-    cmd_data_both(0x02, POF_V, sizeof(POF_V));
+    cmd_data_both(0x02, POF_V, sizeof(POF_V));  // POF
     wait_busy("power_off");
 
     ESP_LOGI(TAG, "Display update complete");
@@ -433,10 +388,8 @@ static void nca_enter_deepsleep(void)
     wait_busy("deepsleep");
 
     if (g_cfg.pin_enable >= 0) {
-        // Drive panel-facing GPIOs LOW before cutting VDD so they don't
-        // back-feed through the panel's ESD diodes once its rail drops to
-        // 0V. SPI peripheral pads (MOSI/SCLK) become Hi-Z in deep sleep
-        // and don't need handling.
+        // Drive panel-facing GPIOs low before cutting VDD so they don't
+        // back-feed through the panel's ESD diodes; MOSI/SCLK go Hi-Z on their own
         gpio_set_level(g_cfg.pin_cs, 0);
         gpio_set_level(g_cfg.pin_dc, 0);
         gpio_set_level(g_cfg.pin_rst, 0);
@@ -444,12 +397,9 @@ static void nca_enter_deepsleep(void)
             gpio_set_level(g_cfg.pin_cs1, 0);
         }
 
-        vTaskDelay(pdMS_TO_TICKS(100));       // Ensure display enters sleep before cutting power
-        gpio_set_level(g_cfg.pin_enable, 0);  // Cut power
-        // Latch the pads low so the rail stays cut and panel-facing
-        // signals stay grounded once the digital IO domain powers down
-        // during deep sleep, and arm deep-sleep hold so the latch
-        // survives into deep sleep. All calls are idempotent.
+        vTaskDelay(pdMS_TO_TICKS(100));  // let the panel enter sleep first
+        gpio_set_level(g_cfg.pin_enable, 0);
+        // Latch the pads low so they stay that way through deep sleep
         gpio_hold_en(g_cfg.pin_enable);
         gpio_hold_en(g_cfg.pin_cs);
         gpio_hold_en(g_cfg.pin_dc);

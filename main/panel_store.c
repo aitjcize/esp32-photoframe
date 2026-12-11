@@ -56,9 +56,8 @@ void panel_store_select(void)
         nvs_close(handle);
     }
 
-    // The panel picked in the web flasher wins: it was chosen for this flash.
-    // Its image is erased only once the choice is stored, so a boot cut short
-    // (or a failed write) takes it again rather than losing it.
+    // The web flasher's pick wins; it's erased only once stored, so an
+    // interrupted boot doesn't lose it
     char hint[PANEL_ID_MAX_LEN];
     if (panel_hint_read(hint, sizeof(hint))) {
         if (!epaper_panel_find(panels, count, hint)) {

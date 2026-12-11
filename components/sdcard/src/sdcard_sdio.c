@@ -43,7 +43,7 @@ esp_err_t sdcard_init(const sdcard_config_t *config)
     host.max_freq_khz = SDMMC_FREQ_HIGHSPEED;
 
     sdmmc_slot_config_t slot_config = SDMMC_SLOT_CONFIG_DEFAULT();
-    slot_config.width = 4;  // 4-bit mode
+    slot_config.width = 4;
     slot_config.clk = config->clk_pin;
     slot_config.cmd = config->cmd_pin;
     slot_config.d0 = config->d0_pin;

@@ -9,10 +9,8 @@
 
 static const char *TAG = "pcf8563_rtc";
 
-// PCF8563T I2C address
 #define PCF8563_I2C_ADDR 0x51
 
-// Register addresses
 #define PCF8563_REG_CONTROL_1 0x00
 #define PCF8563_REG_CONTROL_2 0x01
 #define PCF8563_REG_VL_SECONDS 0x02  // bit7 = VL (voltage low flag)
@@ -23,10 +21,9 @@ static const char *TAG = "pcf8563_rtc";
 #define PCF8563_REG_MONTHS 0x07  // bit7 = century (0=2000s, 1=1900s)
 #define PCF8563_REG_YEARS 0x08
 
-// Bit masks
-#define PCF8563_STOP_BIT 0x20     // STOP bit in Control_1
-#define PCF8563_VL_BIT 0x80       // Voltage Low flag in VL_Seconds register
-#define PCF8563_CENTURY_BIT 0x80  // Century bit in Months register
+#define PCF8563_STOP_BIT 0x20     // in Control_1
+#define PCF8563_VL_BIT 0x80       // Voltage-low flag in VL_Seconds
+#define PCF8563_CENTURY_BIT 0x80  // in Months; set = 1900s
 
 static bool rtc_initialized = false;
 static bool rtc_available = false;
@@ -58,7 +55,6 @@ esp_err_t pcf8563_init(i2c_master_bus_handle_t i2c_bus)
         return ret;
     }
 
-    // Read Control_1 to verify device presence
     uint8_t ctrl1;
     ret = i2c_master_transmit_receive(rtc_dev_handle, (uint8_t[]){PCF8563_REG_CONTROL_1}, 1, &ctrl1,
                                       1, pdMS_TO_TICKS(100));
@@ -69,7 +65,6 @@ esp_err_t pcf8563_init(i2c_master_bus_handle_t i2c_bus)
         return ret;
     }
 
-    // Clear STOP bit to ensure the clock is running
     ctrl1 &= ~PCF8563_STOP_BIT;
     uint8_t write_buf[2] = {PCF8563_REG_CONTROL_1, ctrl1};
     ret = i2c_master_transmit(rtc_dev_handle, write_buf, 2, pdMS_TO_TICKS(100));
@@ -106,26 +101,22 @@ esp_err_t pcf8563_read_time(time_t *time_out)
         return ret;
     }
 
-    // Check voltage low flag (time may be invalid after power loss)
     if (data[0] & PCF8563_VL_BIT) {
         ESP_LOGW(TAG, "PCF8563T VL flag set - time may be invalid after power loss");
         return ESP_ERR_INVALID_STATE;
     }
 
-    // The registers hold UTC (see pcf8563_write_time); timegm() reads them
-    // back without consulting the TZ rule, so the DST rule for the stored
-    // date never enters into it.
+    // The registers hold UTC; timegm() keeps the DST rule out of it
     struct tm timeinfo = {0};
     timeinfo.tm_sec = bcd_to_dec(data[0] & 0x7F);
     timeinfo.tm_min = bcd_to_dec(data[1] & 0x7F);
     timeinfo.tm_hour = bcd_to_dec(data[2] & 0x3F);
     timeinfo.tm_mday = bcd_to_dec(data[3] & 0x3F);
     timeinfo.tm_wday = bcd_to_dec(data[4] & 0x07);
-    timeinfo.tm_mon = bcd_to_dec(data[5] & 0x1F) - 1;  // tm_mon is 0-11
+    timeinfo.tm_mon = bcd_to_dec(data[5] & 0x1F) - 1;
 
-    // Century bit: 0 = 2000s, 1 = 1900s
     int century = (data[5] & PCF8563_CENTURY_BIT) ? 1900 : 2000;
-    timeinfo.tm_year = bcd_to_dec(data[6]) + century - 1900;  // years since 1900
+    timeinfo.tm_year = bcd_to_dec(data[6]) + century - 1900;
 
     *time_out = timegm(&timeinfo);
 
@@ -148,9 +139,7 @@ esp_err_t pcf8563_write_time(time_t time_in)
         return ESP_ERR_NOT_FOUND;
     }
 
-    // Store UTC, not local time: a local wall clock carries the DST offset of
-    // the moment it was written, and reads back an hour off once the rule
-    // flips (#121). See rtc_driver_pcf85063 for the same change.
+    // Store UTC: local time reads back an hour off once the DST rule flips (#121)
     struct tm timeinfo;
     gmtime_r(&time_in, &timeinfo);
 

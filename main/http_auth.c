@@ -5,12 +5,10 @@
 #include <string.h>
 #include <strings.h>
 
-// Kept free of ESP-IDF headers (including mbedtls) so the whole credential
-// path can be exercised by host tests rather than only on device.
+// Free of ESP-IDF headers (mbedtls too) so host tests cover the credential path
 
 #define BASIC_PREFIX "Basic "
-// "username:password" for the longest password we accept, plus room for a
-// generous username. Anything longer cannot be a credential we would match.
+// "username:password" with the longest password plus a generous username
 #define DECODED_MAX 192
 
 static int b64_value(char c)
@@ -28,9 +26,8 @@ static int b64_value(char c)
     return -1;
 }
 
-// Decodes standard base64 into out (NUL-terminated). Returns the decoded
-// length, or -1 on any malformed input or overflow. Rejects embedded NULs so a
-// truncated credential cannot compare equal to a shorter secret.
+// NUL-terminates out. Returns the decoded length, or -1 if malformed or too long. Rejects embedded
+// NULs so a truncated credential can't match a shorter secret.
 static int b64_decode(const char *in, char *out, size_t out_size)
 {
     uint32_t acc = 0;
@@ -39,7 +36,7 @@ static int b64_decode(const char *in, char *out, size_t out_size)
 
     for (const char *p = in; *p != '\0'; p++) {
         if (*p == '=') {
-            break;  // padding: nothing meaningful follows
+            break;  // padding
         }
         int v = b64_value(*p);
         if (v < 0) {
@@ -61,7 +58,7 @@ static int b64_decode(const char *in, char *out, size_t out_size)
     return (int) written;
 }
 
-// Length-safe, data-independent comparison.
+// Length-safe and data-independent
 static bool constant_time_equal(const char *a, const char *b)
 {
     size_t alen = strlen(a);
@@ -90,17 +87,14 @@ bool http_auth_header_matches(const char *auth_header, const char *expected)
         return false;
     }
 
-    // "username:password" -- the username is not checked. A password may
-    // itself contain ':', so split on the first one only.
+    // The username isn't checked. The password may contain ':', so split on the
+    // first one.
     const char *sep = strchr(decoded, ':');
     if (sep == NULL) {
         return false;
     }
     return constant_time_equal(sep + 1, expected);
 }
-
-// ---------------------------------------------------------------------------
-// Brute-force limiter
 
 #define LIMITER_SLOTS 8
 
@@ -114,7 +108,7 @@ typedef struct {
 
 static limiter_slot_t s_slots[LIMITER_SLOTS];
 
-// Wrong passwords from every client together (see http_auth.h)
+// Wrong passwords from all clients together
 static uint32_t s_global_failures;
 static int64_t s_global_window_start_ms;
 static int64_t s_global_locked_until_ms;
@@ -229,9 +223,8 @@ void http_auth_limiter_record(const uint8_t *addr, bool success, int64_t now_ms)
     }
 
     if (slot == NULL) {
-        // Take a free slot, else evict the client seen least recently that
-        // isn't locked out: rotating addresses must not free a locked one. With
-        // every slot locked, this client is held by the global budget alone.
+        // Never evict a locked-out client, so rotating addresses can't free
+        // one; with every slot locked, the global budget alone holds this one
         for (int i = 0; i < LIMITER_SLOTS; i++) {
             limiter_slot_t *s = &s_slots[i];
             if (!s->used) {

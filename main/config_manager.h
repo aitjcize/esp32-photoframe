@@ -77,16 +77,14 @@ bool config_manager_get_hotspot_qr_pending(void);
 // Device API password
 // ============================================================================
 
-/**
- * @brief Set the password guarding the device's own HTTP API. Empty disables
- *        authentication, which is the default.
- * @return ESP_OK once stored; ESP_ERR_INVALID_SIZE if longer than
- *         HTTP_PASSWORD_MAX_LEN - 1 bytes; an NVS error if it could not be
- *         persisted, in which case the previous password stays in effect.
- */
+// Set the password guarding the device's own HTTP API. Empty disables
+//        authentication, which is the default.
+// @return ESP_OK once stored; ESP_ERR_INVALID_SIZE if longer than
+//         HTTP_PASSWORD_MAX_LEN - 1 bytes; an NVS error if it could not be
+//         persisted, in which case the previous password stays in effect.
 esp_err_t config_manager_set_http_password(const char *password);
 
-/** @brief Current HTTP API password; empty string when authentication is off. */
+// Current HTTP API password; empty string when authentication is off.
 const char *config_manager_get_http_password(void);
 
 // ============================================================================

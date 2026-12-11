@@ -45,9 +45,8 @@
 
 static const char *TAG = "utils";
 
-// Last image fetch error, shown on the auto-rotate UI. Persisted to NVS so it
-// survives deep sleep — a fetch fails right before the device sleeps again, and
-// the in-memory copy would otherwise be lost by the next boot.
+// Shown on the auto-rotate UI. Persisted to NVS: a fetch usually fails right
+// before the device sleeps, and the in-memory copy would be lost.
 static char last_fetch_error[256] = {0};
 static bool last_fetch_error_loaded = false;
 
@@ -70,7 +69,7 @@ static void last_fetch_error_load(void)
 
 void utils_set_last_fetch_error(const char *error)
 {
-    last_fetch_error_load();  // make sure the current value is known before diffing
+    last_fetch_error_load();
 
     char next[sizeof(last_fetch_error)];
     if (error) {
@@ -81,7 +80,7 @@ void utils_set_last_fetch_error(const char *error)
     }
 
     if (strcmp(next, last_fetch_error) == 0) {
-        return;  // unchanged — avoid a redundant NVS write on every rotation
+        return;  // avoid an NVS write on every rotation
     }
     strcpy(last_fetch_error, next);
 
@@ -103,9 +102,8 @@ const char *utils_get_last_fetch_error(void)
     return last_fetch_error;
 }
 
-// Seconds the server asked us to stay awake after rotating (X-Post-Rotate-Wait-Sec
-// on the image response) so it can pull our config. Set by the image fetch's HTTP
-// event handler, read by the wake flow. Reset at the start of each fetch.
+// From X-Post-Rotate-Wait-Sec: stay awake after rotating so the server can pull
+// our config. Reset at the start of each fetch.
 static int post_rotate_wait_sec = 0;
 
 int utils_get_post_rotate_wait_sec(void)
@@ -113,16 +111,15 @@ int utils_get_post_rotate_wait_sec(void)
     return post_rotate_wait_sec;
 }
 
-// Context for HTTP event handler
 typedef struct {
     FILE *file;
     int total_read;
     char *content_type;
-    char *thumbnail_url;     // Optional thumbnail URL from X-Thumbnail-URL header
-    char *config_payload;    // Optional config JSON from X-Config-Payload header
-    char *etag;              // Optional ETag buffer (HTTP_ETAG_MAX_LEN bytes) for 304 caching
-    char *image_id;          // Optional X-Image-Id (DOWNLOAD_IMAGE_ID_MAX_LEN + 1 bytes)
-    bool tls_verify_failed;  // The server's certificate was rejected by this attempt's trust anchor
+    char *thumbnail_url;     // X-Thumbnail-URL, optional
+    char *config_payload;    // X-Config-Payload, optional
+    char *etag;              // optional, HTTP_ETAG_MAX_LEN bytes
+    char *image_id;          // X-Image-Id, optional, DOWNLOAD_IMAGE_ID_MAX_LEN + 1 bytes
+    bool tls_verify_failed;  // rejected by this attempt's trust anchor
 } download_context_t;
 
 _Static_assert(TLS_ERR_X509_CERT_VERIFY_FAILED == -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED,
@@ -130,7 +127,6 @@ _Static_assert(TLS_ERR_X509_CERT_VERIFY_FAILED == -MBEDTLS_ERR_X509_CERT_VERIFY_
 _Static_assert(TLS_ERR_X509_FATAL_ERROR == -MBEDTLS_ERR_X509_FATAL_ERROR,
                "tls_error.h out of step with mbedtls");
 
-// HTTP event handler to write data to file
 static esp_err_t http_event_handler(esp_http_client_event_t *evt)
 {
     download_context_t *ctx = (download_context_t *) evt->user_data;
@@ -158,10 +154,8 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
         if (ctx->file) {
             fwrite(evt->data, 1, evt->data_len, ctx->file);
             ctx->total_read += evt->data_len;
-            // The SD write path busy-polls SPI; on a fast link this handler
-            // can run back-to-back for seconds, and together with another
-            // busy task it starves the IDLE watchdog. Yield at every 32 KB
-            // boundary so the idle task gets a window.
+            // SD writes busy-poll SPI and can starve the IDLE watchdog on a
+            // fast link; yield every 32 KB
             if ((ctx->total_read >> 15) != ((ctx->total_read - evt->data_len) >> 15)) {
                 vTaskDelay(1);
             }
@@ -171,7 +165,6 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
         if (strcasecmp(evt->header_key, "Content-Type") == 0) {
             snprintf(ctx->content_type, 128, "%s", evt->header_value);
         } else if (strcasecmp(evt->header_key, "X-Thumbnail-URL") == 0) {
-            // Capture thumbnail URL if provided by server (case-insensitive)
             if (ctx->thumbnail_url && strlen(evt->header_value) > 0) {
                 strncpy(ctx->thumbnail_url, evt->header_value, 511);
                 ctx->thumbnail_url[511] = '\0';
@@ -183,15 +176,12 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
                 ESP_LOGW(TAG, "Ignoring unusable X-Image-Id");
             }
         } else if (strcasecmp(evt->header_key, "X-Config-Payload") == 0) {
-            // Capture config payload for remote sync
             if (ctx->config_payload && strlen(evt->header_value) > 0) {
                 strncpy(ctx->config_payload, evt->header_value, 2047);
                 ctx->config_payload[2047] = '\0';
                 ESP_LOGI(TAG, "Config payload received from server");
             }
         } else if (strcasecmp(evt->header_key, "X-Post-Rotate-Wait-Sec") == 0) {
-            // Server wants us to stay awake after rotating so it can pull our
-            // config. Clamp to our own maximum regardless of what it asks for.
             int wait = atoi(evt->header_value);
             if (wait < 0) {
                 wait = 0;
@@ -213,20 +203,15 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
     return ESP_OK;
 }
 
-// Download `url` into CURRENT_UPLOAD_PATH with retries. On HTTP 304 sets
-// *not_modified and returns ESP_OK with nothing downloaded. On success,
-// detects the image format (falling back to the Content-Type header) and
-// hands out the optional thumbnail URL and remote-config payload the server
-// sent along, and the response ETag (heap strings, caller frees; NULL/empty
-// when absent). image_id (DOWNLOAD_IMAGE_ID_MAX_LEN + 1 bytes) gets a valid
-// X-Image-Id, or "".
+// Downloads into CURRENT_UPLOAD_PATH with retries; on 304 sets *not_modified.
+// The thumbnail URL, config payload and ETag outputs are heap strings the
+// caller frees. image_id gets a valid X-Image-Id, or "".
 static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trigger,
                                         bool *not_modified, image_format_t *format,
                                         char **thumbnail_url_out, char **config_payload_out,
                                         char **etag_out, char *image_id)
 {
-    // Reset per-fetch; the HTTP event handler sets it if the server sends the
-    // X-Post-Rotate-Wait-Sec header (on either a 200 or a 304 response).
+    // Set by the header on either a 200 or a 304
     post_rotate_wait_sec = 0;
 
     const char *temp_upload_path = CURRENT_UPLOAD_PATH;
@@ -246,7 +231,6 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
     *config_payload_out = NULL;
     *etag_out = NULL;
 
-    // Allocate buffers once before retry loop
     thumbnail_url_buffer = calloc(512, 1);
     content_type = calloc(128, 1);
     config_payload_buffer = calloc(2048, 1);
@@ -254,8 +238,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
 
     if (!content_type || !thumbnail_url_buffer || !config_payload_buffer || !etag_buffer) {
         ESP_LOGE(TAG, "Failed to allocate memory for download context");
-        // Every failure leaves its own reason, so /api/rotate and the UI
-        // never report an older one.
+        // Every failure sets its own reason, so the UI never shows a stale one
         utils_set_last_fetch_error("Out of memory");
         free(content_type);
         free(thumbnail_url_buffer);
@@ -264,26 +247,17 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
         return ESP_FAIL;
     }
 
-    // Retry loop. A retry only starts while the fetch is still inside its time
-    // budget: quick failures (connection refused, a server hiccup) get their
-    // retries, but after a slow attempt on a weak link -- where each try can take
-    // a minute or more -- another one mostly spends battery on the same result
-    // (#121).
+    // Retries only within the time budget: after a slow attempt on a weak link
+    // another one mostly spends battery on the same result (#121)
     int64_t fetch_start_us = esp_timer_get_time();
-    // A pinned CA is tried first. When it rejects the server, the built-in CA
-    // bundle gets a turn: the server may have moved to a publicly trusted
-    // certificate, or its CA renewed under another intermediate, which Let's
-    // Encrypt does at random (#142). If the bundle accepts, the pin has
-    // outlived its purpose and is dropped. A server neither accepts is never
-    // pinned here: trust is only ever granted from the owner's own request
-    // (saving the URL, POST /api/trust-certificate), never to whoever answers
-    // a fetch.
+    // A rejected pin falls back to the CA bundle (e.g. a Let's Encrypt
+    // intermediate change, #142), and is dropped if the bundle accepts. Trust
+    // is only ever granted by the owner's request, never by a fetch.
     enum { TRUST_PIN, TRUST_BUNDLE } trust;
     size_t pinned_cert_len = 0;
     bool had_pin = config_manager_has_ca_cert();
     bool pin_rejected = false;
-    // Which pin was rejected: a config request can replace it while this
-    // fetch is still running, and that one must survive.
+    // A config request may replace the pin mid-fetch; the new one must survive
     uint32_t rejected_pin_generation = 0;
     char tls_err_msg[256] = {0};
     trust = had_pin ? TRUST_PIN : TRUST_BUNDLE;
@@ -291,8 +265,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
     int attempts = 0;
     for (int retry = 0; retry < max_retries; retry++) {
         if (retry > 0) {
-            // Count the delay below too: the next attempt must start inside
-            // the budget, not merely the wait before it.
+            // The next attempt itself must start inside the budget
             int elapsed_ms = (int) ((esp_timer_get_time() - fetch_start_us) / 1000);
             if (elapsed_ms + FETCH_RETRY_DELAY_MS >= FETCH_RETRY_BUDGET_MS) {
                 ESP_LOGW(TAG, "Not retrying: fetch already took %d ms (budget %d ms)", elapsed_ms,
@@ -308,10 +281,9 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
         FILE *file = fopen(temp_upload_path, "wb");
         if (!file) {
             ESP_LOGE(TAG, "Failed to open file for writing: %s", temp_upload_path);
-            continue;  // Try again
+            continue;
         }
 
-        // Clear buffers for this retry
         memset(content_type, 0, 128);
         memset(config_payload_buffer, 0, 2048);
         memset(etag_buffer, 0, HTTP_ETAG_MAX_LEN);
@@ -327,9 +299,8 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
 
         esp_http_client_config_t config = {
             .url = url,
-            // Per socket operation (connect, and each wait for more data), not
-            // for the whole transfer: a slow-but-moving download still
-            // completes, a stalled one is abandoned in FETCH_IO_TIMEOUT_MS.
+            // Per socket operation, not the whole transfer: a slow-but-moving
+            // download completes, a stalled one is abandoned
             .timeout_ms = FETCH_IO_TIMEOUT_MS,
             .event_handler = http_event_handler,
             .user_data = &ctx,
@@ -337,8 +308,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             .user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
             .buffer_size_tx = 2048,
         };
-        // The request keeps its own copy of the pin: a config request can
-        // replace (and free) the stored one while the download runs.
+        // Own copy: a config request can free the stored pin mid-download
         uint8_t *pinned_cert = NULL;
         uint32_t pin_generation = 0;
         if (trust == TRUST_PIN) {
@@ -366,25 +336,21 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             ESP_LOGE(TAG, "Failed to initialize HTTP client");
             free(pinned_cert);
             fclose(file);
-            continue;  // Try again
+            continue;
         }
 
-        // Add Authorization Bearer header if access token is configured
         const char *access_token = config_manager_get_access_token();
         if (access_token && strlen(access_token) > 0) {
-            char auth_header[ACCESS_TOKEN_MAX_LEN + 20];  // "Bearer " + token + null terminator
+            char auth_header[ACCESS_TOKEN_MAX_LEN + 20];
             snprintf(auth_header, sizeof(auth_header), "Bearer %s", access_token);
             esp_http_client_set_header(client, "Authorization", auth_header);
             ESP_LOGI(TAG, "Added Authorization Bearer header (token length: %zu)",
                      strlen(access_token));
         }
 
-        // Add custom HTTP header if configured (will not override Authorization if already set by
-        // access token)
         const char *header_key = config_manager_get_http_header_key();
         const char *header_value = config_manager_get_http_header_value();
         if (header_key && strlen(header_key) > 0 && header_value && strlen(header_value) > 0) {
-            // Skip if trying to set Authorization header when access token is already set
             if (strcasecmp(header_key, "Authorization") == 0 && access_token &&
                 strlen(access_token) > 0) {
                 ESP_LOGW(TAG,
@@ -395,10 +361,8 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             }
         }
 
-        // Tell the server what asked for this picture (schedule, button, API)
         esp_http_client_set_header(client, "X-Rotation-Trigger", rotation_trigger_name(trigger));
 
-        // Add display resolution and orientation headers
         char width_str[16];
         char height_str[16];
         snprintf(width_str, sizeof(width_str), "%d", BOARD_HAL_DISPLAY_WIDTH);
@@ -412,25 +376,19 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             config_manager_get_display_orientation() == DISPLAY_ORIENTATION_LANDSCAPE ? "landscape"
                                                                                       : "portrait");
 
-        // Add firmware version header
         const esp_app_desc_t *app_desc = esp_app_get_description();
         esp_http_client_set_header(client, "X-Firmware-Version", app_desc->version);
 
-        // Add If-None-Match with stored ETag to enable 304 Not Modified responses.
-        // Server may return an opaque ETag header on the previous 200; we echo it
-        // back so the server can short-circuit with 304 when content is unchanged.
         const char *stored_etag = config_manager_get_image_etag();
         if (stored_etag && stored_etag[0] != '\0') {
             esp_http_client_set_header(client, "If-None-Match", stored_etag);
         }
 
-        // Add config timestamp for remote sync
         char config_ts[24];
         snprintf(config_ts, sizeof(config_ts), "%lld",
                  (long long) config_manager_get_config_last_updated());
         esp_http_client_set_header(client, "X-Config-Last-Updated", config_ts);
 
-        // Add processing settings as JSON header
         processing_settings_t proc_settings;
         if (processing_settings_load(&proc_settings) != ESP_OK) {
             processing_settings_get_defaults(&proc_settings);
@@ -441,7 +399,6 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             free(settings_json);
         }
 
-        // Add color palette as JSON header
         color_palette_t palette;
         if (color_palette_load(&palette) != ESP_OK) {
             color_palette_get_defaults(&palette);
@@ -452,13 +409,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             free(palette_json);
         }
 
-        // Report the battery level, but only when it is actually known.
-        // board_hal_get_battery_percent() answers -1 when it has no reading,
-        // and that sentinel was going out on the wire, where the server drops
-        // it (it only records 0..100) -- indistinguishable from a frame that
-        // never reported at all, which is how #123 looked from the outside.
-        // Omitting the header instead makes absence unambiguously mean
-        // "unknown" for any consumer.
+        // Omitted when unknown (-1), so absence means "unknown" (#123)
         int battery_percent = board_hal_get_battery_percent();
         if (battery_percent >= 0 && battery_percent <= 100) {
             char batt_str[4];
@@ -466,8 +417,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             esp_http_client_set_header(client, "X-Battery-Percentage", batt_str);
         }
 
-        // Report the ambient sensor the same way (#157): only boards with a
-        // sensor that answered send the headers, so absence means "none".
+        // Likewise only from a sensor that answered (#157)
         float temperature, humidity;
         if (board_hal_get_temperature(&temperature) == ESP_OK &&
             board_hal_get_humidity(&humidity) == ESP_OK) {
@@ -499,9 +449,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             pin_rejected = false;
         }
 
-        // 304 Not Modified: server confirmed the cached image is still current.
-        // eInk retains the last rendered image without power, so skip the refresh
-        // entirely and return early — no download body, no decode, no repaint.
+        // eInk keeps the last image without power, so a 304 needs no refresh
         if (err == ESP_OK && status_code == 304) {
             ESP_LOGI(TAG, "HTTP 304 Not Modified — skipping refresh");
             unlink(temp_upload_path);
@@ -514,15 +462,13 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             return ESP_OK;
         }
 
-        // Check if download was successful
         if (err == ESP_OK && status_code == 200 && total_downloaded > 0) {
             ESP_LOGI(TAG, "Downloaded %d bytes (content_length: %d), content_type: %s in %d ms",
                      total_downloaded, content_length, content_type,
                      (int) ((esp_timer_get_time() - fetch_start_us) / 1000));
-            break;  // Success, exit retry loop
+            break;
         }
 
-        // Log the error for this attempt
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "HTTP request failed: %s", esp_err_to_name(err));
         } else if (status_code != 200) {
@@ -531,7 +477,6 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             ESP_LOGE(TAG, "No data downloaded from URL");
         }
 
-        // Clean up failed download (don't free content_type - it's reused across retries)
         unlink(temp_upload_path);
 
         if (ctx.tls_verify_failed) {
@@ -552,20 +497,15 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             break;
         }
 
-        // A 4xx is the server's verdict on this request (bad URL, bad token,
-        // 429 telling us to slow down); asking again 3 s later only spends
-        // battery on the same answer (#121, #134). 5xx and transport errors
-        // still get their retries.
+        // A 4xx won't change on retry (#121, #134); 5xx and transport errors retry
         if (err == ESP_OK && status_code >= 400 && status_code < 500) {
             ESP_LOGW(TAG, "HTTP %d will not change on retry; giving up", status_code);
             break;
         }
     }
-    // Check final result after all retries
     if (err != ESP_OK || status_code != 200 || total_downloaded <= 0) {
         ESP_LOGE(TAG, "Failed to download image after %d attempt(s) in %d ms", attempts,
                  (int) ((esp_timer_get_time() - fetch_start_us) / 1000));
-        // Store descriptive error for UI display
         char err_msg[256];
         if (tls_err_msg[0] != '\0') {
             snprintf(err_msg, sizeof(err_msg), "%s", tls_err_msg);
@@ -590,15 +530,11 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
         return ESP_FAIL;
     }
 
-    // The ETag from this 200 (empty if the server sent none) goes back to the
-    // caller, which persists it only once the image is on the panel. Storing
-    // it here meant a failed decode or display was followed by a 304 on the
-    // next wake -- "unchanged", so no refresh -- and the frame stayed stuck
-    // on the previous picture until the server's image changed (#134).
+    // Persisted by the caller only once the image is on the panel, or a failed
+    // display would be followed by 304s forever (#134)
     *etag_out = etag_buffer;
 
-    // Detect format regardless of Content-Type (which might be unreliable),
-    // falling back to the header only when the magic-byte check fails
+    // Content-Type may be unreliable; it's only the fallback
     *format = image_processor_detect_format(temp_upload_path);
     if (*format == IMAGE_FORMAT_UNKNOWN) {
         if (strcmp(content_type, "image/bmp") == 0)
@@ -615,12 +551,8 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
     return ESP_OK;
 }
 
-// Fetch the server-provided thumbnail into its staging file; returns whether
-// it now holds a thumbnail for the image being displayed. It takes the
-// .current.jpg slot only once the panel shows that image (see
-// fetch_promote_thumbnail): until then the slot still previews the picture
-// the panel keeps if the decode or display fails, and /api/current_image must
-// go on serving that one, not the thumbnail of a picture that never showed.
+// Into a staging file: .current.jpg keeps previewing the panel's picture until
+// the new one shows (fetch_promote_thumbnail)
 static bool fetch_download_thumbnail(const char *thumbnail_url)
 {
     ESP_LOGI(TAG, "Downloading thumbnail from: %s", thumbnail_url);
@@ -647,9 +579,8 @@ static bool fetch_download_thumbnail(const char *thumbnail_url)
         .max_redirection_count = 5,
         .user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
     };
-    // Trusted like the image fetch, since this request carries the same token
-    // and header: the image server's pin when the thumbnail is on that server,
-    // otherwise the CA bundle. (Naming no trust at all would be refused.)
+    // It carries the same token, so it's verified like the image fetch: the
+    // pin on the image server, otherwise the CA bundle (no trust is refused)
     uint8_t *thumb_pin = NULL;
     const char *image_url = config_manager_get_image_url();
     size_t pin_len = 0;
@@ -679,9 +610,6 @@ static bool fetch_download_thumbnail(const char *thumbnail_url)
         return false;
     }
 
-    // Authenticate the thumbnail fetch the same way as the image fetch --
-    // the X-Thumbnail-URL is served by the same host, which may be
-    // token-gated.
     const char *thumb_token = config_manager_get_access_token();
     if (thumb_token && strlen(thumb_token) > 0) {
         char thumb_auth[ACCESS_TOKEN_MAX_LEN + 20];
@@ -712,8 +640,7 @@ static bool fetch_download_thumbnail(const char *thumbnail_url)
     return false;
 }
 
-// Move the staged thumbnail into the .current.jpg slot. Call only once the
-// panel shows its image. Returns whether the slot now holds it.
+// Call only once the panel shows its image
 static bool fetch_promote_thumbnail(void)
 {
     unlink(CURRENT_JPG_PATH);
@@ -725,9 +652,7 @@ static bool fetch_promote_thumbnail(void)
     return true;
 }
 
-// Apply a remote config payload received from the server. Expected
-// structure: { "config": {...}, "processing_settings": {...},
-// "color_palette": {...} }
+// { "config": {...}, "processing_settings": {...}, "color_palette": {...} }
 static void fetch_apply_remote_config(const char *config_payload)
 {
     cJSON *payload = cJSON_Parse(config_payload);
@@ -777,8 +702,7 @@ static bool path_exists(const char *path)
     return stat(path, &st) == 0;
 }
 
-// Whether a download belongs in the Downloads album: saving is on, and a
-// photo the server names by X-Image-Id isn't there already
+// Saving is on, and the X-Image-Id photo isn't there already
 static bool fetch_should_save_to_album(const char *image_id)
 {
     if (!storage_has_persistent_storage() || !config_manager_get_save_downloaded_images()) {
@@ -793,12 +717,9 @@ static bool fetch_should_save_to_album(const char *image_id)
     return true;
 }
 
-// Stream a downloaded PNG/JPG straight to the display -- no processed file
-// and no process-to-file round-trip (the old flow zlib-encoded a panel-size
-// PNG only for show_image to re-decode it). A pre-processed PNG displays in
-// a single validating decode; anything else is processed. With album saving
-// on, the finished 4bpp frame is snapshotted to the album as .epdgz right
-// after the refresh, while the display mutex is still held.
+// Streams a PNG/JPG straight to the display; a pre-processed PNG needs only a
+// validating decode. With album saving on, the frame is snapshotted to the
+// album as .epdgz under the display mutex.
 static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnail_downloaded,
                                       const char *image_id)
 {
@@ -811,8 +732,7 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
     bool persistent = storage_has_persistent_storage();
     bool save_to_album = fetch_should_save_to_album(image_id);
 
-    // Album paths are decided before display so the current-image link
-    // records the final logical name atomically with the refresh
+    // Decided before display so the current-image link is set with the refresh
     char album_image_path[512] = {0};
     char album_thumb_path[512] = {0};
     if (save_to_album) {
@@ -831,13 +751,10 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
         }
     }
 
-    // An album .epdgz has no browser-renderable preview unless a thumbnail
-    // exists (downloaded, or the JPG original); without one, the
-    // current-image link points at the kept original instead
+    // Without a preview, the current-image link points at the kept original
     bool album_has_preview = thumbnail_downloaded || image_format == IMAGE_FORMAT_JPG;
 
-    // JPG sources are read into RAM up front so the original file is free
-    // to be staged as the album preview before display
+    // Read into RAM so the JPG file can be staged as the album preview
     uint8_t *file_buffer = NULL;
     size_t file_size = 0;
     if (image_format == IMAGE_FORMAT_JPG) {
@@ -849,20 +766,13 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
             return read_err;
         }
         if (!persistent) {
-            // MemFS-backed source lives in PSRAM; drop the file now that
-            // the compressed copy exists
+            // MemFS lives in PSRAM; drop the file now that a copy exists
             unlink(temp_upload_path);
         }
     }
 
-    // Stage the album preview BEFORE display: end_rgb_stream publishes the
-    // album link under the display mutex, and the link's .jpg sibling must
-    // already exist at that moment or /api/current_image can 404
-    // (transiently, or permanently if the move fails).
-    //
-    // Everything else waits: a downloaded thumbnail sits in its staging file
-    // and the .current.jpg slot keeps previewing the picture on the panel,
-    // which is what /api/current_image must serve if the display fails.
+    // The album preview must exist before end_rgb_stream publishes the link,
+    // or /api/current_image can 404. Everything else waits for the display.
     bool thumb_staged = thumbnail_downloaded;
     bool preview_staged = false;
     if (save_to_album && album_has_preview) {
@@ -878,9 +788,7 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
         }
     }
 
-    // The fallback name is what end_rgb_stream publishes -- atomically,
-    // under the display mutex -- if the album snapshot fails, matching the
-    // keep-original disposal below
+    // Published instead if the album snapshot fails
     const char *fallback_name =
         (persistent && image_format == IMAGE_FORMAT_JPG) ? temp_jpg_path : temp_png_path;
 
@@ -892,8 +800,6 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
 
     esp_err_t err;
     if (image_format == IMAGE_FORMAT_PNG) {
-        // File-backed fused path: no RAM copy of the download; MemFS
-        // sources are released as soon as processing copies them
         err = display_flow_stream_file(temp_upload_path, image_format, algo, &pub, !persistent);
     } else {
         err = image_processor_process_to_display(file_buffer, file_size, image_format, algo, &pub);
@@ -901,21 +807,17 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
     }
 
     if (err == ESP_ERR_NOT_FINISHED) {
-        // Displayed, but the album snapshot failed (e.g. storage full):
-        // end_rgb_stream already published the fallback name; fall back to
-        // the keep-original disposal so that name resolves
+        // Displayed, but the album snapshot failed (e.g. storage full);
+        // end_rgb_stream published the fallback name, so keep the original
         ESP_LOGW(TAG, "Album snapshot failed; keeping download as current image only");
         if (preview_staged) {
-            // Bring the staged album preview back as the current thumbnail
-            // so the fallback link resolves. The panel shows the new image,
-            // so the previous picture's preview goes; left in place it would
-            // make the rename fail on FAT and keep being served.
+            // Restore the staged preview as the current thumbnail; the old one
+            // must go first, or the rename fails on FAT
             unlink(temp_jpg_path);
             if (rename(album_thumb_path, temp_jpg_path) == 0) {
                 thumbnail_downloaded = true;
             } else {
-                // No thumbnail claims the slot, so the keep-original
-                // disposal below keeps a JPG original as the preview
+                // The keep-original disposal keeps a JPG original as the preview
                 ESP_LOGW(TAG, "Failed to restore staged album thumbnail");
                 unlink(album_thumb_path);
                 thumbnail_downloaded = false;
@@ -938,24 +840,20 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
         return err;
     }
 
-    // The new image is on the panel; only now may the previous display's
-    // files be replaced or dropped
+    // Only now may the previous display's files be replaced
     if (save_to_album) {
         if (!album_has_preview) {
-            // No renderable album preview exists: keep the original in the
-            // published current-image slot for its format
+            // The original stays in the published current-image slot
             display_flow_retire_source(temp_upload_path, image_format, false);
         } else {
-            // The album holds both the image and its preview; nothing from
-            // this download stays in the .current.* scheme
+            // The album holds image and preview; nothing stays in .current.*
             unlink(temp_upload_path);
             display_flow_drop_stale_current(NULL, false);
         }
         ESP_LOGI(TAG, "Saved to Downloads album: %s", album_image_path);
     } else {
-        // Keep-original policy, matching the direct display endpoint. The
-        // downloaded thumbnail takes the .current.jpg slot now, or the
-        // original stays as the preview if that fails.
+        // Keep-original policy, as the direct display endpoint does; the
+        // original stays the preview if promoting the thumbnail fails
         if (thumb_staged) {
             thumbnail_downloaded = fetch_promote_thumbnail();
             thumb_staged = false;
@@ -963,7 +861,7 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
         display_flow_retire_source(temp_upload_path, image_format, thumbnail_downloaded);
     }
     if (thumb_staged) {
-        // Its album staging failed above; the original serves as the preview
+        // Its album staging failed; the original serves as the preview
         unlink(CURRENT_THUMB_UPLOAD_PATH);
     }
 
@@ -972,14 +870,11 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
     return ESP_OK;
 }
 
-// Display a downloaded EPDGZ/BMP from its file (these formats are already
-// display-ready), optionally moving it into the Downloads album first
+// EPDGZ/BMP are display-ready, so they're shown from the file
 static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_fresh,
                                     const char *image_id)
 {
-    // Staging replaces the previous .current.{epdgz,bmp} original, but its
-    // .jpg preview is untouched until the panel shows the new image, so on a
-    // failure /api/current_image still previews the picture the panel keeps.
+    // The previous .jpg preview stays until the panel shows the new image
     const char *staged = display_flow_stage_file(CURRENT_UPLOAD_PATH, image_format);
     if (!staged) {
         unlink(CURRENT_THUMB_UPLOAD_PATH);
@@ -991,8 +886,6 @@ static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_
     char display_path[512];
     snprintf(display_path, sizeof(display_path), "%s", staged);
 
-    // Optionally move into the Downloads album (with the downloaded
-    // thumbnail alongside, so the album entry has a preview)
     char album_thumb_path[512] = {0};  // set once a thumbnail joins an id-named copy
     if (fetch_should_save_to_album(image_id)) {
         char downloads_path[256];
@@ -1016,7 +909,6 @@ static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_
             } else {
                 snprintf(display_path, sizeof(display_path), "%s", final_image_path);
 
-                // Move the downloaded thumbnail to the album alongside it
                 bool thumbnail_saved_to_album = false;
                 if (thumb_staged) {
                     char final_thumb_path[512];
@@ -1046,10 +938,8 @@ static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_
     ESP_LOGI(TAG, "Successfully processed image, displaying: %s", display_path);
     if (display_manager_show_image(display_path) != ESP_OK) {
         ESP_LOGE(TAG, "Failed to display fetched image");
-        // Drop a file still in its staged .current.* slot: a previous
-        // display's link may point at this name, and it must not resolve to
-        // the failed download. An album-moved file is left in the album,
-        // except an id-named one: it would stop the photo being saved again.
+        // A previous link may name the staged slot and must not resolve to the
+        // failed download. An id-named album copy would stop it being saved again.
         if (strcmp(display_path, staged) == 0 || download_image_id_is_valid(image_id)) {
             unlink(display_path);
         }
@@ -1061,14 +951,11 @@ static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_
         return ESP_FAIL;
     }
 
-    // Keep the displayed .current file so /api/current_image can serve the
-    // original (matching the direct-display policy); drop the stale
-    // siblings. Album saves already moved theirs; a thumbnail still staged
-    // takes the .current.jpg slot only now that the panel shows its image.
+    // Keep the displayed original for /api/current_image; drop stale siblings
     bool keep_thumbnail = thumb_staged && fetch_promote_thumbnail();
     display_flow_drop_stale_current(display_path, keep_thumbnail);
 
-    utils_set_last_fetch_error(NULL);  // Clear error on success
+    utils_set_last_fetch_error(NULL);
     return ESP_OK;
 }
 
@@ -1085,8 +972,7 @@ esp_err_t fetch_and_display_image_from_url(const char *url, rotation_trigger_t t
     }
     ESP_LOGI(TAG, "Fetching image from URL: %s", url);
 
-    // The URL this ETag will belong to. `url` is normally the configured
-    // one, which the server's config push below may replace in place.
+    // `url` is normally the configured one, which a config push may replace
     char fetched_url[IMAGE_URL_MAX_LEN];
     snprintf(fetched_url, sizeof(fetched_url), "%s", url);
 
@@ -1139,14 +1025,9 @@ esp_err_t fetch_and_display_image_from_url(const char *url, rotation_trigger_t t
         break;
     }
 
-    // Only a picture that reached the panel may claim the ETag (or clear it
-    // when the server sent none). After a failure the stored one still names
-    // the picture on the panel, so the next wake asks for this one again.
-    // And only for the URL it came from: a config push in this very response
-    // may have pointed the frame elsewhere, in which case set_image_url has
-    // cleared the ETag and this one must not undo that -- offered to the new
-    // URL it could match a tag of its own and turn the first fetch there into
-    // a 304.
+    // Only a picture that reached the panel claims the ETag; after a failure the
+    // stored one still names the panel's picture. And only if a config push
+    // didn't change the URL: it cleared the ETag, and ours could 304 the new URL.
     if (shown == ESP_OK && strcmp(config_manager_get_image_url(), fetched_url) == 0) {
         config_manager_set_image_etag(etag ? etag : "");
     }
@@ -1173,28 +1054,21 @@ esp_err_t trigger_image_rotation(rotation_trigger_t trigger)
     esp_err_t result = ESP_OK;
 
     if (rotation_mode == ROTATION_MODE_URL) {
-        // URL mode - fetch image from URL
         const char *image_url = config_manager_get_image_url();
         ESP_LOGI(TAG, "URL rotation mode - downloading from: %s", image_url);
 
         bool not_modified = false;
         if (fetch_and_display_image_from_url(image_url, trigger, &not_modified) == ESP_OK) {
             if (not_modified) {
-                // Server confirmed cached image still current (HTTP 304).
-                // Keep the existing eInk image — do not refresh, do not fall
-                // back to SD rotation.
                 ESP_LOGI(TAG, "Image unchanged on server, skipping display refresh");
             }
         } else {
-            // Keep whatever is on the panel. Repainting a local fallback cost
-            // a full e-paper refresh (~30 s at high current) on every failed
-            // wake, and swapped the owner's picture for a random one with no
-            // hint why (#121). The error is reported via last_fetch_error.
+            // Keep the current picture rather than a random fallback costing a full
+            // refresh (~30 s at high current) on every failed wake (#121)
             ESP_LOGE(TAG, "Failed to fetch image from URL; keeping the current picture");
             result = ESP_FAIL;
         }
     } else {
-        // Local storage mode - rotate through albums
         display_manager_rotate_from_storage();
         result = ESP_OK;
     }
@@ -1258,8 +1132,7 @@ const char *get_device_id(void)
 
 const char *get_setup_ap_password(void)
 {
-    // Kept until setup finishes: a frame that fell asleep mid-setup comes back
-    // with the network its QR on the panel names
+    // Kept until setup finishes, so the QR of a frame asleep mid-setup still works
     if (config_manager_get_setup_password()[0] == '\0') {
         char password[SETUP_AP_PASSWORD_LEN + 1];
         wifi_mode_make_password(password, SETUP_AP_PASSWORD_LEN, esp_random);
@@ -1275,7 +1148,7 @@ const char *get_setup_ap_ssid(void)
 
     if (!built) {
         const char *id = get_device_id();
-        // Use last 5 hex chars of device ID, uppercased
+        // Last 5 hex chars, uppercased
         char short_id[6];
         strncpy(short_id, id + 7, 5);
         short_id[5] = '\0';

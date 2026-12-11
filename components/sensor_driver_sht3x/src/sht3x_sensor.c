@@ -1,9 +1,5 @@
-// SHT3x (SHT30/31/35) temperature + humidity driver.
-//
-// Same I2C address (0x44) and CRC-8 as the SHT4x, but a different command set:
-// SHT3x commands are 16-bit and there is no "measure" opcode shared with the
-// SHT4x, so this cannot reuse sensor_driver_sht40. Used by the M5Paper, which
-// fits an SHT30 next to the BM8563 RTC on I2C0.
+// SHT3x (SHT30/31/35) driver, used by the M5Paper. Same address and CRC as the
+// SHT4x, but its 16-bit command set rules out reusing sensor_driver_sht40.
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -20,11 +16,11 @@ static const char *TAG = "sht3x_sensor";
 // SHT3x I2C address (ADDR pin tied low, as on the M5Paper)
 #define SHT3X_I2C_ADDR 0x44
 
-// SHT3x commands (16-bit, MSB first)
+// 16-bit commands, MSB first
 #define SHT3X_CMD_SOFT_RESET 0x30A2
 // Single shot, high repeatability, clock stretching disabled (~15ms)
 #define SHT3X_CMD_MEASURE_HIGH_PRECISION 0x2400
-// Stop periodic measurement / return to idle ("break")
+// Stop periodic measurement
 #define SHT3X_CMD_BREAK 0x3093
 #define SHT3X_CMD_HEATER_DISABLE 0x3066
 
@@ -32,7 +28,7 @@ static i2c_master_dev_handle_t sht3x_dev_handle = NULL;
 static bool sensor_initialized = false;
 static bool sensor_available = false;
 
-// CRC-8 calculation for SHT3x (polynomial: 0x31, init: 0xFF) — identical to SHT4x
+// CRC-8, polynomial 0x31, init 0xFF
 static uint8_t calculate_crc(const uint8_t *data, size_t length)
 {
     uint8_t crc = 0xFF;
@@ -81,7 +77,7 @@ esp_err_t sensor_init(i2c_master_bus_handle_t i2c_bus)
         return ret;
     }
 
-    vTaskDelay(pdMS_TO_TICKS(2));  // Soft reset takes up to 1.5ms
+    vTaskDelay(pdMS_TO_TICKS(2));  // soft reset takes up to 1.5ms
 
     // The heater would bias the reading we feed to the IT8951 waveform picker.
     // It is off after reset; make that explicit and ignore a failure.
@@ -113,7 +109,7 @@ esp_err_t sensor_read(float *temperature, float *humidity)
         return ret;
     }
 
-    // Wait for measurement (high repeatability: max 15ms)
+    // High repeatability takes up to 15 ms
     vTaskDelay(pdMS_TO_TICKS(20));
 
     ret = i2c_master_receive(sht3x_dev_handle, data, sizeof(data), pdMS_TO_TICKS(20));
@@ -137,10 +133,7 @@ esp_err_t sensor_read(float *temperature, float *humidity)
     uint16_t temp_raw = (data[0] << 8) | data[1];
     uint16_t hum_raw = (data[3] << 8) | data[4];
 
-    // Temperature conversion: T = -45 + 175 * (raw / 65535)
     *temperature = -45.0f + 175.0f * ((float) temp_raw / 65535.0f);
-
-    // Humidity conversion: RH = 100 * (raw / 65535)
     *humidity = 100.0f * ((float) hum_raw / 65535.0f);
 
     ESP_LOGD(TAG, "Temperature: %.2f°C, Humidity: %.2f%%", *temperature, *humidity);
@@ -157,15 +150,14 @@ esp_err_t sensor_sleep(void)
 {
     if (!sensor_available)
         return ESP_OK;
-    // Single-shot mode already returns to idle (~0.2 µA) after each conversion.
-    // Issue a break anyway so a stray periodic-mode command can't leave the
-    // sensor converting across deep sleep.
+    // Single-shot mode already idles; break in case a stray periodic-mode
+    // command left it converting across deep sleep
     sht3x_send_cmd(SHT3X_CMD_BREAK);
     return ESP_OK;
 }
 
 esp_err_t sensor_wakeup(void)
 {
-    // SHT3x idles between single-shot measurements; no wake command needed.
+    // Idles between single-shot measurements; no wake command needed
     return ESP_OK;
 }

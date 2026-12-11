@@ -10,9 +10,9 @@
 uint16_t epaper_get_width(void);
 uint16_t epaper_get_height(void);
 
-/**********************************
-Color Index
-**********************************/
+// *******************************
+// Color Index
+// ********************************
 #define EPD_7IN3E_BLACK 0x0   /// 000
 #define EPD_7IN3E_WHITE 0x1   /// 001
 #define EPD_7IN3E_YELLOW 0x2  /// 010
@@ -47,56 +47,40 @@ struct epaper_config {
     int vcom_mv;
 };
 
-/**
- * @brief Pick the panel epaper_init() brings up, from the board's list
- *
- * Called once at boot, before board_hal_init().
- */
+// Pick the panel epaper_init() brings up, from the board's list
+//
+// Called once at boot, before board_hal_init().
 void epaper_select(const epaper_panel_t *panel);
 
-/**
- * @brief The selected panel, or NULL before epaper_select()
- */
+// The selected panel, or NULL before epaper_select()
 const epaper_panel_t *epaper_get_panel(void);
 
-/**
- * @brief The selected panel's color model ("spectra6", "gc16", "gc4", "bw")
- */
+// The selected panel's color model ("spectra6", "gc16", "gc4", "bw")
 const char *epaper_get_display_type(void);
 
-/**
- * @brief Initialize the selected panel's controller
- * @param cfg How the board wires the panel connector
- */
+// Initialize the selected panel's controller
+// @param cfg How the board wires the panel connector
 void epaper_init(const epaper_config_t *cfg);
 
-/**
- * @brief Send image buffer to display
- * @param image Pointer to image buffer
- */
+// Send image buffer to display
+// @param image Pointer to image buffer
 void epaper_display(uint8_t *image);
 
-/**
- * @brief Clear display with specific color
- * @param image Buffer to use for clearing (size must match display)
- * @param color Color to clear with
- */
+// Clear display with specific color
+// @param image Buffer to use for clearing (size must match display)
+// @param color Color to clear with
 void epaper_clear(uint8_t *image, uint8_t color);
 
-/**
- * @brief Set the panel temperature in degrees Celsius.
- *
- * Controllers that select their display waveform by temperature (e.g. IT8951)
- * use this to pick the right waveform; feeding a live reading improves grayscale
- * quality and reduces ghosting. Only implemented by drivers that need it.
- *
- * @param celsius Panel temperature in degrees Celsius
- */
+// Set the panel temperature in degrees Celsius.
+//
+// Controllers that select their display waveform by temperature (e.g. IT8951)
+// use this to pick the right waveform; feeding a live reading improves grayscale
+// quality and reduces ghosting. Only implemented by drivers that need it.
+//
+// @param celsius Panel temperature in degrees Celsius
 void epaper_set_temperature(int8_t celsius);
 
-/**
- * @brief Enter deep sleep mode
- */
+// Enter deep sleep mode
 void epaper_enter_deepsleep(void);
 
 // What a driver does to the panel lines on the way into deep sleep: park them
@@ -109,16 +93,12 @@ typedef struct {
 
 epaper_sleep_plan_t epaper_sleep_plan(const epaper_config_t *cfg);
 
-/**
- * @brief Get display width
- * @return width in pixels
- */
+// Get display width
+// @return width in pixels
 uint16_t epaper_get_width(void);
 
-/**
- * @brief Get display height
- * @return height in pixels
- */
+// Get display height
+// @return height in pixels
 uint16_t epaper_get_height(void);
 
 #ifdef __cplusplus

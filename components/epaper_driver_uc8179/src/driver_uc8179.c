@@ -1,20 +1,12 @@
-// UltraChip UC8179 driving a 7.5" 800x480 monochrome panel (Good Display
-// GDEY075T7, as on the Seeed reTerminal E1001 and the 24-pin panel of the XIAO
-// EE04) in its 4-level gray mode, or in plain black and white.
+// UC8179 with the 7.5" GDEY075T7 (reTerminal E1001, XIAO EE04's 24-pin panel)
+// in 4-level gray or black and white.
 //
-// The gray mode follows Seeed's E1001 4-gray example
-// (OSHW-reTerminal-Series-E-D, examples/base/GxEPD2_reTerminal_E1001_Gray4):
-// the driver uploads its own 4-gray waveform tables rather than relying on one
-// in the panel's OTP, which not every E1001 panel carries (Seeed_GFX probes
-// the OTP for it since 2026-02 and falls back to these same tables). A picture
-// goes in as two 1-bit planes (see epaper_row_gray4_planes). The frame buffer
-// stays 4 bits per pixel like every other panel's; each pixel is rounded to
-// the nearest of the four levels as it is sent.
-//
-// Black and white follows GxEPD2's GxEPD2_750_GDEY075T7: the panel's own
-// waveform from OTP, one plane with a set bit for white (epaper_row_bw_plane),
-// and an all-white "old" plane, as GxEPD2 sends on its first write after
-// reset -- this frame always is.
+// Gray follows Seeed's E1001 4-gray example and uploads its own waveform
+// tables, since not every E1001 panel has them in OTP. It goes in as two 1-bit
+// planes, each 4bpp pixel rounded to the nearest of the four levels.
+// Black and white follows GxEPD2_750_GDEY075T7: OTP waveform, a set bit for
+// white, and an all-white "old" plane, as GxEPD2 sends on its first write
+// after reset (every write here is).
 
 #include <assert.h>
 #include <string.h>
@@ -34,10 +26,9 @@ static const char *TAG = "epaper_uc8179";
 
 static epaper_config_t g_cfg;
 static spi_device_handle_t spi;
-// The panel's mirror (epaper_panel_t.mirror), set once at init; a refresh
-// reads it once
+// epaper_panel_t.mirror
 static bool s_mirror = false;
-// The panel is driven in black and white ("bw"), not 4-level gray
+// "bw" rather than 4-level gray
 static bool s_bw = false;
 
 #ifdef CONFIG_PM_ENABLE
@@ -46,13 +37,13 @@ static esp_pm_lock_handle_t pm_lock = NULL;
 
 #define EPD_WIDTH 800
 #define EPD_HEIGHT 480
-// Packed pixel buffer size: 2 pixels per byte (4-bit depth)
+// 2 pixels per byte
 #define EPD_BUF_SIZE (EPD_WIDTH / 2 * EPD_HEIGHT)
 // One row of one 1-bit plane
 #define PLANE_ROW_BYTES (EPD_WIDTH / 8)
 
-// 4-gray waveform tables, 7 phases x 6 bytes each, from Seeed's E1001 example
-// (the same as Seeed_GFX's UC8179_Defines.h)
+// 4-gray waveform tables (7 phases x 6 bytes) from Seeed's E1001 example, the
+// same as Seeed_GFX's UC8179_Defines.h
 static const uint8_t LUT_VCOM[42] = {
     0x00, 0x00, 0x06, 0x08, 0x07, 0x01, 0x00, 0x06, 0x0A, 0x0B, 0x0A, 0x01, 0x00, 0x03,
     0x03, 0x00, 0x00, 0x03, 0x00, 0x05, 0x09, 0x06, 0x06, 0x01, 0x00, 0x02, 0x02, 0x0A,
@@ -79,10 +70,7 @@ static const uint8_t LUT_KK[42] = {
     0x0A, 0x01, 0x10, 0x0A, 0x11, 0x06, 0x07, 0x01, 0x10, 0x02, 0x01, 0x02, 0x01, 0x01,
 };
 
-// SPI max transfer size per transaction
 #define SPI_MAX_CHUNK 4092
-
-// --- Low-level SPI helpers ---
 
 static void spi_begin(void)
 {
@@ -113,12 +101,10 @@ static void spi_write(const uint8_t *data, size_t len)
     }
 }
 
-// --- Display protocol helpers ---
-
-// Send a command with optional data bytes in a single CS window.
+// Command and data in a single CS window
 static void cmd_data(uint8_t cmd, const uint8_t *data, size_t len)
 {
-    gpio_set_level(g_cfg.pin_dc, 0);  // DC low = command
+    gpio_set_level(g_cfg.pin_dc, 0);  // command
     spi_begin();
     gpio_set_level(g_cfg.pin_cs, 0);
 
@@ -137,8 +123,8 @@ static void cmd_data(uint8_t cmd, const uint8_t *data, size_t len)
     assert(ret == ESP_OK);
 
     if (len > 0) {
-        gpio_set_level(g_cfg.pin_dc, 1);  // DC high = data
-        // Copy to stack buffer to avoid PSRAM DMA issues
+        gpio_set_level(g_cfg.pin_dc, 1);  // data
+        // Copy to the stack to avoid PSRAM DMA issues
         uint8_t buf[16];
         assert(len <= sizeof(buf));
         memcpy(buf, data, len);
@@ -154,8 +140,7 @@ static void send_command(uint8_t cmd)
     cmd_data(cmd, NULL, 0);
 }
 
-// Send a 42-byte waveform table: the command, then its data in its own CS
-// window from a stack copy (cmd_data's buffer holds 16 bytes)
+// Waveform tables are too long for cmd_data's 16-byte buffer
 static void send_chunk(const uint8_t *buf, size_t len);
 static void send_lut(uint8_t cmd, const uint8_t *lut)
 {
@@ -165,10 +150,9 @@ static void send_lut(uint8_t cmd, const uint8_t *lut)
     send_chunk(buf, sizeof(buf));
 }
 
-// Send one chunk of image data in its own CS window
 static void send_chunk(const uint8_t *buf, size_t len)
 {
-    gpio_set_level(g_cfg.pin_dc, 1);  // DC high = data
+    gpio_set_level(g_cfg.pin_dc, 1);  // data
     spi_begin();
     gpio_set_level(g_cfg.pin_cs, 0);
     spi_write(buf, len);
@@ -176,8 +160,6 @@ static void send_chunk(const uint8_t *buf, size_t len)
     spi_end();
 }
 
-// Send one of the two gray planes, a row at a time: the row is split into
-// both planes on the stack and the one this pass wants goes out.
 static void send_plane(const uint8_t *image, bool high_plane, bool mirror)
 {
     uint8_t old_row[PLANE_ROW_BYTES];
@@ -190,7 +172,6 @@ static void send_plane(const uint8_t *image, bool high_plane, bool mirror)
     }
 }
 
-// The black and white plane, a row at a time
 static void send_bw_plane(const uint8_t *image, bool mirror)
 {
     uint8_t row[PLANE_ROW_BYTES];
@@ -202,7 +183,7 @@ static void send_bw_plane(const uint8_t *image, bool mirror)
     }
 }
 
-// An all-white plane, for the "old" image of a black and white refresh
+// The "old" image of a black and white refresh
 static void send_white_plane(void)
 {
     uint8_t row[PLANE_ROW_BYTES];
@@ -214,7 +195,7 @@ static void send_white_plane(void)
 
 static bool is_busy(void)
 {
-    return gpio_get_level(g_cfg.pin_busy) == 0;  // BUSY low = busy
+    return gpio_get_level(g_cfg.pin_busy) == 0;
 }
 
 static void wait_busy(const char *label)
@@ -230,19 +211,17 @@ static void wait_busy(const char *label)
     }
 }
 
-// --- Hardware setup ---
-
 static void gpio_init(void)
 {
-    // Release any pad holds latched by a previous deep-sleep cycle
+    // Release pad holds latched for the last deep sleep
     gpio_hold_dis(g_cfg.pin_cs);
     gpio_hold_dis(g_cfg.pin_dc);
     gpio_hold_dis(g_cfg.pin_rst);
 
-    // Set output levels before enabling the drivers to avoid glitches
-    gpio_set_level(g_cfg.pin_cs, 1);   // deselected
-    gpio_set_level(g_cfg.pin_dc, 0);   // command mode
-    gpio_set_level(g_cfg.pin_rst, 1);  // not in reset
+    // Levels before enabling outputs, to avoid glitches
+    gpio_set_level(g_cfg.pin_cs, 1);
+    gpio_set_level(g_cfg.pin_dc, 0);
+    gpio_set_level(g_cfg.pin_rst, 1);
 
     gpio_config_t out_conf = {
         .mode = GPIO_MODE_OUTPUT,
@@ -291,8 +270,6 @@ static void hw_reset(void)
     vTaskDelay(pdMS_TO_TICKS(10));
 }
 
-// --- Display operations ---
-
 // Seeed's E1001 4-gray example's initGrayMode()
 static void send_gray_init(void)
 {
@@ -334,7 +311,6 @@ static void send_bw_init(void)
     wait_busy("power_on");
 }
 
-// RESET -> INIT -> old plane -> new plane -> refresh -> power off -> deep sleep
 static void display_update_cycle(uint8_t *image)
 {
 #ifdef CONFIG_PM_ENABLE
@@ -376,8 +352,6 @@ static void display_update_cycle(uint8_t *image)
 #endif
 }
 
-// --- Public API ---
-
 static uint16_t uc8179_get_width(void)
 {
     return EPD_WIDTH;
@@ -409,10 +383,8 @@ static void uc8179_init(const epaper_config_t *cfg, const epaper_panel_t *panel)
 
 static void uc8179_clear(uint8_t *image, uint8_t color)
 {
-    // Fill the frame buffer with white, as the IT8951 driver does: the caller
-    // passes the Spectra palette's white index (1), which as a gray level would
-    // be black. The caller (display_manager_clear) then uc8179_display()s the
-    // buffer, so this doesn't refresh the panel itself.
+    // White regardless of color: the caller passes the Spectra white index (1),
+    // which as a gray is black. The caller then displays the buffer.
     (void) color;
     if (image) {
         memset(image, 0xFF, EPD_BUF_SIZE);
@@ -441,8 +413,7 @@ static void uc8179_enter_deepsleep(void)
     }
 #endif
 
-    // display_update_cycle() already powers the panel off and puts it in deep
-    // sleep after each update; send it again to be safe.
+    // Already asleep after each update; sent again to be safe
     send_command(0x02);  // POF
     wait_busy("deepsleep_power_off");
     cmd_data(0x07, (uint8_t[]){0xA5}, 1);  // DSLP

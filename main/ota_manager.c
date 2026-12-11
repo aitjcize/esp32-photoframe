@@ -38,16 +38,15 @@ static const char *TAG = "ota_manager";
 #define OTA_NVS_STATE_KEY "state"
 // Set by a scheduled wake that installed an update and restarts into it
 #define OTA_NVS_SLEEP_AFTER_KEY "sleep_after"
-// The trial of a firmware this frame installed (OTA_TRIAL_MAX_CRASHES): the
-// app partition and version it updated from, the version it installed, and the
-// crashes so far
+// Trial of a newly installed firmware (OTA_TRIAL_MAX_CRASHES): the partition and
+// version it updated from, the version installed, and the crashes so far
 #define OTA_NVS_TRIAL_FROM_KEY "trial_from"
 #define OTA_NVS_TRIAL_FROM_VER_KEY "trial_from_ver"
 #define OTA_NVS_TRIAL_VER_KEY "trial_ver"
 #define OTA_NVS_TRIAL_CRASHES_KEY "trial_crashes"
 // The last version this frame rolled back from
 #define OTA_NVS_ROLLED_BACK_KEY "rolled_back"
-#define OTA_CHECK_INTERVAL_SECONDS (24 * 60 * 60)  // 24 hours
+#define OTA_CHECK_INTERVAL_SECONDS (24 * 60 * 60)
 
 static ota_status_t ota_status = {.state = OTA_STATE_IDLE,
                                   .current_version = "",
@@ -72,10 +71,9 @@ static bool s_wake_mode = false;
 static volatile bool s_wake_update_pending = false;
 // Home Assistant asked this wake to install the latest release (ota_request_install)
 static bool s_install_requested = false;
-// Install hand-off with a wake about to sleep, under ota_status_mutex: a wake
-// that gives up cancels the install unless it is already finishing, and a
-// finishing install always runs to the end, so the boot partition never
-// changes behind a wake's back
+// Under ota_status_mutex: a wake that gives up cancels the install unless it is
+// finishing, and a finishing install always completes, so the boot partition
+// never changes behind a wake's back
 static bool s_install_cancelled = false;
 static bool s_install_finishing = false;
 // The boot partition now points at a newly installed image; stays set until
@@ -87,7 +85,6 @@ static bool s_trial_active = false;
 static char s_rolled_back_version[32] = "";
 static esp_timer_handle_t s_trial_timer = NULL;
 
-// Forward declarations
 static void ota_save_status_to_nvs(void);
 static void ota_load_status_from_nvs(void);
 static esp_err_t ota_check_periodic_callback(void);
@@ -138,9 +135,8 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
     return ESP_OK;
 }
 
-// The v2.19.0 release (16 assets: 8 boards x merged + OTA binary) is 50 KB of response
-// JSON, GitHub's per-asset metadata being verbose. The buffer lives in PSRAM, so the cap
-// only needs to stop a runaway read, not save memory.
+// The v2.19.0 release metadata (16 assets) is 50 KB; the PSRAM buffer cap only
+// stops a runaway read.
 #define GITHUB_RESPONSE_MAX_LEN (256 * 1024)
 
 static esp_err_t fetch_github_release_info(char *latest_version, size_t version_len,
@@ -164,7 +160,7 @@ static esp_err_t fetch_github_release_info(char *latest_version, size_t version_
         return ESP_FAIL;
     }
 
-    // Set User-Agent header (GitHub API requires it)
+    // GitHub's API requires a User-Agent
     esp_http_client_set_header(client, "User-Agent", "ESP32-PhotoFrame");
 
     err = esp_http_client_open(client, 0);
@@ -173,9 +169,7 @@ static esp_err_t fetch_github_release_info(char *latest_version, size_t version_
         goto cleanup;
     }
 
-    // Negative on a transport error; 0 for a body without a Content-Length,
-    // i.e. Transfer-Encoding: chunked (esp_http_client_is_chunked_response()
-    // is set then); otherwise the body's length.
+    // Negative on a transport error, 0 for a chunked body
     int64_t content_length = esp_http_client_fetch_headers(client);
     int status_code = esp_http_client_get_status_code(client);
 
@@ -198,7 +192,6 @@ static esp_err_t fetch_github_release_info(char *latest_version, size_t version_
     }
 
     if (content_length > 0) {
-        // A fixed Content-Length, read in one call.
         response_buffer = heap_caps_malloc((size_t) content_length + 1, MALLOC_CAP_SPIRAM);
         if (response_buffer == NULL) {
             ESP_LOGE(TAG, "Failed to allocate memory for response");
@@ -213,10 +206,8 @@ static esp_err_t fetch_github_release_info(char *latest_version, size_t version_
             goto cleanup;
         }
     } else {
-        // Chunked: GitHub's edge answers /releases/latest this way as often as
-        // not (#156). Read into a growing buffer, capped well above the size of
-        // a real response, until the client has no more data
-        // (esp_http_client_read() returns 0); the client de-chunks the body.
+        // GitHub's edge often answers chunked (#156); read into a growing
+        // buffer until esp_http_client_read() returns 0. The client de-chunks.
         size_t capacity = 4096;
         size_t total = 0;
         response_buffer = heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM);
@@ -290,15 +281,14 @@ static bool ota_busy(void)
            ota_status.state == OTA_STATE_INSTALLING;
 }
 
-// Move to a busy state if no check or install is running, in one step under the
-// mutex, so two callers (an automatic install and a user's Install, say) can't
-// both start one. An install also needs a release found by the last check.
+// Atomically move to a busy state if nothing is running, so two callers can't
+// both start an install.
 static bool reserve(ota_state_t busy_state)
 {
     bool reserved = false;
     if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
-        // Nothing more once an install has finished: the restart into it is due
-        // Installing a release needs one found by a check; an upload doesn't
+        // Nothing more once installed (the restart into it is due); a download
+        // needs a release a check found, an upload doesn't
         if (!ota_busy() && !s_installed &&
             (busy_state != OTA_STATE_DOWNLOADING || update_available)) {
             ota_status.state = busy_state;
@@ -344,7 +334,6 @@ static void ota_check_task(void *pvParameter)
         return;
     }
 
-    // Store latest version and URL
     if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
         snprintf(ota_status.latest_version, sizeof(ota_status.latest_version), "%s",
                  latest_version);
@@ -352,7 +341,6 @@ static void ota_check_task(void *pvParameter)
     }
     snprintf(firmware_url, sizeof(firmware_url), "%s", download_url);
 
-    // Compare versions
     int cmp = version_compare(ota_status.current_version, latest_version);
 
     bool auto_install = ota_should_auto_install(
@@ -374,10 +362,7 @@ static void ota_check_task(void *pvParameter)
         set_ota_state(OTA_STATE_IDLE, NULL);
     }
 
-    // Update last check time after successful check
     ota_update_last_check_time();
-
-    // Save OTA status to NVS for persistence across reboots
     ota_save_status_to_nvs();
 
     if (auto_install && !s_wake_mode && battery_allows_auto_update()) {
@@ -445,13 +430,11 @@ static bool has_invalid_partition(void)
     return esp_ota_get_last_invalid_partition() != NULL;
 }
 
-// Software rollback, for frames whose bootloader can't roll back (one flashed
-// before CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE; OTA never replaces it), and for
-// firmware that gets past ota_manager_init() but then crashes: each crash of a
-// firmware on trial counts -- deep-sleep wakes and restarts don't -- and the
-// last one sends the frame back to the partition it updated from. Back on that
-// partition -- after this, or after the bootloader's own rollback -- the version
-// is remembered so automatic updates skip it.
+// Software rollback for bootloaders flashed before rollback support (OTA never
+// replaces them), and for firmware that crashes after ota_manager_init(). Each
+// crash on trial counts (deep-sleep wakes and restarts don't); the last one goes
+// back to the previous partition. The rolled-back version is remembered so
+// automatic updates skip it.
 void ota_trial_on_boot(void)
 {
     const char *current = esp_app_get_description()->version;
@@ -583,7 +566,6 @@ static void ota_update_task(void *pvParameter)
 {
     ESP_LOGI(TAG, "Starting OTA update...");
 
-    // Reset sleep timer to prevent auto-sleep during OTA
     power_manager_reset_sleep_timer();
 
     set_ota_state(OTA_STATE_DOWNLOADING, NULL);
@@ -635,7 +617,6 @@ static void ota_update_task(void *pvParameter)
             ESP_LOGI(TAG, "OTA progress: %d%%", progress);
         }
 
-        // Reset sleep timer periodically during OTA to prevent auto-sleep
         power_manager_reset_sleep_timer();
 
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -701,11 +682,9 @@ esp_err_t ota_manager_init(void)
 {
     ESP_LOGI(TAG, "Initializing OTA manager");
 
-    // Zero out the entire ota_status struct to prevent garbage data
     memset(&ota_status, 0, sizeof(ota_status_t));
     ota_status.state = OTA_STATE_IDLE;
 
-    // Create mutex for ota_status protection
     ota_status_mutex = xSemaphoreCreateMutex();
     if (ota_status_mutex == NULL) {
         ESP_LOGE(TAG, "Failed to create OTA status mutex");
@@ -715,14 +694,12 @@ esp_err_t ota_manager_init(void)
     // Also keeps the board marker in the image
     ESP_LOGI(TAG, "Board %s", s_board_marker + strlen(OTA_BOARD_MARKER));
 
-    // Get current firmware version
     const esp_app_desc_t *app_desc = esp_app_get_description();
     snprintf(ota_status.current_version, sizeof(ota_status.current_version), "%s",
              app_desc->version);
 
     ESP_LOGI(TAG, "Current firmware version: %s", ota_status.current_version);
 
-    // Load last known OTA status from NVS (latest_version, state)
     ota_load_status_from_nvs();
 
     // ota_trial_on_boot() ran at the start of app_main
@@ -735,9 +712,8 @@ esp_err_t ota_manager_init(void)
         }
     }
 
-    // A bootloader with CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE boots an update as
-    // pending verify and rolls it back if it resets before getting here; past
-    // this point the trial above takes over
+    // A rollback-capable bootloader reverts a pending-verify update that resets
+    // before here; past this point the trial above takes over
     const esp_partition_t *running = esp_ota_get_running_partition();
     esp_ota_img_states_t ota_state;
     if (esp_ota_get_state_partition(running, &ota_state) == ESP_OK) {
@@ -747,8 +723,7 @@ esp_err_t ota_manager_init(void)
         }
     }
 
-    // Register OTA check as a periodic task (24 hours); a hotspot frame has
-    // no network to check on
+    // Checked every 24 hours; a hotspot frame has no network to check on
     if (!wifi_mode_has_network(config_manager_get_wifi_op_mode())) {
         return ESP_OK;
     }
@@ -833,10 +808,8 @@ esp_err_t ota_check_for_update(bool *update_available_out, int timeout)
 
 esp_err_t ota_start_update(void)
 {
-    // Also refused while a check is still writing update_available and
-    // firmware_url (the URL this is about to download from). Reserved before the
-    // task runs so a wake about to sleep (ota_wait_for_install) sees the install
-    // from the moment it is started.
+    // Refused while a check is still writing firmware_url; reserved before the
+    // task runs so ota_wait_for_install() sees the install at once
     if (!reserve(OTA_STATE_DOWNLOADING)) {
         ESP_LOGW(TAG, "No update available, or a check or update is already running");
         return ESP_ERR_INVALID_STATE;
@@ -1059,11 +1032,8 @@ void ota_update_last_check_time(void)
 
 static esp_err_t ota_check_periodic_callback(void)
 {
-    // ota_check_for_update()/ota_start_update() both refuse to start a second check/update
-    // while one is already in progress, but this periodic path used to skip that guard
-    // entirely and could spawn a second concurrent ota_check_task, corrupting the shared
-    // ota_status/firmware_url state mid-check or mid-update. Skip this cycle instead; the
-    // next periodic tick retries.
+    // A second concurrent check would corrupt ota_status/firmware_url; the next
+    // tick retries
     if (ota_status.state == OTA_STATE_CHECKING || ota_status.state == OTA_STATE_DOWNLOADING ||
         ota_status.state == OTA_STATE_INSTALLING) {
         ESP_LOGI(TAG, "OTA check/update already in progress, skipping periodic check");
@@ -1072,7 +1042,7 @@ static esp_err_t ota_check_periodic_callback(void)
 
     ESP_LOGI(TAG, "Periodic OTA check triggered");
 
-    // Check for updates without notifying HA (HA will poll for status)
+    // HA polls for the status
     start_check(OTA_CHECK_AUTOMATIC);
 
     return ESP_OK;
@@ -1085,8 +1055,7 @@ void ota_defer_to_wake(void)
 
 esp_err_t ota_install_latest(void)
 {
-    // A check already running (the boot or daily one) answers first: a second
-    // one can't start alongside it
+    // A second check can't start alongside one already running
     for (int i = 0; i < OTA_REQUESTED_CHECK_WAIT_SEC && ota_status.state == OTA_STATE_CHECKING;
          i++) {
         vTaskDelay(pdMS_TO_TICKS(1000));
@@ -1119,8 +1088,7 @@ bool ota_wake_start_pending_update(void)
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
     if (s_install_requested) {
-        // Asked for, so like an install from the web UI: no auto_update or
-        // battery condition, and a version this frame rolled back from is fine
+        // Like a web UI install: no auto_update, battery or rolled-back check
         s_install_requested = false;
         s_wake_update_pending = false;
         return ota_install_latest() == ESP_OK;
@@ -1142,11 +1110,9 @@ void ota_restart_if_installed(void)
     if (!s_installed) {
         return;
     }
-    // A plain restart, not deep sleep: the bootloader keeps RTC memory across a
-    // deep-sleep reset, so the new firmware would start on the old image's RTC
-    // variables. The restarted boot goes straight back to sleep
-    // (ota_take_sleep_after_update) instead of an interactive boot that stays up
-    // on battery.
+    // Not deep sleep: RTC memory survives it, so the new firmware would start on
+    // the old image's RTC variables. The restarted boot goes back to sleep rather
+    // than staying up on battery as an interactive boot would.
     nvs_handle_t nvs_handle;
     if (nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
         nvs_set_u8(nvs_handle, OTA_NVS_SLEEP_AFTER_KEY, 1);
@@ -1220,16 +1186,15 @@ static void ota_save_status_to_nvs(void)
         return;
     }
 
-    // Save latest_version and state
     if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
         err = nvs_set_str(nvs_handle, OTA_NVS_LATEST_VERSION_KEY, ota_status.latest_version);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Failed to save latest_version to NVS: %s", esp_err_to_name(err));
         }
 
-        // The check's result, not the live state: an install a wake started as
-        // soon as the check finished may already be running, and a busy state
-        // restored at boot would refuse every later check and install
+        // The check's result, not the live state (a wake may already be
+        // installing): a busy state restored at boot would refuse every later
+        // check and install
         const ota_state_t result = update_available ? OTA_STATE_UPDATE_AVAILABLE : OTA_STATE_IDLE;
         err = nvs_set_u8(nvs_handle, OTA_NVS_STATE_KEY, (uint8_t) result);
         if (err != ESP_OK) {
@@ -1245,7 +1210,6 @@ static void ota_save_status_to_nvs(void)
 
 static void ota_load_status_from_nvs(void)
 {
-    // Initialize to safe defaults first
     ota_status.latest_version[0] = '\0';
     ota_status.state = OTA_STATE_IDLE;
 
@@ -1256,7 +1220,6 @@ static void ota_load_status_from_nvs(void)
         return;
     }
 
-    // Load latest_version
     size_t required_size = sizeof(ota_status.latest_version);
     err = nvs_get_str(nvs_handle, OTA_NVS_LATEST_VERSION_KEY, ota_status.latest_version,
                       &required_size);
@@ -1264,7 +1227,6 @@ static void ota_load_status_from_nvs(void)
         ota_status.latest_version[0] = '\0';
     }
 
-    // Load state
     uint8_t saved_state = 0;
     err = nvs_get_u8(nvs_handle, OTA_NVS_STATE_KEY, &saved_state);
     if (err == ESP_OK) {
