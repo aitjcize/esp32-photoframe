@@ -546,3 +546,6 @@ firmware_test(
 
 # The standalone-hotspot decisions and the hotspot password generator (#90)
 firmware_test(wifi_mode_test SOURCES test_wifi_mode.cpp ../main/wifi_mode.c)
+
+# The captive portal DNS answer
+firmware_test(dns_reply_test SOURCES test_dns_reply.cpp ../main/dns_reply.c)

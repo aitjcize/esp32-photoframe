@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "dns_reply.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -14,26 +15,6 @@ static bool dns_running = false;
 
 #define DNS_PORT 53
 #define DNS_MAX_LEN 512
-
-// DNS header structure
-typedef struct __attribute__((packed)) {
-    uint16_t id;
-    uint16_t flags;
-    uint16_t questions;
-    uint16_t answers;
-    uint16_t authority;
-    uint16_t additional;
-} dns_header_t;
-
-// DNS answer structure
-typedef struct __attribute__((packed)) {
-    uint16_t name_ptr;
-    uint16_t type;
-    uint16_t class;
-    uint32_t ttl;
-    uint16_t data_len;
-    uint32_t ip_addr;
-} dns_answer_t;
 
 static void dns_server_task(void *pvParameters)
 {
@@ -72,38 +53,13 @@ static void dns_server_task(void *pvParameters)
         int len = recvfrom(dns_socket, rx_buffer, sizeof(rx_buffer), 0,
                            (struct sockaddr *) &client_addr, &client_addr_len);
 
-        // The answer goes after the query in a buffer of the same size, so a
-        // query too long to leave room for it is dropped
-        if (len < (int) sizeof(dns_header_t) || len > DNS_MAX_LEN - (int) sizeof(dns_answer_t)) {
+        if (len <= 0) {
             continue;
         }
-
-        dns_header_t *header = (dns_header_t *) rx_buffer;
-
-        // Only respond to queries
-        if ((ntohs(header->flags) & 0x8000) == 0) {
-            // Build response
-            memcpy(tx_buffer, rx_buffer, len);
-            dns_header_t *response_header = (dns_header_t *) tx_buffer;
-
-            // Set response flags
-            response_header->flags = htons(0x8180);  // Standard query response, no error
-            response_header->answers = htons(1);
-            response_header->authority = 0;
-            response_header->additional = 0;
-
-            // Add answer pointing to 192.168.4.1
-            dns_answer_t *answer = (dns_answer_t *) (tx_buffer + len);
-            answer->name_ptr = htons(0xC00C);     // Pointer to domain name in question
-            answer->type = htons(1);              // A record
-            answer->class = htons(1);             // IN
-            answer->ttl = htonl(60);              // 60 seconds TTL
-            answer->data_len = htons(4);          // IPv4 address length
-            answer->ip_addr = htonl(0xC0A80401);  // 192.168.4.1
-
-            int response_len = len + sizeof(dns_answer_t);
-
-            sendto(dns_socket, tx_buffer, response_len, 0, (struct sockaddr *) &client_addr,
+        size_t reply_len =
+            dns_reply_build(rx_buffer, (size_t) len, tx_buffer, sizeof(tx_buffer), 0xC0A80401);
+        if (reply_len > 0) {
+            sendto(dns_socket, tx_buffer, reply_len, 0, (struct sockaddr *) &client_addr,
                    client_addr_len);
         }
     }

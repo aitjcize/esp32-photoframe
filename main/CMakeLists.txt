@@ -10,6 +10,7 @@ set(SOURCES
     "display_flow.c"
     "display_type.c"
     "display_manager.c"
+    "dns_reply.c"
     "dns_server.c"
     "ha_integration.c"
     "hostname.c"
