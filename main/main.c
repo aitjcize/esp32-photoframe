@@ -224,6 +224,22 @@ static void forget_wifi_and_reprovision(void)
     esp_restart();
 }
 
+// Whether this is the first boot after setup (NVS_SETUP_COMPLETE_KEY); clears it
+static bool take_setup_complete(void)
+{
+    nvs_handle_t nvs_handle;
+    uint8_t setup_complete = 0;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) != ESP_OK) {
+        return false;
+    }
+    if (nvs_get_u8(nvs_handle, NVS_SETUP_COMPLETE_KEY, &setup_complete) == ESP_OK) {
+        nvs_erase_key(nvs_handle, NVS_SETUP_COMPLETE_KEY);
+        nvs_commit(nvs_handle);
+    }
+    nvs_close(nvs_handle);
+    return setup_complete == 1;
+}
+
 // Network part of an interactive boot, run once WiFi has an IP: from app_main,
 // or from late_wifi_task when the connect timed out. Never runs offline, so the HA
 // online notification isn't sent twice.
@@ -241,17 +257,11 @@ static void startup_online_work(void)
     ESP_LOGI(TAG, "Or use: http://%s.local", hostname);
     ESP_LOGI(TAG, "===========================================");
 
-    nvs_handle_t nvs_handle;
-    uint8_t setup_complete = 0;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        if (nvs_get_u8(nvs_handle, NVS_SETUP_COMPLETE_KEY, &setup_complete) == ESP_OK &&
-            setup_complete == 1) {
-            nvs_erase_key(nvs_handle, NVS_SETUP_COMPLETE_KEY);
-            nvs_commit(nvs_handle);
-            ESP_LOGI(TAG, "First boot after provisioning — showing setup complete screen");
-            splash_screen_display_setup_complete(hostname);
-        }
-        nvs_close(nvs_handle);
+    if (take_setup_complete()) {
+        ESP_LOGI(TAG, "First boot after provisioning — showing setup complete screen");
+        splash_screen_display_setup_complete(hostname);
+        // The photo is off the panel: a 304 for its ETag must not keep this up
+        config_manager_set_image_etag("");
     }
 
     // No rotation gate on this path; an install queued in HA is honored
@@ -459,12 +469,18 @@ static void start_standalone_hotspot(void)
         power_manager_enter_sleep();
     }
     bool pending = config_manager_get_hotspot_qr_pending();
-    // The picture comes back only from a file that outlives the restart
-    bool can_restore = storage_has_persistent_storage() && display_manager_last_restorable();
+    bool would_lose_picture = wifi_mode_would_lose_picture(storage_has_persistent_storage());
+    ESP_LOGI(TAG, "Hotspot join QR: new password %d, pending %d, would lose the picture %d",
+             new_password, pending, would_lose_picture);
     bool still_pending =
-        wifi_mode_show_hotspot_qr(new_password, pending, can_restore, show_hotspot_qr);
+        wifi_mode_show_hotspot_qr(new_password, pending, would_lose_picture, show_hotspot_qr);
     if (still_pending != pending) {
         config_manager_set_hotspot_qr_pending(still_pending);
+    }
+    if (wifi_mode_show_hotspot_setup_complete(take_setup_complete(), still_pending) &&
+        display_manager_lock() == ESP_OK) {
+        splash_screen_display_hotspot_complete();
+        display_manager_unlock();
     }
 
     xTaskCreate(button_task, "button_task", 8192, NULL, 5, NULL);
@@ -872,14 +888,12 @@ void app_main(void)
                 vTaskDelay(pdMS_TO_TICKS(1000));
             }
 
-            // Setup-complete screen after restart; the hotspot shows its own QR
-            if (config_manager_get_wifi_op_mode() == WIFI_OP_MODE_STA) {
-                nvs_handle_t nvs_handle;
-                if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-                    nvs_set_u8(nvs_handle, NVS_SETUP_COMPLETE_KEY, 1);
-                    nvs_commit(nvs_handle);
-                    nvs_close(nvs_handle);
-                }
+            // Setup-complete screen after the restart, in either mode
+            nvs_handle_t nvs_handle;
+            if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+                nvs_set_u8(nvs_handle, NVS_SETUP_COMPLETE_KEY, 1);
+                nvs_commit(nvs_handle);
+                nvs_close(nvs_handle);
             }
 
             config_manager_set_setup_password("");

@@ -30,8 +30,6 @@ bool display_manager_is_overdrawn(void);
 // isn't a stored panel image (a JPEG original).
 esp_err_t display_manager_show_last(void);
 
-// Whether show_last() has a picture to draw (its file is still there)
-bool display_manager_last_restorable(void);
 void display_manager_initialize_paint(void);
 
 // Display an RGB buffer directly on the e-paper display

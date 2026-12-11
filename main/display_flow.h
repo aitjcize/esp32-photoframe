@@ -81,10 +81,6 @@ FILE *display_flow_open_current(const char **out_content_type);
 // its way to the panel.
 bool display_flow_replayable(const char *path);
 
-// Whether the picture the current-image link names (linked_path) can still be
-// drawn again: its file, or its kept original, is there
-bool display_flow_restorable(const char *linked_path);
-
 // For path naming a PNG or JPEG pushed to the panel, its kept original, to be
 // drawn again by processing it again (sets *format); NULL otherwise
 const char *display_flow_reprocessable(const char *path, image_format_t *format);

@@ -333,6 +333,8 @@ static esp_err_t provision_info_handler(httpd_req_t *req)
     cJSON_AddStringToObject(info, "static_gateway", config_manager_get_static_gateway());
     cJSON_AddStringToObject(info, "dns_server", config_manager_get_dns_server());
     cJSON_AddStringToObject(info, "wifi_mode", wifi_mode_name(config_manager_get_wifi_op_mode()));
+    // The hotspot a phone joined by hand (iOS) can't name: tells hotspot frames apart
+    cJSON_AddStringToObject(info, "hotspot_ssid", get_setup_ap_ssid());
     char *json = cJSON_PrintUnformatted(info);
     cJSON_Delete(info);
     if (!json) {

@@ -396,6 +396,56 @@ def generate_wifi_rejected_svg(width: int, height: int, wake_key: str) -> tuple:
     return svg, 0, 0, 0
 
 
+def generate_hotspot_complete_svg(width: int, height: int, wake_key: str) -> tuple:
+    """Generate the screen shown once setup chose the standalone hotspot (#90):
+    how to reach the frame from then on. No QR code, since the phone that set
+    it up already knows the hotspot. Returns (svg_content, 0, 0, 0)."""
+    is_landscape = width > height
+    L = LAYOUT["landscape" if is_landscape else "portrait"]
+
+    icon_scale = min(width, height) * L["icon_size"]
+    icon_x = width / 2
+    icon_y = height * L["icon_y"]
+
+    title_y = icon_y + icon_scale * 0.55 + height * L["title_size"] * 1.2
+    title_size = max(18, height * L["title_size"])
+    line_size = max(12, height * L["subtitle_size"] * 1.15)
+    line_gap = line_size * 1.6
+    key = wake_key_phrase(wake_key)
+    lines = [
+        "The frame now makes its own WiFi hotspot.",
+        f"To manage it, press {key} to wake the frame,",
+        "join its \u201cPhotoFrame\u201d WiFi, then open the app or http://192.168.4.1.",
+    ]
+    text = "\n".join(
+        f'  <text x="{width / 2}" y="{title_y + line_gap * (i + 1.4)}" text-anchor="middle"\n'
+        f'        font-family="sans-serif" font-size="{line_size}" fill="#f0e4d0">{line}</text>'
+        for i, line in enumerate(lines)
+    )
+
+    svg = f"""<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">
+  <!-- Background -->
+  <rect x="0" y="0" width="{width}" height="{height}" fill="#5a3a20"/>
+
+  <!-- Wi-Fi icon -->
+  <g transform="translate({icon_x - icon_scale * 0.5}, {icon_y - icon_scale * 0.5}) scale({icon_scale / 512})"
+     fill="none" stroke="#f0e4d0" stroke-width="36" stroke-linecap="round">
+    <path d="M 76 210 A 260 260 0 0 1 436 210"/>
+    <path d="M 146 280 A 160 160 0 0 1 366 280"/>
+    <path d="M 214 350 A 64 64 0 0 1 298 350"/>
+    <circle cx="256" cy="420" r="10" fill="#f0e4d0"/>
+  </g>
+
+  <!-- Title -->
+  <text x="{width / 2}" y="{title_y}" text-anchor="middle"
+        font-family="sans-serif" font-size="{title_size}" font-weight="600"
+        fill="#f0e4d0">Setup Complete!</text>
+{text}
+</svg>"""
+    return svg, 0, 0, 0
+
+
 def generate_meta_header(
     qr_x: int,
     qr_y: int,
@@ -467,6 +517,10 @@ def main():
         ("splash", lambda w, h: generate_splash_svg(w, h, wake_key)),
         ("setup_complete", generate_setup_complete_svg),
         ("wifi_rejected", lambda w, h: generate_wifi_rejected_svg(w, h, wake_key)),
+        (
+            "hotspot_complete",
+            lambda w, h: generate_hotspot_complete_svg(w, h, wake_key),
+        ),
     ]
 
     all_meta = {}

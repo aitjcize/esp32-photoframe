@@ -248,6 +248,8 @@ export function createState(profileName = "e1002") {
       ...board,
       ...panelFields(panels[0]),
       panels: panelList(panels),
+      // As system_info_handler sends it; names the hotspot (#90)
+      device_id: "aabbccddeeff",
       version: "v2.21.0",
       project_name: "esp32-photoframe",
       compile_time: "12:34:56",
@@ -328,6 +330,7 @@ export function createState(profileName = "e1002") {
         static_netmask: "255.255.255.0",
         static_gateway: "",
         dns_server: "",
+        hotspot_ssid: "PhotoFrame - DEEFF",
       },
       // Credentials the hotspot test connection accepts: ssid -> password
       joinable: { HomeNet: "hunter22", CafeOpen: "" },

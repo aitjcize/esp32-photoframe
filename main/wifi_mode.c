@@ -37,14 +37,24 @@ bool wifi_mode_wake_needs_wifi(wifi_op_mode_t mode, rotation_mode_t rotation, bo
     return rotation == ROTATION_MODE_URL || ha_configured || update_check_due;
 }
 
-bool wifi_mode_show_hotspot_qr(bool new_password, bool pending, bool can_restore,
+bool wifi_mode_show_hotspot_qr(bool new_password, bool pending, bool would_lose_picture,
                                void (*show)(void))
 {
-    if (!new_password && !(pending && can_restore)) {
+    if (!new_password && !(pending && !would_lose_picture)) {
         return false;
     }
     show();
     return true;
+}
+
+bool wifi_mode_would_lose_picture(bool persistent_storage)
+{
+    return !persistent_storage;
+}
+
+bool wifi_mode_show_hotspot_setup_complete(bool after_setup, bool qr_shown)
+{
+    return after_setup && !qr_shown;
 }
 
 bool wifi_mode_has_network(wifi_op_mode_t mode)

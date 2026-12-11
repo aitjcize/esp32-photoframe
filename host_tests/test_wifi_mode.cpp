@@ -118,9 +118,9 @@ static void show()
 TEST(WifiModeTest, HotspotQrShowsOnlyAPasswordNoPhoneKnows)
 {
     shows = 0;
-    EXPECT_FALSE(wifi_mode_show_hotspot_qr(false, false, true, show));
+    EXPECT_FALSE(wifi_mode_show_hotspot_qr(false, false, false, show));
     EXPECT_EQ(shows, 0);
-    EXPECT_TRUE(wifi_mode_show_hotspot_qr(true, false, true, show));
+    EXPECT_TRUE(wifi_mode_show_hotspot_qr(true, false, false, show));
     EXPECT_EQ(shows, 1);
 }
 
@@ -129,20 +129,37 @@ TEST(WifiModeTest, HotspotQrShowsOnlyAPasswordNoPhoneKnows)
 TEST(WifiModeTest, HotspotQrStaysPendingThroughARestart)
 {
     shows = 0;
-    EXPECT_TRUE(wifi_mode_show_hotspot_qr(false, true, true, show));
-    EXPECT_TRUE(wifi_mode_show_hotspot_qr(false, true, true, show));
+    EXPECT_TRUE(wifi_mode_show_hotspot_qr(false, true, false, show));
+    EXPECT_TRUE(wifi_mode_show_hotspot_qr(false, true, false, show));
     EXPECT_EQ(shows, 2);
 }
 
-// Without storage that outlives a restart the picture can't come back: the
-// panel keeps it unless no phone could know the password
+// A picture that can't come back (no storage that outlives a restart) stays
+// on the panel unless no phone could know the password
 TEST(WifiModeTest, HotspotQrKeepsAPictureThatCouldNotComeBack)
 {
     shows = 0;
-    EXPECT_FALSE(wifi_mode_show_hotspot_qr(false, true, false, show));
+    EXPECT_FALSE(wifi_mode_show_hotspot_qr(false, true, true, show));
     EXPECT_EQ(shows, 0);
-    EXPECT_TRUE(wifi_mode_show_hotspot_qr(true, false, false, show));
+    EXPECT_TRUE(wifi_mode_show_hotspot_qr(true, false, true, show));
     EXPECT_EQ(shows, 1);
+}
+
+// With storage, the sleep puts a picture back (the last, or the next if its
+// file is gone): a switch from the web UI always shows the QR. Without, the
+// picture on the panel is the only copy.
+TEST(WifiModeTest, OnlyAFrameWithoutStorageLosesItsPicture)
+{
+    EXPECT_FALSE(wifi_mode_would_lose_picture(true));
+    EXPECT_TRUE(wifi_mode_would_lose_picture(false));
+}
+
+// Says how to reach the hotspot once, right after setup; a join QR wins
+TEST(WifiModeTest, HotspotSetupCompleteShowsOnceAfterSetup)
+{
+    EXPECT_TRUE(wifi_mode_show_hotspot_setup_complete(true, false));
+    EXPECT_FALSE(wifi_mode_show_hotspot_setup_complete(true, true));
+    EXPECT_FALSE(wifi_mode_show_hotspot_setup_complete(false, false));
 }
 
 TEST(WifiModeTest, OnlyAFrameOnANetworkSyncsTimeAndChecksUpdates)

@@ -38,12 +38,22 @@ bool wifi_mode_wake_needs_wifi(wifi_op_mode_t mode, rotation_mode_t rotation, bo
 
 // Shows a hotspot password as a join QR with show(): a new one, which no
 // phone knows, or a pending one (drawn when switching from the web UI or
-// app, which showed it) if the picture can come back afterwards
-// (can_restore: storage that outlives a restart). Returns whether it stays
-// pending: until the session's sleep puts the picture back, so a restart in
-// between shows it again.
-bool wifi_mode_show_hotspot_qr(bool new_password, bool pending, bool can_restore,
+// app, which showed it) unless that would lose the picture on the panel
+// (one that can't come back from storage that outlives a restart). Returns
+// whether it stays pending: until the session's sleep puts the picture back,
+// so a restart in between shows it again.
+bool wifi_mode_show_hotspot_qr(bool new_password, bool pending, bool would_lose_picture,
                                void (*show)(void));
+
+// Whether drawing over the panel loses its picture: only without storage that
+// outlives a restart. With it, the session's sleep puts the last picture back,
+// or the next one if that file is gone; the panel's record may also be stale
+// (setup screens drawn since), so it can't tell.
+bool wifi_mode_would_lose_picture(bool persistent_storage);
+
+// The hotspot's setup-complete screen goes up on the first start after setup
+// chose the hotspot, unless the join QR took the panel
+bool wifi_mode_show_hotspot_setup_complete(bool after_setup, bool qr_shown);
 
 // Whether the frame is on a network for time sync and update checks
 bool wifi_mode_has_network(wifi_op_mode_t mode);

@@ -626,12 +626,6 @@ static bool read_current_link(char *path, size_t size)
     return read;
 }
 
-bool display_manager_last_restorable(void)
-{
-    char path[512] = {0};
-    return read_current_link(path, sizeof(path)) && display_flow_restorable(path);
-}
-
 esp_err_t display_manager_show_last(void)
 {
     char path[512] = {0};

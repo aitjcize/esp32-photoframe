@@ -96,3 +96,4 @@ idf_component_register(
 target_add_binary_data(${COMPONENT_LIB} "splash_data/splash.epdgz" BINARY)
 target_add_binary_data(${COMPONENT_LIB} "splash_data/setup_complete.epdgz" BINARY)
 target_add_binary_data(${COMPONENT_LIB} "splash_data/wifi_rejected.epdgz" BINARY)
+target_add_binary_data(${COMPONENT_LIB} "splash_data/hotspot_complete.epdgz" BINARY)

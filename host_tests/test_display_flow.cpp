@@ -572,24 +572,6 @@ TEST(DisplayFlowReplayableTest, ImagesDrawnAsStoredOnly)
     EXPECT_FALSE(display_flow_replayable(nullptr));
 }
 
-// The hotspot's QR goes on the panel only when the picture can come back: a
-// link to a file that is gone (deleted by older firmware) can't (#90)
-TEST_F(DisplayFlowTest, RestorableOnlyWithItsFileThere)
-{
-    EXPECT_FALSE(display_flow_restorable(CURRENT_EPD_PATH));
-    Touch(CURRENT_EPD_PATH, "epd");
-    EXPECT_TRUE(display_flow_restorable(CURRENT_EPD_PATH));
-
-    // A .current.jpg alone is a thumbnail (older firmware dropped originals)
-    Touch(CURRENT_JPG_PATH, "thumb");
-    EXPECT_FALSE(display_flow_restorable(CURRENT_JPG_PATH));
-    Touch(CURRENT_JPG_SRC_PATH, "jpeg-original");
-    EXPECT_TRUE(display_flow_restorable(CURRENT_JPG_PATH));
-
-    EXPECT_FALSE(display_flow_restorable(FS_MOUNT_POINT "/elsewhere.jpg"));
-    EXPECT_FALSE(display_flow_restorable(nullptr));
-}
-
 // ...while a pushed PNG or JPEG original is processed again (#90)
 TEST_F(DisplayFlowTest, PushedOriginalsAreProcessedAgain)
 {

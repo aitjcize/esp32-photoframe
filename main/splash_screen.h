@@ -21,6 +21,10 @@ esp_err_t splash_screen_display_hotspot(void);
 // a prompt to use the companion app or web interface.
 esp_err_t splash_screen_display_setup_complete(const char *hostname);
 
+// Setup chose the standalone hotspot (#90): how to wake the frame and reach
+// its hotspot from then on. No QR; the phone that set it up knows the hotspot.
+esp_err_t splash_screen_display_hotspot_complete(void);
+
 // Show that the Wi-Fi network keeps rejecting the saved password: the
 // frame keeps it and tries again, and holding the wake key opens Wi-Fi setup
 //

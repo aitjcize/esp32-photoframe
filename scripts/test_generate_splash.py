@@ -32,5 +32,22 @@ class SetupSplashTest(unittest.TestCase):
             )
 
 
+class HotspotCompleteTest(unittest.TestCase):
+    def test_every_board_says_how_to_reach_its_hotspot(self):
+        # The phone already knows the hotspot, so no QR code (#90)
+        for board, (w, h) in BOARD_DIMENSIONS.items():
+            svg, qr_x, qr_y, qr_size = gs.generate_hotspot_complete_svg(
+                w, h, BOARD_WAKE_KEY[board]
+            )
+            self.assertIn("Setup Complete!", svg, board)
+            self.assertIn(
+                f"press {gs.wake_key_phrase(BOARD_WAKE_KEY[board])} to wake the frame",
+                svg,
+                board,
+            )
+            self.assertIn("http://192.168.4.1", svg, board)
+            self.assertEqual((qr_x, qr_y, qr_size), (0, 0, 0), board)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -217,16 +217,6 @@ bool display_flow_replayable(const char *path)
     return in_albums && strcasecmp(ext, ".png") == 0;
 }
 
-bool display_flow_restorable(const char *linked_path)
-{
-    if (display_flow_replayable(linked_path)) {
-        return access(linked_path, F_OK) == 0;
-    }
-    image_format_t format;
-    const char *source = display_flow_reprocessable(linked_path, &format);
-    return source && access(source, F_OK) == 0;
-}
-
 const char *display_flow_reprocessable(const char *path, image_format_t *format)
 {
     if (!path) {
