@@ -1,0 +1,30 @@
+{
+  "name": "ESP32 PhotoFrame Seeed Studio reTerminal E1003 (10.3\" 16-level grayscale) (Development)",
+  "version": "dev-8d6ebbc",
+  "home_assistant_domain": "esphome",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 15,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "photoframe-firmware-seeedstudio_reterminal_e1003-dev-bootloader.bin",
+          "offset": 0
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_reterminal_e1003-dev-partition-table.bin",
+          "offset": 32768
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_reterminal_e1003-dev-otadata.bin",
+          "offset": 61440
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_reterminal_e1003-dev-app.bin",
+          "offset": 131072
+        }
+      ]
+    }
+  ]
+}

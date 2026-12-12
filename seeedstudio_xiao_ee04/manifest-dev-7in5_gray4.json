@@ -1,0 +1,34 @@
+{
+  "name": "ESP32 PhotoFrame Seeed Studio XIAO EE04 (7.3\" 6-color or 7.5\" grayscale) (Development)",
+  "version": "dev-8d6ebbc",
+  "home_assistant_domain": "esphome",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 15,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "photoframe-firmware-seeedstudio_xiao_ee04-dev-bootloader.bin",
+          "offset": 0
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_xiao_ee04-dev-partition-table.bin",
+          "offset": 32768
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_xiao_ee04-dev-otadata.bin",
+          "offset": 61440
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_xiao_ee04-dev-app.bin",
+          "offset": 131072
+        },
+        {
+          "path": "panel-7in5_gray4.bin",
+          "offset": 126976
+        }
+      ]
+    }
+  ]
+}
