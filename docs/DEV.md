@@ -58,6 +58,9 @@ cd ..
 # M5Stack M5Paper v1.0/v1.1 (4.7" 16-level grayscale, ESP32 — not S3)
 ./build.py --board m5stack_m5paper_v11
 
+# Generic ESP32-S3 (N16R8) + Waveshare e-Paper HAT (7.3" 6-color or 7.5" grayscale)
+./build.py --board generic_esp32s3
+
 # Clean build (optional)
 ./build.py --board waveshare_photopainter_73 --fullclean
 ```

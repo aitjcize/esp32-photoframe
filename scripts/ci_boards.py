@@ -28,6 +28,7 @@ PR_SUBSET = {
     "seeedstudio_reterminal_e1001",  # UC8179
     "seeedstudio_reterminal_e1003",  # IT8951, SY6974B
     "m5stack_m5paper_v11",  # the ESP32 build
+    "generic_esp32s3",  # RMT (the RGB LED)
 }
 
 

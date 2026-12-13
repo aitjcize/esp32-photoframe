@@ -125,7 +125,7 @@ class BoardPanelsMatchTheFirmware(unittest.TestCase):
         listed = [b for b in BOARDS if "panels" in b]
         self.assertEqual(
             sorted(b["id"] for b in listed),
-            ["seeedstudio_xiao_ee03", "seeedstudio_xiao_ee04"],
+            ["generic_esp32s3", "seeedstudio_xiao_ee03", "seeedstudio_xiao_ee04"],
         )
         for board in listed:
             source = (

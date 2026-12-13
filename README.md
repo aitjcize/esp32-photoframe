@@ -34,6 +34,10 @@ Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio and M
 | [Seeed Studio reTerminal E1003](https://www.seeedstudio.com/reTerminal-E1003-p-6731.html) | 10.3" 16-level grayscale | SD card (SPI) + Internal flash | `seeedstudio_reterminal_e1003` | Official |
 | [Seeed Studio reTerminal E1004](https://www.seeedstudio.com/reTerminal-E1004-p-6692.html) | 13.3" 6-color | SD card (SPI) + Internal flash | `seeedstudio_reterminal_e1004` | Official |
 | [M5Stack M5Paper v1.1](https://docs.m5stack.com/en/core/m5paper_v1.1) | 4.7" 16-level grayscale | SD card (SPI) | `m5stack_m5paper_v11` | Community |
+| [Generic ESP32-S3 + Waveshare e-Paper HAT](docs/BOARDS.md#generic-esp32-s3--waveshare-e-paper-hat) | 7.3" 6-color or 7.5" grayscale\* | Internal flash | `generic_esp32s3` | |
+| &nbsp;&nbsp;└ 7.3" Spectra 6 (the default) | | | | Untested |
+| &nbsp;&nbsp;└ 7.5" 4-level gray | | | | Untested |
+| &nbsp;&nbsp;└ 7.5" black and white | | | | Untested |
 
 \* A driver board that takes more than one panel: you pick yours in the web flasher, or later under **Settings > General > Panel**. See [Choosing the panel](docs/BOARDS.md#choosing-the-panel).
 
@@ -75,6 +79,7 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 | Seeed Studio reTerminal E1001 / E1002 / E1003 | Green button | Left button | Right button |
 | Seeed Studio reTerminal E1004 | Refresh button | Right button | Left button |
 | M5Stack M5Paper | Centre (push) button | Left button | Right button (awake only) |
+| Generic ESP32-S3 | BOOT button | — | — |
 
 - **Wake**: wakes the frame and keeps it awake with the web interface running
 - **Rotate**: shows the next image (from deep sleep: wakes, rotates, sleeps again)

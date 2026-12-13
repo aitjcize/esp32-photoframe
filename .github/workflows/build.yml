@@ -237,6 +237,8 @@ jobs:
           firmware-artifacts/esp32-photoframe-seeedstudio_xiao_ee03.bin
           firmware-artifacts/photoframe-firmware-m5stack_m5paper_v11-merged.bin
           firmware-artifacts/esp32-photoframe-m5stack_m5paper_v11.bin
+          firmware-artifacts/photoframe-firmware-generic_esp32s3-merged.bin
+          firmware-artifacts/esp32-photoframe-generic_esp32s3.bin
           elf-artifacts/waveshare_photopainter_73-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_xiao_ee02-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_reterminal_e1001-${{ github.ref_name }}.elf
@@ -246,6 +248,7 @@ jobs:
           elf-artifacts/seeedstudio_reterminal_e1003-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_xiao_ee03-${{ github.ref_name }}.elf
           elf-artifacts/m5stack_m5paper_v11-${{ github.ref_name }}.elf
+          elf-artifacts/generic_esp32s3-${{ github.ref_name }}.elf
         body: |
           ## What's New
 
@@ -271,6 +274,7 @@ jobs:
           - `photoframe-firmware-seeedstudio_reterminal_e1003-merged.bin`: For Seeed reTerminal E1003 (10.3" grayscale)
           - `photoframe-firmware-seeedstudio_xiao_ee03-merged.bin`: For Seeed XIAO EE03 (10.3" grayscale)
           - `photoframe-firmware-m5stack_m5paper_v11-merged.bin`: For M5Stack M5Paper v1.0/v1.1 (4.7" grayscale)
+          - `photoframe-firmware-generic_esp32s3-merged.bin`: For an ESP32-S3 dev board with a Waveshare e-Paper HAT
 
           ```bash
           # ESP32-S3 boards (everything except the M5Paper)
@@ -355,7 +359,7 @@ jobs:
         fi
         echo "Stable version: ${STABLE_TAG:-none}"
 
-        BOARDS="waveshare_photopainter_73 seeedstudio_xiao_ee02 seeedstudio_reterminal_e1002 seeedstudio_xiao_ee04 seeedstudio_reterminal_e1004 seeedstudio_reterminal_e1003 seeedstudio_xiao_ee03 m5stack_m5paper_v11 seeedstudio_reterminal_e1001"
+        BOARDS="waveshare_photopainter_73 seeedstudio_xiao_ee02 seeedstudio_reterminal_e1002 seeedstudio_xiao_ee04 seeedstudio_reterminal_e1004 seeedstudio_reterminal_e1003 seeedstudio_xiao_ee03 m5stack_m5paper_v11 seeedstudio_reterminal_e1001 generic_esp32s3"
 
         for board in $BOARDS; do
           mkdir -p "demo/$board"

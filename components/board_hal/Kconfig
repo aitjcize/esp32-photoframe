@@ -120,11 +120,23 @@ menu "Board Configuration"
                 slot on the same SPI bus as the IT8951.
                 v1.0 is electrically identical and works with this driver too.
 
+        config BOARD_DRIVER_GENERIC_ESP32S3
+            bool "Generic ESP32-S3 + Waveshare e-Paper HAT"
+            select EP_DRIVER_ED2208_GCA
+            select EP_DRIVER_UC8179
+            help
+                An ESP32-S3 dev board (DevKitC-1 N16R8 or a clone, 16MB flash
+                and octal PSRAM) wired to a Waveshare e-Paper HAT on the
+                PhotoPainter's pins. The owner picks the panel: the 7.3"
+                Spectra 6, or the 7.5" 800x480 in 4-level gray or black and
+                white. No battery, RTC, sensor or SD card; it runs on external
+                power and stays awake.
+
     endchoice
 
     config USE_INTERNAL_FLASH_STORAGE
         bool "Use internal flash as storage (LittleFS)"
-        default y if BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE02 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE03 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE04 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1001 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1002 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1004
+        default y if BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE02 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE03 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE04 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1001 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1002 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1004 || BOARD_DRIVER_GENERIC_ESP32S3
         default n
         help
             Mounts a LittleFS partition from internal flash to use as storage.

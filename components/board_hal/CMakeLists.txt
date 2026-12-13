@@ -9,6 +9,7 @@ set(PRIV_REQS
     epaper_driver_it8951
     epaper_driver_uc8179
     esp_driver_i2c
+    esp_driver_rmt
     esp_driver_spi
     pmic_driver_axp2101
     rtc_driver_pcf85063
@@ -37,6 +38,8 @@ elseif(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1004)
     list(APPEND SRCS "src/driver_seeedstudio_reterminal_e1004.c")
 elseif(CONFIG_BOARD_DRIVER_M5STACK_M5PAPER_V11)
     list(APPEND SRCS "src/driver_m5stack_m5paper_v11.c")
+elseif(CONFIG_BOARD_DRIVER_GENERIC_ESP32S3)
+    list(APPEND SRCS "src/driver_generic_esp32s3.c")
 endif()
 
 idf_component_register(
