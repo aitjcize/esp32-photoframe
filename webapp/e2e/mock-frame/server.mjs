@@ -663,6 +663,42 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       found.album.images.splice(found.index, 1);
       sendJson(res, { status: "success" });
     },
+    // move_image_handler with image_routes_move()'s answers
+    "POST /api/move": async (req, res) => {
+      requireStorage();
+      if (state.displayBusy) {
+        throw new HttpError(503, "Display is currently updating, please wait");
+      }
+      const body = await readBody(req);
+      const json = body.length ? parseJson(body) : undefined;
+      if (json === undefined) throw new HttpError(400, "Invalid JSON");
+      if (typeof json.filepath !== "string" || json.filepath.includes("..")) {
+        throw new HttpError(400, "Missing filepath");
+      }
+      if (typeof json.album !== "string") throw new HttpError(400, "Missing album");
+      const slash = json.filepath.indexOf("/");
+      if (slash <= 0 || !/\.(bmp|png|epdgz)$/i.test(json.filepath)) {
+        throw new HttpError(400, "Not an album image");
+      }
+      if (!albumNameValid(json.album)) throw new HttpError(400, "Invalid album name");
+      if (json.filepath.slice(0, slash) === json.album) {
+        throw new HttpError(409, "The image is already in that album");
+      }
+      const found = findImage(json.filepath);
+      if (!found) throw new HttpError(404, "Image not found");
+      const target = state.albums[json.album];
+      if (!target) throw new HttpError(404, "Album not found");
+      // any format of the same name would share the thumbnail
+      const stem = (name) => name.replace(/\.[^.]*$/, "");
+      if (target.images.some((img) => stem(img.filename) === stem(found.image.filename))) {
+        throw new HttpError(409, "That album has an image of the same name");
+      }
+      found.album.images.splice(found.index, 1);
+      target.images.push(found.image);
+      const filepath = `${json.album}/${found.image.filename}`;
+      if (state.displayed?.filepath === json.filepath) state.displayed.filepath = filepath;
+      sendJson(res, { status: "success", filepath });
+    },
     "POST /api/display": async (req, res) => {
       const filepath = await filepathFrom(req);
       if (!findImage(filepath)) throw new HttpError(500, "Failed to display image");

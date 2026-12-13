@@ -147,4 +147,38 @@ test.describe("albums and gallery @mock", () => {
 
     await expect(page.getByText("Could not delete the image")).toBeVisible();
   });
+
+  test("moves a picture to another album", async ({ page, mock }) => {
+    await imageCard(page, "beach.png").getByRole("button", { name: "Move to album" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Move to Album");
+    // only the other albums are offered
+    await expect(dialog.getByRole("radio")).toHaveCount(1);
+    await expect(dialog.getByRole("button", { name: "Move" })).toBeDisabled();
+    await dialog.getByLabel("Vacation").check();
+    await dialog.getByRole("button", { name: "Move" }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('img[alt="beach.png"]')).toHaveCount(0);
+    const state = await mock.state();
+    expect(state.albums.Default.images.map((i) => i.filename)).toEqual(["sunset.epdgz"]);
+    expect(state.albums.Vacation.images.map((i) => i.filename)).toContain("beach.png");
+
+    await page.locator(".album-name", { hasText: "Vacation" }).click();
+    await expect(page.locator('img[alt="beach.png"]')).toBeVisible();
+  });
+
+  test("says why a move was refused", async ({ page }) => {
+    // Another client moves it first
+    await page.request.post("/api/move", {
+      data: { filepath: "Default/beach.png", album: "Vacation" },
+    });
+    await imageCard(page, "beach.png").getByRole("button", { name: "Move to album" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Vacation").check();
+    await dialog.getByRole("button", { name: "Move" }).click();
+
+    await expect(page.getByText("Could not move the image: Image not found")).toBeVisible();
+    await expect(dialog).toBeVisible();
+  });
 });

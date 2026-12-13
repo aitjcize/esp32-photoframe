@@ -96,4 +96,52 @@ describe("AlbumGallery", () => {
     await flushPromises();
     expect(document.body.textContent).toContain("Could not show the image on the display");
   });
+
+  it("moves a picture to an album picked in the dialog", async () => {
+    const { wrapper, fetch } = mounted({
+      "POST /api/move": { status: "success", filepath: "Default/a b.png" },
+      "GET /api/images": [],
+    });
+    await flushPromises();
+    await wrapper.find('button[title="Move to album"]').trigger("click");
+    await flushPromises();
+    // the album it is in is not offered
+    const labels = [...document.querySelectorAll(".v-dialog .v-radio label")];
+    expect(labels.map((l) => l.textContent.trim())).toEqual(["Default"]);
+    expect(buttonNamed("Move").disabled).toBe(true);
+    labels[0].click();
+    await flushPromises();
+    buttonNamed("Move").click();
+    await flushPromises();
+    expect(fetch.to("POST /api/move")[0].body).toEqual({
+      filepath: "Trips & Hikes/a b.png",
+      album: "Default",
+    });
+    expect(fetch.to("GET /api/images")).toHaveLength(1);
+  });
+
+  it("says why a move was refused and keeps the dialog open", async () => {
+    const { wrapper } = mounted({
+      "POST /api/move": textResponse("That album has an image of the same name", 409),
+    });
+    await flushPromises();
+    await wrapper.find('button[title="Move to album"]').trigger("click");
+    await flushPromises();
+    document.querySelector(".v-dialog .v-radio label").click();
+    await flushPromises();
+    buttonNamed("Move").click();
+    await flushPromises();
+    expect(document.body.textContent).toContain(
+      "Could not move the image: That album has an image of the same name"
+    );
+    expect(document.querySelector(".v-overlay--active .v-radio")).not.toBeNull();
+  });
+
+  it("offers no move with only one album", async () => {
+    const { wrapper, store } = mounted();
+    store.albums = [{ name: "Default", enabled: true }];
+    await flushPromises();
+    expect(wrapper.find('button[title="Move to album"]').exists()).toBe(false);
+    expect(wrapper.find('button[title="Delete image"]').exists()).toBe(true);
+  });
 });

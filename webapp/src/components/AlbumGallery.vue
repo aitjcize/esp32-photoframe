@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { useAppStore } from "../stores";
 
 const appStore = useAppStore();
@@ -13,6 +13,13 @@ const displayDialog = ref(false);
 const imageToDisplay = ref(null);
 const deleteImageDialog = ref(false);
 const imageToDelete = ref(null);
+const moveImageDialog = ref(false);
+const imageToMove = ref(null);
+const moveTarget = ref(null);
+const moveLoading = ref(false);
+const moveTargets = computed(() =>
+  appStore.sortedAlbums.filter((album) => album.name !== imageToMove.value?.album)
+);
 
 // The store says whether an action worked; the dialogs used to close as if it had, whatever the frame
 // answered (a name with a slash, an album that exists, a card that is busy).
@@ -80,6 +87,27 @@ async function deleteImage() {
     imageToDelete.value = null;
     deleteImageDialog.value = false;
   }
+}
+
+function confirmMoveImage(image) {
+  imageToMove.value = image;
+  moveTarget.value = null;
+  moveImageDialog.value = true;
+}
+
+async function moveImage() {
+  if (!imageToMove.value || !moveTarget.value) return;
+  moveLoading.value = true;
+  const image = imageToMove.value;
+  const result = await appStore.moveImage(image.album, image.filename, moveTarget.value);
+  moveLoading.value = false;
+  if (!result.success) {
+    // the dialog stays open: another album can be picked
+    tellFailure(`Could not move the image: ${result.message}`);
+    return;
+  }
+  imageToMove.value = null;
+  moveImageDialog.value = false;
 }
 
 function getThumbnailUrl(image) {
@@ -201,6 +229,17 @@ function getThumbnailUrl(image) {
                   @click.stop="confirmDeleteImage(image)"
                 />
               </div>
+              <div v-if="appStore.albums.length > 1" class="move-hotspot">
+                <v-btn
+                  icon="mdi-folder-move-outline"
+                  size="x-small"
+                  color="primary"
+                  class="delete-overlay"
+                  title="Move to album"
+                  aria-label="Move to album"
+                  @click.stop="confirmMoveImage(image)"
+                />
+              </div>
             </v-card>
           </v-col>
         </v-row>
@@ -302,6 +341,33 @@ function getThumbnailUrl(image) {
     </v-card>
   </v-dialog>
 
+  <!-- Move Image Dialog -->
+  <v-dialog v-model="moveImageDialog" max-width="400">
+    <v-card>
+      <v-card-title>
+        <v-icon icon="mdi-folder-move-outline" class="mr-2" />
+        Move to Album
+      </v-card-title>
+      <v-card-text>
+        <v-radio-group v-model="moveTarget" hide-details>
+          <v-radio
+            v-for="album in moveTargets"
+            :key="album.name"
+            :label="album.name"
+            :value="album.name"
+          />
+        </v-radio-group>
+      </v-card-text>
+      <v-card-actions>
+        <v-spacer />
+        <v-btn variant="text" @click="moveImageDialog = false"> Cancel </v-btn>
+        <v-btn color="primary" :disabled="!moveTarget" :loading="moveLoading" @click="moveImage">
+          Move
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+
   <v-snackbar v-model="galleryMessageOpen" color="error" :timeout="6000">
     {{ galleryMessage }}
   </v-snackbar>
@@ -346,12 +412,24 @@ function getThumbnailUrl(image) {
   height: 48px;
   z-index: 1;
 }
+.move-hotspot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 48px;
+  height: 48px;
+  z-index: 1;
+}
 .delete-overlay {
   position: absolute;
   top: 4px;
   right: 4px;
   opacity: 0;
   transition: opacity 0.2s;
+}
+.move-hotspot .delete-overlay {
+  right: auto;
+  left: 4px;
 }
 /* Reveal the button as soon as the thumbnail itself is hovered or focused,
    not only its top-right corner (which nobody found). */

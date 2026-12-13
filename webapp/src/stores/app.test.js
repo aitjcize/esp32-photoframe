@@ -246,6 +246,28 @@ describe("pictures", () => {
     expect(await act(store)).toBe(false);
   });
 
+  it("moves album/filename into another album and refreshes the selected album", async () => {
+    const { store, fetch } = storeWith({
+      "POST /api/move": { status: "success", filepath: "Home/x.png" },
+      "GET /api/images": [],
+    });
+    store.selectedAlbum = "Trip";
+    expect(await store.moveImage("Trip", "x.png", "Home")).toEqual({ success: true });
+    expect(fetch.to("POST /api/move")[0].body).toEqual({ filepath: "Trip/x.png", album: "Home" });
+    expect(fetch.to("GET /api/images")[0].query).toEqual({ album: "Trip" });
+  });
+
+  it("a refused move says why and refreshes nothing", async () => {
+    const { store, fetch } = storeWith({
+      "POST /api/move": textResponse("That album has an image of the same name", 409),
+    });
+    expect(await store.moveImage("Trip", "x.png", "Home")).toEqual({
+      success: false,
+      message: "That album has an image of the same name",
+    });
+    expect(fetch.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/move"]);
+  });
+
   it("displays album/filename", async () => {
     const { store, fetch } = storeWith({ "POST /api/display": { status: "success" } });
     expect(await store.displayImage("A", "b.png")).toBe(true);

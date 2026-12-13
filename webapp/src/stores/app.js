@@ -203,6 +203,25 @@ export const useAppStore = defineStore("app", () => {
     }
   }
 
+  // Into another album (#182); { success, message } with the frame's reason
+  async function moveImage(album, filename, toAlbum) {
+    try {
+      const response = await fetch(`${API_BASE}/api/move`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filepath: `${album}/${filename}`, album: toAlbum }),
+      });
+      if (response.ok) {
+        await loadImages(selectedAlbum.value);
+        return { success: true };
+      }
+      return { success: false, message: (await response.text()) || "Could not move the image" };
+    } catch (error) {
+      console.error("Failed to move image:", error);
+      return { success: false, message: "Could not move the image" };
+    }
+  }
+
   async function displayImage(album, filename) {
     try {
       const fullPath = `${album}/${filename}`;
@@ -291,6 +310,7 @@ export const useAppStore = defineStore("app", () => {
     createAlbum,
     deleteAlbum,
     deleteImage,
+    moveImage,
     displayImage,
     enterSleep,
     rotateNow,
