@@ -4,7 +4,7 @@ import { useAppStore, useSettingsStore } from "../stores";
 import ImageProcessing from "./ImageProcessing.vue";
 import { IDENTITY, orientCanvas } from "../utils/orientation";
 import ProcessingControls from "./ProcessingControls.vue";
-import { wideEdit } from "../utils/uiPrefs";
+import { wideEdit, wideEditFits, wideEditOn } from "../utils/uiPrefs";
 import { uploadBaseName } from "../utils/uploadName";
 
 const appStore = useAppStore();
@@ -484,18 +484,18 @@ async function generateAiImage() {
 </script>
 
 <template>
-  <v-card class="mt-4" :class="{ 'wide-edit-card': wideEdit && showPreview }">
+  <v-card class="mt-4" :class="{ 'wide-edit-card': wideEditOn && showPreview }">
     <v-card-title class="d-flex align-center">
       <v-icon icon="mdi-upload" class="mr-2" />
       Upload Image
       <v-spacer />
       <v-btn
-        v-if="showPreview"
-        :icon="wideEdit ? 'mdi-arrow-collapse-horizontal' : 'mdi-arrow-split-vertical'"
+        v-if="showPreview && wideEditFits"
+        :icon="wideEditOn ? 'mdi-arrow-collapse-horizontal' : 'mdi-arrow-split-vertical'"
         size="small"
         variant="text"
-        :color="wideEdit ? 'primary' : undefined"
-        :title="wideEdit ? 'Exit wide edit' : 'Wide edit — controls beside the preview'"
+        :color="wideEditOn ? 'primary' : undefined"
+        :title="wideEditOn ? 'Exit wide edit' : 'Wide edit — controls beside the preview'"
         class="mr-1"
         @click="toggleWideEdit"
       />
@@ -558,19 +558,19 @@ async function generateAiImage() {
 
       <!-- Preview Area with Processing. In wide-edit mode the processing
            controls render beside the preview instead of in the Settings tab. -->
-      <div v-else :class="{ 'edit-split': wideEdit }">
+      <div v-else :class="{ 'edit-split': wideEditOn }">
         <div class="edit-preview">
           <ImageProcessing
             ref="imageProcessingRef"
             :image-file="selectedFile"
             :params="settingsStore.params"
             :palette="settingsStore.palette"
-            :tone-curve-teleport="wideEdit ? '#tone-curve-slot' : null"
+            :tone-curve-teleport="wideEditOn ? '#tone-curve-slot' : null"
             @processed="processedResult = $event"
             @error="onImageUnreadable"
           />
         </div>
-        <div v-if="wideEdit" class="edit-controls">
+        <div v-if="wideEditOn" class="edit-controls">
           <!-- ImageProcessing teleports the Tone Curve card in here -->
           <div id="tone-curve-slot" class="mb-4"></div>
           <ProcessingControls
@@ -718,17 +718,5 @@ async function generateAiImage() {
   flex: 1 1 0;
   min-width: 0;
   max-width: 900px;
-}
-/* Not enough room for two columns — stack them (card is still wide). */
-@media (max-width: 960px) {
-  .edit-split {
-    flex-direction: column;
-  }
-  .edit-preview,
-  .edit-controls {
-    flex: 1 1 auto;
-    width: 100%;
-    max-width: none;
-  }
 }
 </style>

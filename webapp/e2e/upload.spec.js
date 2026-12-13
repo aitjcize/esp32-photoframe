@@ -156,6 +156,7 @@ test.describe("upload to an album @mock", () => {
   });
 
   test("wide edit moves the processing controls beside the preview", async ({ page }) => {
+    await page.setViewportSize({ width: 1500, height: 900 });
     await choosePhoto(page);
     await page.getByTitle("Wide edit — controls beside the preview").click();
     await expect(page.locator(".edit-controls")).toContainText("Processing Preset");
@@ -165,6 +166,22 @@ test.describe("upload to an album @mock", () => {
     // remembered by this browser
     await page.reload();
     expect(await page.evaluate(() => localStorage.getItem("photoframe.wideEdit"))).toBe("true");
+  });
+
+  test("a window too narrow for wide edit has no toggle and the normal layout", async ({
+    page,
+  }) => {
+    await page.evaluate(() => localStorage.setItem("photoframe.wideEdit", "true"));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.reload();
+    await choosePhoto(page);
+    await expect(page.getByTitle("Exit wide edit")).toHaveCount(0);
+    await expect(page.locator(".edit-controls")).toHaveCount(0);
+    await expect(page.locator(".processing-controls")).toBeVisible();
+
+    // wide again: the remembered choice applies
+    await page.setViewportSize({ width: 1500, height: 900 });
+    await expect(page.locator(".edit-controls")).toContainText("Processing Preset");
   });
 });
 

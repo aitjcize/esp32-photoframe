@@ -1,4 +1,4 @@
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 
 // Per-browser UI preferences, persisted to localStorage so they survive reloads.
 
@@ -23,3 +23,20 @@ watch(wideEdit, (value) => {
     // localStorage can be unavailable (private mode / disabled); ignore.
   }
 });
+
+// Below this window width the controls can't sit beside the preview, so the
+// toggle is hidden and the layout is the normal one; the preference is kept.
+export const WIDE_EDIT_MIN_WIDTH = 1366;
+
+const wideQuery =
+  typeof window !== "undefined" && window.matchMedia
+    ? window.matchMedia(`(min-width: ${WIDE_EDIT_MIN_WIDTH}px)`)
+    : null;
+
+export const wideEditFits = ref(wideQuery ? wideQuery.matches : false);
+wideQuery?.addEventListener?.("change", (event) => {
+  wideEditFits.value = event.matches;
+});
+
+// Whether the wide layout is in effect: chosen, and the window has room
+export const wideEditOn = computed(() => wideEdit.value && wideEditFits.value);

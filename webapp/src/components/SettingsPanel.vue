@@ -21,7 +21,7 @@ import {
   validateTimezone,
   zoneForRule,
 } from "../utils/timezone";
-import { wideEdit } from "../utils/uiPrefs";
+import { wideEditOn } from "../utils/uiPrefs";
 import { looksLikeConfigExport, settingsNotTakenIn } from "../utils/configImport";
 
 const settingsStore = useSettingsStore();
@@ -1046,7 +1046,7 @@ async function performFactoryReset() {
           <!-- Processing Tab -->
           <v-tabs-window-item value="processing">
             <div class="mt-2">
-              <v-alert v-if="wideEdit" type="info" variant="tonal" density="compact">
+              <v-alert v-if="wideEditOn" type="info" variant="tonal" density="compact">
                 Processing controls are shown next to the preview in wide-edit mode. Turn wide edit
                 off (the split icon on the Upload card) to edit them here.
               </v-alert>
