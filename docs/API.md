@@ -511,6 +511,25 @@ Delete an image.
 }
 ```
 
+### `POST /api/move`
+
+Move an image, with its thumbnail, to another album. It keeps its file name.
+
+**Request:**
+```json
+{
+  "filepath": "Vacation/photo.png",
+  "album": "Family"
+}
+```
+
+**Response:**
+```json
+{ "status": "success", "filepath": "Family/photo.png" }
+```
+
+Errors: `400` for a path that isn't an album image or an invalid album name, `404` when the image or the album doesn't exist, `409` when the image is already in that album or the album has an image of the same name, `503` while the display is updating.
+
 ---
 
 ## Albums

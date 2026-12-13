@@ -1,9 +1,13 @@
 #include "image_routes.h"
 
 #include <dirent.h>
+#include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
+#include "album_name.h"
 #include "esp_log.h"
 #include "http_upload.h"
 
@@ -177,4 +181,157 @@ cJSON *image_routes_album_listing(const char *album_path, const char *decoded_al
     }
     *status = IMAGE_LISTING_OK;
     return response;
+}
+
+static bool is_album_image(const char *name)
+{
+    const char *ext = strrchr(name, '.');
+    return ext && (strcasecmp(ext, ".bmp") == 0 || strcasecmp(ext, ".png") == 0 ||
+                   strcasecmp(ext, ".epdgz") == 0);
+}
+
+typedef struct {
+    bool other_image;  // an album image other than the one moving has the name
+    char thumb[256];   // the .jpg the listing would pair with it, or ""
+} stem_scan_t;
+
+// What in album_path shares image_name's name before the extension, matched
+// the way image_routes_album_listing() does
+static bool scan_stem(const char *album_path, const char *image_name, bool ignore_case,
+                      stem_scan_t *out)
+{
+    out->other_image = false;
+    out->thumb[0] = '\0';
+    DIR *dir = opendir(album_path);
+    if (!dir) {
+        return false;
+    }
+    size_t stem_len = strrchr(image_name, '.') - image_name;
+    char thumb_name[256];
+    snprintf(thumb_name, sizeof(thumb_name), "%.*s.jpg", (int) stem_len, image_name);
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (entry->d_type != DT_REG) {
+            continue;
+        }
+        const char *name = entry->d_name;
+        if ((ignore_case ? strcasecmp(name, thumb_name) : strcmp(name, thumb_name)) == 0) {
+            snprintf(out->thumb, sizeof(out->thumb), "%s", name);
+            continue;
+        }
+        if (!is_album_image(name) || strcmp(name, image_name) == 0 ||
+            (size_t) (strrchr(name, '.') - name) != stem_len) {
+            continue;
+        }
+        if ((ignore_case ? strncasecmp(name, image_name, stem_len)
+                         : strncmp(name, image_name, stem_len)) == 0) {
+            out->other_image = true;
+        }
+    }
+    closedir(dir);
+    return true;
+}
+
+static bool copy_file(const char *from, const char *to)
+{
+    FILE *in = fopen(from, "rb");
+    if (!in) {
+        return false;
+    }
+    FILE *out = fopen(to, "wb");
+    bool ok = out != NULL;
+    char buf[1024];
+    size_t n;
+    while (ok && (n = fread(buf, 1, sizeof(buf), in)) > 0) {
+        ok = fwrite(buf, 1, n, out) == n;
+    }
+    if (ferror(in)) {
+        ok = false;
+    }
+    fclose(in);
+    if (out && fclose(out) != 0) {
+        ok = false;
+    }
+    if (!ok) {
+        unlink(to);
+    }
+    return ok;
+}
+
+image_move_status_t image_routes_move(const char *image_dir, const char *relpath, const char *album,
+                                      bool ignore_case, char *dest, size_t dest_size)
+{
+    const char *slash = strchr(relpath, '/');
+    if (!http_upload_path_is_safe(relpath) || !slash || slash == relpath ||
+        strchr(slash + 1, '/') || !is_album_image(slash + 1)) {
+        return IMAGE_MOVE_NOT_IMAGE;
+    }
+    if (!album_name_is_valid(album)) {
+        return IMAGE_MOVE_BAD_ALBUM;
+    }
+    const char *name = slash + 1;
+    if ((size_t) (slash - relpath) == strlen(album) &&
+        strncmp(relpath, album, slash - relpath) == 0) {
+        return IMAGE_MOVE_SAME_ALBUM;
+    }
+
+    char from_dir[512], to_dir[512], from[512], to[512];
+    struct stat st;
+    snprintf(from_dir, sizeof(from_dir), "%s/%.*s", image_dir, (int) (slash - relpath), relpath);
+    snprintf(from, sizeof(from), "%s/%s", image_dir, relpath);
+    if (stat(from, &st) != 0 || !S_ISREG(st.st_mode)) {
+        return IMAGE_MOVE_NO_IMAGE;
+    }
+    snprintf(to_dir, sizeof(to_dir), "%s/%s", image_dir, album);
+    if (stat(to_dir, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        return IMAGE_MOVE_NO_ALBUM;
+    }
+    if (snprintf(dest, dest_size, "%s/%s", album, name) >= (int) dest_size) {
+        return IMAGE_MOVE_FAILED;
+    }
+    snprintf(to, sizeof(to), "%s/%s", image_dir, dest);
+
+    // An image there of the same name, in any format, would share the
+    // thumbnail; rename() also replaces a file on POSIX but not on FAT
+    stem_scan_t at_dest, at_source;
+    if (!scan_stem(to_dir, name, ignore_case, &at_dest) ||
+        !scan_stem(from_dir, name, ignore_case, &at_source)) {
+        return IMAGE_MOVE_FAILED;
+    }
+    if (at_dest.other_image || stat(to, &st) == 0) {
+        return IMAGE_MOVE_EXISTS;
+    }
+    if (rename(from, to) != 0) {
+        ESP_LOGE(TAG, "Failed to move %s to %s", from, to);
+        return IMAGE_MOVE_FAILED;
+    }
+
+    char thumb_from[sizeof(from_dir) + sizeof(at_source.thumb)];
+    char thumb_to[sizeof(to_dir) + sizeof(at_source.thumb)];
+    // No image there has that name: a .jpg of it is a stray, and would be
+    // listed as this image's thumbnail
+    if (at_dest.thumb[0]) {
+        snprintf(thumb_to, sizeof(thumb_to), "%s/%s", to_dir, at_dest.thumb);
+        unlink(thumb_to);
+    }
+    if (at_source.thumb[0]) {
+        snprintf(thumb_from, sizeof(thumb_from), "%s/%s", from_dir, at_source.thumb);
+        snprintf(thumb_to, sizeof(thumb_to), "%s/%s", to_dir, at_source.thumb);
+        // Another image left behind still uses it
+        bool ok = at_source.other_image ? copy_file(thumb_from, thumb_to)
+                                        : rename(thumb_from, thumb_to) == 0;
+        if (!ok) {
+            ESP_LOGW(TAG, "Failed to move thumbnail %s", thumb_from);
+        }
+    }
+    return IMAGE_MOVE_OK;
+}
+
+const char *image_routes_record_after_move(const char *record, const char *from, const char *to,
+                                           bool ignore_case)
+{
+    if (!record || !record[0]) {
+        return NULL;
+    }
+    return (ignore_case ? strcasecmp(record, from) : strcmp(record, from)) == 0 ? to : NULL;
 }

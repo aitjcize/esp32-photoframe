@@ -26,6 +26,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "image_pick.h"
+#include "image_routes.h"
 #include "nvs.h"
 #include "processing_settings.h"
 #include "storage.h"
@@ -233,6 +234,14 @@ esp_err_t display_manager_lock(void)
         return ESP_ERR_TIMEOUT;
     }
     return ESP_OK;
+}
+
+esp_err_t display_manager_try_lock(void)
+{
+    if (!display_mutex) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return xSemaphoreTake(display_mutex, 0) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
 void display_manager_unlock(void)
@@ -624,6 +633,25 @@ static bool read_current_link(char *path, size_t size)
     fclose(fp);
     path[strcspn(path, "\n")] = '\0';
     return read;
+}
+
+void display_manager_note_moved(const char *from_path, const char *to_path)
+{
+    // FAT ignores case: the picture may have been shown under another spelling
+    bool ignore_case = storage_get_type() == STORAGE_TYPE_SDCARD;
+    char linked[512] = {0};
+    if (read_current_link(linked, sizeof(linked)) &&
+        image_routes_record_after_move(linked, from_path, to_path, ignore_case)) {
+        strncpy(current_image, to_path, sizeof(current_image) - 1);
+        create_image_link(to_path);
+    }
+    // Random rotation skips the picture it showed last
+    if (last_displayed_image[0] == '\0') {
+        load_last_displayed_image();
+    }
+    if (image_routes_record_after_move(last_displayed_image, from_path, to_path, ignore_case)) {
+        save_last_displayed_image(to_path);
+    }
 }
 
 esp_err_t display_manager_show_last(void)

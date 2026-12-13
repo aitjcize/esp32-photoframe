@@ -1,7 +1,8 @@
 // File and listing logic of the album image routes (image_routes.c), run
 // against real directories: which file /api/image serves and as what, which
-// thumbnail a delete removes, the body check of display and delete, and the
-// single-pass album listing with its case rule for FAT.
+// thumbnail a delete removes, the body check of display and delete, moving
+// an image between albums, and the single-pass album listing with its case
+// rule for FAT.
 
 #include <gtest/gtest.h>
 #include <sys/stat.h>
@@ -11,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <string>
 #include <vector>
@@ -222,6 +224,149 @@ TEST_F(ImageRoutesTest, LargeAlbumIsListedInOnePass)
     ASSERT_EQ(listed.size(), 300u);
     EXPECT_EQ(listed["img10.png"], "img10.jpg");
     EXPECT_EQ(listed["img11.png"], "");
+}
+
+bool Exists(const std::string &path)
+{
+    struct stat st;
+    return stat(path.c_str(), &st) == 0;
+}
+
+std::string Read(const std::string &path)
+{
+    std::ifstream in(path);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+}
+
+TEST_F(ImageRoutesTest, MoveTakesTheThumbnailAlong)
+{
+    ASSERT_EQ(mkdir((dir_ + "/Trip").c_str(), 0755), 0);
+    Touch("Album/a.png", "image");
+    Touch("Album/a.jpg", "thumb");
+    Touch("Trip/a.jpg", "stray");  // a thumbnail without its image
+    char dest[256];
+    EXPECT_EQ(image_routes_move(dir_.c_str(), "Album/a.png", "Trip", false, dest, sizeof(dest)),
+              IMAGE_MOVE_OK);
+    EXPECT_STREQ(dest, "Trip/a.png");
+    EXPECT_FALSE(Exists(dir_ + "/Album/a.png"));
+    EXPECT_FALSE(Exists(dir_ + "/Album/a.jpg"));
+    EXPECT_EQ(Read(dir_ + "/Trip/a.png"), "image");
+    EXPECT_EQ(Read(dir_ + "/Trip/a.jpg"), "thumb");
+}
+
+TEST_F(ImageRoutesTest, MoveWithoutAThumbnail)
+{
+    ASSERT_EQ(mkdir((dir_ + "/Trip").c_str(), 0755), 0);
+    Touch("Album/b.epdgz");
+    char dest[256];
+    EXPECT_EQ(image_routes_move(dir_.c_str(), "Album/b.epdgz", "Trip", false, dest, sizeof(dest)),
+              IMAGE_MOVE_OK);
+    EXPECT_TRUE(Exists(dir_ + "/Trip/b.epdgz"));
+    EXPECT_FALSE(Exists(dir_ + "/Trip/b.jpg"));
+}
+
+TEST_F(ImageRoutesTest, MoveRefusals)
+{
+    ASSERT_EQ(mkdir((dir_ + "/Trip").c_str(), 0755), 0);
+    Touch("Album/a.png", "mine");
+    Touch("Album/a.jpg");
+    Touch("Album/thumb.jpg");
+    Touch("Trip/taken.png", "theirs");
+    Touch("Album/taken.png");
+    Touch("loose.png");
+    // Another format of the same name would take over its thumbnail
+    Touch("Album/d.png");
+    Touch("Album/d.jpg", "mine");
+    Touch("Trip/d.epdgz");
+    Touch("Trip/d.jpg", "theirs");
+    Touch("Album/e.png");
+    Touch("Trip/e.PNG");
+    struct Case {
+        const char *relpath;
+        const char *album;
+        image_move_status_t status;
+    } cases[] = {
+        {"Album/thumb.jpg", "Trip", IMAGE_MOVE_NOT_IMAGE},
+        {"loose.png", "Trip", IMAGE_MOVE_NOT_IMAGE},
+        {"Album/sub/a.png", "Trip", IMAGE_MOVE_NOT_IMAGE},
+        {"/Album/a.png", "Trip", IMAGE_MOVE_NOT_IMAGE},
+        {"../Album/a.png", "Trip", IMAGE_MOVE_NOT_IMAGE},
+        {"Album/a.png", "..", IMAGE_MOVE_BAD_ALBUM},
+        {"Album/a.png", "a/b", IMAGE_MOVE_BAD_ALBUM},
+        {"Album/a.png", "", IMAGE_MOVE_BAD_ALBUM},
+        {"Album/gone.png", "Trip", IMAGE_MOVE_NO_IMAGE},
+        {"Album/a.png", "Missing", IMAGE_MOVE_NO_ALBUM},
+        {"Album/a.png", "Album", IMAGE_MOVE_SAME_ALBUM},
+        {"Album/taken.png", "Trip", IMAGE_MOVE_EXISTS},
+        {"Album/d.png", "Trip", IMAGE_MOVE_EXISTS},
+        {"Album/e.png", "Trip", IMAGE_MOVE_EXISTS},
+    };
+    for (const Case &c : cases) {
+        char dest[256];
+        EXPECT_EQ(image_routes_move(dir_.c_str(), c.relpath, c.album, false, dest, sizeof(dest)),
+                  c.status)
+            << c.relpath << " -> " << c.album;
+    }
+    // Nothing moved or overwritten
+    EXPECT_EQ(Read(dir_ + "/Album/a.png"), "mine");
+    EXPECT_TRUE(Exists(dir_ + "/Album/a.jpg"));
+    EXPECT_EQ(Read(dir_ + "/Trip/taken.png"), "theirs");
+    EXPECT_EQ(Read(dir_ + "/Trip/d.jpg"), "theirs");
+    EXPECT_EQ(Read(dir_ + "/Album/d.jpg"), "mine");
+}
+
+TEST_F(ImageRoutesTest, MoveRemovesAStrayThumbnailWithoutOneOfItsOwn)
+{
+    ASSERT_EQ(mkdir((dir_ + "/Trip").c_str(), 0755), 0);
+    Touch("Album/b.epdgz");
+    Touch("Trip/b.jpg", "stray");
+    char dest[256];
+    EXPECT_EQ(image_routes_move(dir_.c_str(), "Album/b.epdgz", "Trip", false, dest, sizeof(dest)),
+              IMAGE_MOVE_OK);
+    EXPECT_FALSE(Exists(dir_ + "/Trip/b.jpg"));
+}
+
+// photo.png and photo.epdgz may share photo.jpg: the one left keeps it
+TEST_F(ImageRoutesTest, MoveCopiesAThumbnailStillInUse)
+{
+    ASSERT_EQ(mkdir((dir_ + "/Trip").c_str(), 0755), 0);
+    Touch("Album/p.png");
+    Touch("Album/p.epdgz");
+    Touch("Album/p.jpg", "thumb");
+    char dest[256];
+    EXPECT_EQ(image_routes_move(dir_.c_str(), "Album/p.png", "Trip", false, dest, sizeof(dest)),
+              IMAGE_MOVE_OK);
+    EXPECT_EQ(Read(dir_ + "/Album/p.jpg"), "thumb");
+    EXPECT_EQ(Read(dir_ + "/Trip/p.jpg"), "thumb");
+    EXPECT_TRUE(Exists(dir_ + "/Album/p.epdgz"));
+}
+
+// FAT matches names regardless of case, as the listing does
+TEST_F(ImageRoutesTest, MoveMatchesNamesByTheFilesystemsCaseRule)
+{
+    ASSERT_EQ(mkdir((dir_ + "/Trip").c_str(), 0755), 0);
+    Touch("Album/Photo.png");
+    Touch("Trip/PHOTO.epdgz");
+    char dest[256];
+    EXPECT_EQ(image_routes_move(dir_.c_str(), "Album/Photo.png", "Trip", true, dest, sizeof(dest)),
+              IMAGE_MOVE_EXISTS);
+    EXPECT_EQ(image_routes_move(dir_.c_str(), "Album/Photo.png", "Trip", false, dest, sizeof(dest)),
+              IMAGE_MOVE_OK);
+}
+
+TEST(ImageRoutesRecordTest, ARecordFollowsTheImageItNames)
+{
+    const char *from = "/sd/images/Album/Photo.png";
+    const char *to = "/sd/images/Trip/Photo.png";
+    EXPECT_STREQ(image_routes_record_after_move(from, from, to, false), to);
+    // Another picture, or none, stays as it is
+    EXPECT_EQ(image_routes_record_after_move("/sd/images/Album/b.png", from, to, false), nullptr);
+    EXPECT_EQ(image_routes_record_after_move("", from, to, false), nullptr);
+    EXPECT_EQ(image_routes_record_after_move(nullptr, from, to, false), nullptr);
+    // FAT matches another spelling of the same name; LittleFS does not
+    EXPECT_STREQ(image_routes_record_after_move("/sd/images/album/photo.PNG", from, to, true), to);
+    EXPECT_EQ(image_routes_record_after_move("/sd/images/album/photo.PNG", from, to, false),
+              nullptr);
 }
 
 }  // namespace

@@ -792,6 +792,101 @@ static esp_err_t delete_image_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+// POST /api/move {"filepath": "Album/a.png", "album": "Trip"}: the image and
+// its thumbnail move to another album (#182)
+static esp_err_t move_image_handler(httpd_req_t *req)
+{
+    if (!system_ready) {
+        httpd_resp_set_status(req, HTTPD_503);
+        httpd_resp_sendstr(req, "System is still initializing");
+        return ESP_FAIL;
+    }
+    if (!storage_has_persistent_storage()) {
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Storage not found");
+        return ESP_FAIL;
+    }
+    char buf[512];
+    int ret = httpd_req_recv(req, buf, sizeof(buf) - 1);
+    if (ret <= 0) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No data received");
+        return ESP_FAIL;
+    }
+    buf[ret] = '\0';
+
+    cJSON *root = cJSON_Parse(buf);
+    if (!root) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+        return ESP_FAIL;
+    }
+    const char *filepath_error = NULL;
+    const char *filepath_str = image_routes_request_filepath(root, &filepath_error);
+    const char *album = cJSON_GetStringValue(cJSON_GetObjectItem(root, "album"));
+    if (!filepath_str || !album) {
+        cJSON_Delete(root);
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                            filepath_str ? "Missing album" : filepath_error);
+        return ESP_FAIL;
+    }
+
+    // Held through the move: a refresh may be reading the image
+    if (display_manager_try_lock() != ESP_OK) {
+        cJSON_Delete(root);
+        httpd_resp_set_status(req, HTTPD_503);
+        httpd_resp_sendstr(req, "Display is currently updating, please wait");
+        return ESP_FAIL;
+    }
+    char dest[256];
+    image_move_status_t status =
+        image_routes_move(IMAGE_DIRECTORY, filepath_str, album,
+                          storage_get_type() == STORAGE_TYPE_SDCARD, dest, sizeof(dest));
+    if (status == IMAGE_MOVE_OK) {
+        char from[512], to[512];
+        snprintf(from, sizeof(from), "%s/%s", IMAGE_DIRECTORY, filepath_str);
+        snprintf(to, sizeof(to), "%s/%s", IMAGE_DIRECTORY, dest);
+        display_manager_note_moved(from, to);
+        ESP_LOGI(TAG, "Image moved: %s -> %s", filepath_str, dest);
+    }
+    display_manager_unlock();
+    cJSON_Delete(root);
+
+    switch (status) {
+    case IMAGE_MOVE_OK:
+        break;
+    case IMAGE_MOVE_NOT_IMAGE:
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Not an album image");
+        return ESP_FAIL;
+    case IMAGE_MOVE_BAD_ALBUM:
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid album name");
+        return ESP_FAIL;
+    case IMAGE_MOVE_NO_IMAGE:
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Image not found");
+        return ESP_FAIL;
+    case IMAGE_MOVE_NO_ALBUM:
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Album not found");
+        return ESP_FAIL;
+    case IMAGE_MOVE_SAME_ALBUM:
+    case IMAGE_MOVE_EXISTS:
+        httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_sendstr(req, status == IMAGE_MOVE_SAME_ALBUM
+                                    ? "The image is already in that album"
+                                    : "That album has an image of the same name");
+        return ESP_FAIL;
+    default:
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to move image");
+        return ESP_FAIL;
+    }
+
+    cJSON *response = cJSON_CreateObject();
+    cJSON_AddStringToObject(response, "status", "success");
+    cJSON_AddStringToObject(response, "filepath", dest);
+    char *json_str = cJSON_Print(response);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, json_str);
+    free(json_str);
+    cJSON_Delete(response);
+    return ESP_OK;
+}
+
 static esp_err_t display_image_handler(httpd_req_t *req)
 {
     if (!system_ready) {
@@ -2527,6 +2622,7 @@ esp_err_t http_server_init(void)
         register_uri("/api/display", HTTP_POST, display_image_handler);
 
         register_uri("/api/delete", HTTP_POST, delete_image_handler);
+        register_uri("/api/move", HTTP_POST, move_image_handler);
 
         register_uri("/api/image", HTTP_GET, serve_image_handler);
 

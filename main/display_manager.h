@@ -18,8 +18,13 @@ bool display_manager_is_busy(void);
 // ESP_ERR_TIMEOUT if the panel stays busy.
 esp_err_t display_manager_lock(void);
 void display_manager_unlock(void);
+// Lock without waiting: ESP_ERR_TIMEOUT while the panel is busy
+esp_err_t display_manager_try_lock(void);
 void display_manager_rotate_from_storage(void);
 const char *display_manager_get_current_image(void);
+// An album image moved: the current-image and last-rotated records that
+// name it follow it. Call with display_manager_try_lock() held.
+void display_manager_note_moved(const char *from_path, const char *to_path);
 // Another screen (the hotspot's join QR) was drawn over the picture; showing
 // or clearing anything through this module ends that
 void display_manager_note_overdrawn(void);
