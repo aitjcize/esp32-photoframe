@@ -7,6 +7,12 @@
 - Tests never call real third-party services; use fakes and local test servers.
 - Run the tests below, and the format check, before committing.
 
+## TLA+ models stay in sync with the code
+
+- `specs/` models the firmware logic where the order of flash writes and resets matters (`specs/README.md`): today the OTA update, trial and rollback (`main/ota_manager.c`, `main/ota_trial.c`, `main/ota_policy.c`).
+- A change to that logic updates the model in the same change: the order of NVS and partition writes, what a boot decides, when an install may start. A change to `ota_policy.c`'s decisions updates `specs/ota/OtaPolicy.tla` and regenerates the table (`scripts/check_tla.sh --write-table`).
+- Run `make check-tla` before committing such a change; CI runs it too.
+
 ## Commands
 
 - `make test-host`: firmware host tests (gtest, in `host_tests/`; no ESP-IDF needed). Pure logic lives in ESP-IDF-free files such as `main/ota_policy.c` so it can be tested here; `make coverage-host` reports coverage.
@@ -14,3 +20,4 @@
 - `cd webapp && npm run test:e2e`: Playwright against the mock frame. Against a real frame: `E2E_MODE=device FRAME_HOST=<ip> npm run test:e2e`; the destructive tests (factory reset, format storage) run only with `E2E_DESTRUCTIVE=1`.
 - `make test-process-cli`: the process-cli tests.
 - `make format-check`: CI uses clang-format 18.1.8.
+- `make check-tla`: TLC over `specs/` (needs Java), and the table `host_tests/test_ota_policy_spec.cpp` reads.

@@ -1,4 +1,4 @@
-.PHONY: format format-check format-diff test test-host coverage-host test-process-cli test-scripts help install-hooks
+.PHONY: format format-check format-diff test test-host coverage-host test-process-cli test-scripts check-tla help install-hooks
 
 # Use clang-format-18 for consistency with CI
 # On macOS: brew install llvm@18 && brew link llvm@18
@@ -25,6 +25,7 @@ help:
 	@echo "  test-scripts  - Run the build script tests (scripts/test_*.py)"
 	@echo "  coverage-host - Firmware host tests with clang source coverage (summary per file)"
 	@echo "  test-process-cli - Run the process-cli test suite with coverage"
+	@echo "  check-tla     - Model-check specs/ with TLC (needs Java; fetches the TLA+ tools)"
 	@echo "  install-hooks - Enable the git pre-commit formatting hook (.githooks)"
 
 install-hooks:
@@ -102,6 +103,9 @@ test-scripts:
 test-process-cli:
 	@cd process-cli && [ -d node_modules ] || npm ci
 	@cd process-cli && npm run test:coverage
+
+check-tla:
+	@scripts/check_tla.sh
 
 test-host:
 	@cmake -S host_tests -B host_tests/build
