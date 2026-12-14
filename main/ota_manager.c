@@ -381,6 +381,10 @@ static esp_err_t start_trial(const char *version)
     return err;
 }
 
+// Installing would overwrite the partition a trial goes back to
+const char *const kOnTrialMessage =
+    "The firmware installed last is still on trial; try again in a few minutes";
+
 static bool reset_was_crash(void)
 {
     switch (esp_reset_reason()) {
@@ -738,6 +742,10 @@ esp_err_t ota_start_update(void)
 {
     // Refused while a check is still writing firmware_url; reserved before the
     // task runs so ota_wait_for_install() sees the install at once
+    if (ota_trial_pending()) {
+        ESP_LOGW(TAG, "Not installing while firmware %s is on trial", ota_status.current_version);
+        return ESP_ERR_NOT_FINISHED;
+    }
     if (!reserve(OTA_STATE_DOWNLOADING)) {
         ESP_LOGW(TAG, "No update available, or a check or update is already running");
         return ESP_ERR_INVALID_STATE;
@@ -795,6 +803,10 @@ static esp_err_t upload_failed(esp_ota_handle_t handle, esp_err_t err, const cha
 esp_err_t ota_install_upload(int (*recv)(void *, char *, size_t), void *ctx, size_t len,
                              const char **error)
 {
+    if (ota_trial_pending()) {
+        *error = kOnTrialMessage;
+        return ESP_ERR_NOT_FINISHED;
+    }
     if (!reserve(OTA_STATE_INSTALLING)) {
         *error = "A firmware check or update is already running";
         return ESP_ERR_INVALID_STATE;

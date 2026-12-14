@@ -151,6 +151,11 @@ async function installUpdate() {
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
+    // A refused install still answers 200, with the frame's reason
+    const result = await response.json().catch(() => ({}));
+    if (result.status === "error") {
+      throw new Error(result.message || "refused");
+    }
 
     // Start polling for status updates
     startStatusPolling();

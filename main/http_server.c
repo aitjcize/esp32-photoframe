@@ -1958,7 +1958,8 @@ static esp_err_t ota_upload_handler(httpd_req_t *req)
         while ((ret = httpd_req_recv(req, sink, sizeof(sink))) > 0 ||
                (ret == HTTPD_SOCK_ERR_TIMEOUT && ++idle_timeouts < UPLOAD_MAX_IDLE_TIMEOUTS)) {
         }
-        httpd_resp_set_status(req, err == ESP_ERR_INVALID_STATE ? "409 Conflict"
+        httpd_resp_set_status(req, err == ESP_ERR_INVALID_STATE || err == ESP_ERR_NOT_FINISHED
+                                       ? "409 Conflict"
                                    : err == ESP_ERR_INVALID_ARG || err == ESP_ERR_INVALID_SIZE ||
                                            err == ESP_ERR_OTA_VALIDATE_FAILED
                                        ? "400 Bad Request"
@@ -1985,6 +1986,9 @@ static esp_err_t ota_update_handler(httpd_req_t *req)
         if (err == ESP_OK) {
             cJSON_AddStringToObject(response, "status", "success");
             cJSON_AddStringToObject(response, "message", "OTA update started");
+        } else if (err == ESP_ERR_NOT_FINISHED) {
+            cJSON_AddStringToObject(response, "status", "error");
+            cJSON_AddStringToObject(response, "message", kOnTrialMessage);
         } else if (err == ESP_ERR_INVALID_STATE) {
             cJSON_AddStringToObject(response, "status", "error");
             cJSON_AddStringToObject(response, "message",

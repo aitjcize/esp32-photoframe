@@ -98,7 +98,16 @@ bool ota_take_sleep_after_update(void);
 // Ends the trial of a newly installed firmware (see OTA_TRIAL_MAX_CRASHES). A
 // frame that stays up OTA_TRIAL_HEALTHY_SEC marks itself.
 void ota_mark_healthy(void);
+
+// Download and install the release a check found, then restart
+//
+// @return ESP_ERR_NOT_FINISHED while this firmware is still on trial (an
+//         install would overwrite the partition it goes back to),
+//         ESP_ERR_INVALID_STATE with nothing to install or an update running
 esp_err_t ota_start_update(void);
+
+// What a refused install says while the firmware is on trial
+extern const char *const kOnTrialMessage;
 
 // Install firmware uploaded from the web UI (#181), then restart
 //
@@ -109,8 +118,8 @@ esp_err_t ota_start_update(void);
 //
 // @return ESP_OK once installed (the restart follows in 3 s); otherwise
 //         *error says why, ESP_ERR_INVALID_STATE if a check or update is
-//         running, ESP_ERR_INVALID_ARG or ESP_ERR_INVALID_SIZE for a file
-//         that isn't this frame's firmware
+//         running, ESP_ERR_NOT_FINISHED while on trial, ESP_ERR_INVALID_ARG
+//         or ESP_ERR_INVALID_SIZE for a file that isn't this frame's firmware
 esp_err_t ota_install_upload(int (*recv)(void *, char *, size_t), void *ctx, size_t len,
                              const char **error);
 void ota_get_status(ota_status_t *status);

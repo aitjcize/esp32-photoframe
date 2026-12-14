@@ -95,6 +95,20 @@ describe("OtaUpdate", () => {
     expect(fetch.to("GET /api/ota/status")).toHaveLength(polls);
   });
 
+  it("shows why the frame refused to install", async () => {
+    const reason = "The firmware installed last is still on trial; try again in a few minutes";
+    const fetch = frame([status("update_available")], {
+      "POST /api/ota/update": { status: "error", message: reason },
+    });
+    const wrapper = await mounted();
+    await buttonNamed(wrapper, "Install").trigger("click");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.find(".v-alert").text()).toBe(`Failed to install update: ${reason}`);
+    const polls = fetch.to("GET /api/ota/status").length;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fetch.to("GET /api/ota/status")).toHaveLength(polls);
+  });
+
   it("says the frame is up to date when a check finds nothing", async () => {
     frame([status("idle", { latest_version: "2.21.0" })], {
       "POST /api/ota/check": { status: "success", update_available: false },

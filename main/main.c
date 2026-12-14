@@ -592,6 +592,11 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
     if (!is_button_wake && !should_rotate) {
         ESP_LOGI(TAG, "Rotation skipped by Home Assistant, going back to sleep");
         power_manager_record_network_wake(!ha_unreachable);
+        if (!ha_unreachable) {
+            // Everything but the picture got done: proof enough, or a frame HA keeps
+            // vetoing would stay on trial, which refuses every install
+            ota_mark_healthy();
+        }
         // Still install what the daily check found (or a check always landing in a
         // vetoed slot would never update) or what HA queued with the veto (#170)
         ota_wake_start_pending_update();
