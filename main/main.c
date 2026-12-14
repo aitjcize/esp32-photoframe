@@ -46,6 +46,7 @@
 #include "utils.h"
 #include "wifi_manager.h"
 #include "wifi_provisioning.h"
+#include "wifi_store.h"
 
 static const char *TAG = "main";
 
@@ -209,16 +210,7 @@ static esp_err_t connect_to_wifi(void)
 static void forget_wifi_and_reprovision(void)
 {
     ESP_LOGW(TAG, "Wake key held - clearing WiFi credentials");
-    config_manager_set_wifi_op_mode(WIFI_OP_MODE_STA);
-    // Setup draws a new password, shutting out phones that knew the old one
-    config_manager_set_setup_password("");
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_erase_key(nvs_handle, NVS_WIFI_SSID_KEY);
-        nvs_erase_key(nvs_handle, NVS_WIFI_PASS_KEY);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
+    wifi_store_forget();
     ESP_LOGI(TAG, "Restarting to enter provisioning mode...");
     vTaskDelay(pdMS_TO_TICKS(2000));
     esp_restart();
@@ -845,7 +837,9 @@ void app_main(void)
         char sd_ssid[WIFI_SSID_MAX_LEN] = {0};
         char sd_password[WIFI_PASS_MAX_LEN] = {0};
 
-        if (storage_read_wifi_credentials(sd_ssid, sd_password) == ESP_OK) {
+        // Not after the wake-key hold: the owner asked for setup
+        if (wifi_store_sd_import_allowed() &&
+            storage_read_wifi_credentials(sd_ssid, sd_password) == ESP_OK) {
             ESP_LOGI(TAG, "===========================================");
             ESP_LOGI(TAG, "WiFi credentials found on storage!");
             ESP_LOGI(TAG, "Saving to NVS and connecting...");
@@ -894,14 +888,7 @@ void app_main(void)
             }
 
             // Setup-complete screen after the restart, in either mode
-            nvs_handle_t nvs_handle;
-            if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-                nvs_set_u8(nvs_handle, NVS_SETUP_COMPLETE_KEY, 1);
-                nvs_commit(nvs_handle);
-                nvs_close(nvs_handle);
-            }
-
-            config_manager_set_setup_password("");
+            wifi_store_setup_done();
             ESP_LOGI(TAG, "Setup saved! Restarting...");
             vTaskDelay(pdMS_TO_TICKS(3000));
             esp_restart();

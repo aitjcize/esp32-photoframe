@@ -50,6 +50,7 @@ set(SOURCES
     "wifi_qr.c"
     "wifi_manager.c"
     "wifi_mode.c"
+    "wifi_store.c"
     "wifi_provisioning.c"
     "wifi_retry_policy.c"
 )

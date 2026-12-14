@@ -724,47 +724,50 @@ const char *config_manager_get_dns_server(void)
     return dns_server;
 }
 
-void config_manager_set_wifi_ssid(const char *ssid)
+esp_err_t config_manager_set_wifi_credentials(const char *ssid, const char *password)
 {
-    if (ssid == NULL) {
-        return;
+    if (ssid == NULL || password == NULL) {
+        return ESP_ERR_INVALID_ARG;
     }
-
-    strncpy(wifi_ssid, ssid, WIFI_SSID_MAX_LEN - 1);
-    wifi_ssid[WIFI_SSID_MAX_LEN - 1] = '\0';
+    // Copies first: either may be the saved value this overwrites
+    char new_ssid[WIFI_SSID_MAX_LEN];
+    char new_password[WIFI_PASS_MAX_LEN];
+    strlcpy(new_ssid, ssid, sizeof(new_ssid));
+    strlcpy(new_password, password, sizeof(new_password));
 
     nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_str(nvs_handle, NVS_WIFI_SSID_KEY, wifi_ssid);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nvs_erase_key(nvs_handle, NVS_WIFI_SSID_KEY);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        err = ESP_OK;
+    }
+    if (err == ESP_OK) {
+        err = nvs_set_str(nvs_handle, NVS_WIFI_PASS_KEY, new_password);
+    }
+    if (err == ESP_OK) {
+        err = nvs_set_str(nvs_handle, NVS_WIFI_SSID_KEY, new_ssid);
+    }
+    if (err == ESP_OK) {
+        err = nvs_commit(nvs_handle);
+    }
+    nvs_close(nvs_handle);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to save the WiFi network: %s", esp_err_to_name(err));
+        return err;
     }
 
-    ESP_LOGI(TAG, "WiFi SSID set to: %s", wifi_ssid);
+    strlcpy(wifi_ssid, new_ssid, sizeof(wifi_ssid));
+    strlcpy(wifi_password, new_password, sizeof(wifi_password));
+    ESP_LOGI(TAG, "WiFi network set to: %s", wifi_ssid);
+    return ESP_OK;
 }
 
 const char *config_manager_get_wifi_ssid(void)
 {
     return wifi_ssid;
-}
-
-void config_manager_set_wifi_password(const char *password)
-{
-    if (password == NULL) {
-        return;
-    }
-
-    strncpy(wifi_password, password, WIFI_PASS_MAX_LEN - 1);
-    wifi_password[WIFI_PASS_MAX_LEN - 1] = '\0';
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_str(nvs_handle, NVS_WIFI_PASS_KEY, wifi_password);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    ESP_LOGI(TAG, "WiFi password set (length: %zu)", strlen(wifi_password));
 }
 
 const char *config_manager_get_wifi_password(void)

@@ -49,10 +49,11 @@ const char *config_manager_get_static_gateway(void);
 void config_manager_set_dns_server(const char *dns);
 const char *config_manager_get_dns_server(void);
 
-void config_manager_set_wifi_ssid(const char *ssid);
+// Saves a network and its password. The ssid is erased while the password
+// changes, so a power loss leaves the old pair, the new one or none (setup),
+// never one network with another's password (specs/wifi).
+esp_err_t config_manager_set_wifi_credentials(const char *ssid, const char *password);
 const char *config_manager_get_wifi_ssid(void);
-
-void config_manager_set_wifi_password(const char *password);
 const char *config_manager_get_wifi_password(void);
 
 // WiFi operating mode (#90): STA, or the standalone hotspot

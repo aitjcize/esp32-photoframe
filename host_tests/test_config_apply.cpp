@@ -152,8 +152,7 @@ class ConfigApplyTest : public ::testing::Test
         ASSERT_EQ(config_manager_init(), ESP_OK);
         // Known starting values for what the tests change
         config_manager_set_device_name("Frame");
-        config_manager_set_wifi_ssid("HomeNet");
-        config_manager_set_wifi_password("homepass");
+        ASSERT_EQ(config_manager_set_wifi_credentials("HomeNet", "homepass"), ESP_OK);
         config_manager_set_image_url("http://srv/image");
         config_manager_set_ip_mode(IP_MODE_DHCP);
         config_manager_set_static_ip("");

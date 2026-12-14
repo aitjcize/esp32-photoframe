@@ -22,6 +22,11 @@ void fake_nvs_fail_get_str(const char *key, esp_err_t err);
 int fake_nvs_has(const char *ns, const char *key);
 // Handles opened and not yet closed
 int fake_nvs_open_handles(void);
+// Power fails after this many more writes (sets and erases): later ones
+// report success but change nothing. -1 to stop.
+void fake_nvs_lose_power_after(int writes);
+// Writes made since the last reset
+int fake_nvs_writes(void);
 
 #ifdef __cplusplus
 }

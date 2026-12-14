@@ -398,30 +398,7 @@ esp_err_t wifi_manager_get_ip(char *ip_str, size_t len)
 
 esp_err_t wifi_manager_save_credentials(const char *ssid, const char *password)
 {
-    nvs_handle_t nvs_handle;
-    esp_err_t err;
-
-    err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle);
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    err = nvs_set_str(nvs_handle, NVS_WIFI_SSID_KEY, ssid);
-    if (err != ESP_OK) {
-        nvs_close(nvs_handle);
-        return err;
-    }
-
-    err = nvs_set_str(nvs_handle, NVS_WIFI_PASS_KEY, password);
-    if (err != ESP_OK) {
-        nvs_close(nvs_handle);
-        return err;
-    }
-
-    err = nvs_commit(nvs_handle);
-    nvs_close(nvs_handle);
-
-    return err;
+    return config_manager_set_wifi_credentials(ssid, password);
 }
 
 esp_err_t wifi_manager_load_credentials(char *ssid, char *password)

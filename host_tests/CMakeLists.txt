@@ -434,6 +434,13 @@ firmware_test(
           stubs/fake_storage.c
 )
 
+# Saved WiFi setup changes across power loss (specs/wifi)
+firmware_test(
+  wifi_store_test
+  SOURCES test_wifi_store.cpp ../main/wifi_store.c ../main/config_manager.c ../main/cron.c
+          ../main/wifi_mode.c stubs/fake_nvs.cpp stubs/fake_storage.c
+)
+
 # NVS-backed settings outside config_manager and their JSON round trips
 firmware_test(
   settings_store_test

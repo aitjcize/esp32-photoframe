@@ -315,12 +315,12 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
 
             esp_err_t err = wifi_manager_connect(new_ssid, new_password);
             if (err == ESP_OK) {
-                config_manager_set_wifi_ssid(new_ssid);
-                if (wifi_password_obj && cJSON_IsString(wifi_password_obj) &&
-                    strlen(cJSON_GetStringValue(wifi_password_obj)) > 0) {
-                    config_manager_set_wifi_password(new_password);
+                if (config_manager_set_wifi_credentials(new_ssid, new_password) == ESP_OK) {
+                    ESP_LOGI(TAG, "Successfully connected and saved WiFi credentials");
+                } else {
+                    utils_set_config_error("Failed to save the WiFi network");
+                    had_error = true;
                 }
-                ESP_LOGI(TAG, "Successfully connected and saved WiFi credentials");
             } else {
                 ESP_LOGW(TAG, "Failed to connect to new WiFi, reverting to previous credentials");
                 wifi_manager_connect(current_ssid, config_manager_get_wifi_password());

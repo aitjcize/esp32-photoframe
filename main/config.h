@@ -172,6 +172,9 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 // The setup hotspot's password, kept until setup finishes so the QR left on
 // the panel of a frame that fell asleep mid-setup still works
 #define NVS_SETUP_PASS_KEY "setup_pass"
+// Set by the wake-key hold until setup completes: the owner asked for setup,
+// so wifi.txt on the card is not imported meanwhile
+#define NVS_WIFI_SKIP_SD_KEY "wifi_skip_sd"
 
 // Device API password (#130)
 #define NVS_HTTP_PASSWORD_KEY "http_password"

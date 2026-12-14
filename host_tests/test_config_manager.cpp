@@ -437,8 +437,7 @@ TEST_F(ConfigManagerTest, StringSettersPersistAndSurviveReboot)
     config_manager_set_static_netmask("255.0.0.0");
     config_manager_set_static_gateway("10.0.0.1");
     config_manager_set_dns_server("10.0.0.53");
-    config_manager_set_wifi_ssid("Net2");
-    config_manager_set_wifi_password("pw2");
+    ASSERT_EQ(config_manager_set_wifi_credentials("Net2", "pw2"), ESP_OK);
     config_manager_set_access_token("token2");
     config_manager_set_http_header_key("Authorization");
     config_manager_set_http_header_value("Bearer x");
@@ -468,8 +467,7 @@ TEST_F(ConfigManagerTest, NullStringsAreIgnoredExceptForAddresses)
     SeedNamespace();
     Init();
     config_manager_set_device_name("Keep");
-    config_manager_set_wifi_ssid("KeepNet");
-    config_manager_set_wifi_password("keeppass");
+    ASSERT_EQ(config_manager_set_wifi_credentials("KeepNet", "keeppass"), ESP_OK);
     config_manager_set_ntp_server("keep.ntp");
     config_manager_set_access_token("keeptok");
     config_manager_set_http_header_key("X-Keep");
@@ -478,8 +476,8 @@ TEST_F(ConfigManagerTest, NullStringsAreIgnoredExceptForAddresses)
     config_manager_set_google_api_key("g-keep");
     config_manager_set_ha_url("http://keep:8123");
     config_manager_set_device_name(nullptr);
-    config_manager_set_wifi_ssid(nullptr);
-    config_manager_set_wifi_password(nullptr);
+    EXPECT_EQ(config_manager_set_wifi_credentials(nullptr, "x"), ESP_ERR_INVALID_ARG);
+    EXPECT_EQ(config_manager_set_wifi_credentials("x", nullptr), ESP_ERR_INVALID_ARG);
     config_manager_set_ntp_server(nullptr);
     config_manager_set_access_token(nullptr);
     config_manager_set_http_header_key(nullptr);
@@ -514,7 +512,7 @@ TEST_F(ConfigManagerTest, StringSettersTruncateToTheirBuffers)
     config_manager_set_device_name(std::string(100, 'd').c_str());
     EXPECT_EQ(std::string(config_manager_get_device_name()),
               std::string(DEVICE_NAME_MAX_LEN - 1, 'd'));
-    config_manager_set_wifi_ssid(std::string(40, 's').c_str());
+    ASSERT_EQ(config_manager_set_wifi_credentials(std::string(40, 's').c_str(), "p"), ESP_OK);
     EXPECT_EQ(strlen(config_manager_get_wifi_ssid()), static_cast<size_t>(WIFI_SSID_MAX_LEN - 1));
     config_manager_set_static_ip("255.255.255.255.255");
     EXPECT_STREQ(config_manager_get_static_ip(), "255.255.255.255");

@@ -32,6 +32,21 @@ std::map<nvs_handle_t, Handle> g_handles;
 nvs_handle_t g_next_handle = 1;
 esp_err_t g_open_error = ESP_OK;
 esp_err_t g_commit_error = ESP_OK;
+int g_writes = 0;
+int g_writes_left = -1;
+
+// Counts a write; false once power is gone
+bool power_on()
+{
+    g_writes++;
+    if (g_writes_left == 0) {
+        return false;
+    }
+    if (g_writes_left > 0) {
+        g_writes_left--;
+    }
+    return true;
+}
 std::string g_fail_get_str_key;
 esp_err_t g_fail_get_str_error = ESP_OK;
 
@@ -57,6 +72,9 @@ esp_err_t put(nvs_handle_t h, const char *key, Type type, const void *data, size
     }
     if (!key_ok(key)) {
         return ESP_ERR_NVS_KEY_TOO_LONG;
+    }
+    if (!power_on()) {
+        return ESP_OK;
     }
     const uint8_t *p = static_cast<const uint8_t *>(data);
     g_store[handle->ns][key] = Entry{type, std::vector<uint8_t>(p, p + len)};
@@ -148,6 +166,8 @@ void fake_nvs_reset(void)
     g_commit_error = ESP_OK;
     g_fail_get_str_key.clear();
     g_fail_get_str_error = ESP_OK;
+    g_writes = 0;
+    g_writes_left = -1;
 }
 
 void fake_nvs_fail_open(esp_err_t err)
@@ -175,6 +195,16 @@ int fake_nvs_has(const char *ns, const char *key)
 int fake_nvs_open_handles(void)
 {
     return static_cast<int>(g_handles.size());
+}
+
+void fake_nvs_lose_power_after(int writes)
+{
+    g_writes_left = writes;
+}
+
+int fake_nvs_writes(void)
+{
+    return g_writes;
 }
 
 esp_err_t nvs_open(const char *name, nvs_open_mode_t open_mode, nvs_handle_t *out_handle)
@@ -224,7 +254,13 @@ esp_err_t nvs_erase_key(nvs_handle_t handle, const char *key)
     if (!h->writable) {
         return ESP_ERR_NVS_READ_ONLY;
     }
-    return g_store[h->ns].erase(key) ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
+    if (g_store[h->ns].count(key) == 0) {
+        return ESP_ERR_NVS_NOT_FOUND;
+    }
+    if (power_on()) {
+        g_store[h->ns].erase(key);
+    }
+    return ESP_OK;
 }
 
 esp_err_t nvs_erase_all(nvs_handle_t handle)

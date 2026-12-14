@@ -54,6 +54,7 @@
 #include "utils.h"
 #include "wifi_manager.h"
 #include "wifi_provisioning.h"
+#include "wifi_store.h"
 
 #ifndef MIN
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -2087,6 +2088,35 @@ static void send_json_error(httpd_req_t *req, const char *status, const char *me
     free(json);
 }
 
+typedef struct {
+    httpd_req_t *req;
+    char hotspot_pass[SETUP_AP_PASSWORD_LEN + 1];
+} wifi_mode_reply_t;
+
+// The switch's reply, sent before the mode is saved (wifi_store_switch_mode)
+static bool send_wifi_mode_reply(void *ctx)
+{
+    wifi_mode_reply_t *r = ctx;
+    cJSON *reply = cJSON_CreateObject();
+    cJSON_AddStringToObject(reply, "status", "success");
+    cJSON_AddBoolToObject(reply, "restart", true);
+    if (r->hotspot_pass[0]) {
+        cJSON_AddStringToObject(reply, "ssid", get_setup_ap_ssid());
+        cJSON_AddStringToObject(reply, "password", r->hotspot_pass);
+    }
+    char *json = cJSON_PrintUnformatted(reply);
+    cJSON_Delete(reply);
+    if (!json) {
+        // Without the password the owner couldn't join the hotspot
+        httpd_resp_send_500(r->req);
+        return false;
+    }
+    httpd_resp_set_type(r->req, "application/json");
+    esp_err_t err = httpd_resp_sendstr(r->req, json);
+    free(json);
+    return err == ESP_OK;
+}
+
 // Switch between the owner's network and the standalone hotspot (#90), then
 // restart. {"mode":"hotspot"}, or {"mode":"sta","ssid":...,"password":...}: the
 // network is test-joined with the hotspot kept up; nothing changes on failure.
@@ -2150,38 +2180,16 @@ static esp_err_t wifi_mode_handler(httpd_req_t *req)
         cJSON_Delete(root);
     }
 
-    char hotspot_pass[SETUP_AP_PASSWORD_LEN + 1] = {0};
+    wifi_mode_reply_t reply = {.req = req};
     if (mode == WIFI_OP_MODE_HOTSPOT) {
         // A fresh password (a kept one may be known to another phone); drawn
         // now, as esp_random() is truly random only with the radio on. Returned
         // for the UI to show, and shown as a join QR on the first hotspot start.
-        wifi_mode_make_password(hotspot_pass, SETUP_AP_PASSWORD_LEN, esp_random);
-        config_manager_set_hotspot_password(hotspot_pass);
-        config_manager_set_hotspot_qr_pending(true);
+        wifi_mode_make_password(reply.hotspot_pass, SETUP_AP_PASSWORD_LEN, esp_random);
     }
-    config_manager_set_wifi_op_mode(mode);
-    if (mode == WIFI_OP_MODE_STA) {
-        // Show where to find the frame once on the network, as after setup
-        nvs_handle_t nvs_handle;
-        if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-            nvs_set_u8(nvs_handle, NVS_SETUP_COMPLETE_KEY, 1);
-            nvs_commit(nvs_handle);
-            nvs_close(nvs_handle);
-        }
+    if (wifi_store_switch_mode(mode, reply.hotspot_pass, send_wifi_mode_reply, &reply)) {
+        xTaskCreate(restart_task, "restart_task", 2048, NULL, 5, NULL);
     }
-    cJSON *reply = cJSON_CreateObject();
-    cJSON_AddStringToObject(reply, "status", "success");
-    cJSON_AddBoolToObject(reply, "restart", true);
-    if (mode == WIFI_OP_MODE_HOTSPOT) {
-        cJSON_AddStringToObject(reply, "ssid", get_setup_ap_ssid());
-        cJSON_AddStringToObject(reply, "password", hotspot_pass);
-    }
-    char *json = cJSON_PrintUnformatted(reply);
-    cJSON_Delete(reply);
-    httpd_resp_set_type(req, "application/json");
-    httpd_resp_sendstr(req, json ? json : "{\"status\":\"success\",\"restart\":true}");
-    free(json);
-    xTaskCreate(restart_task, "restart_task", 2048, NULL, 5, NULL);
     return ESP_OK;
 }
 
