@@ -28,8 +28,9 @@ bool ota_should_auto_install(bool automatic_check, const char *current, int cmp,
 // daily check
 bool ota_battery_voltage_allows_auto_update(int mv);
 
-// Whether the remembered rolled-back version no longer matters: the frame
-// now runs it or something newer (installed by hand, or a later release)
+// Whether the remembered rolled-back version no longer matters at boot: the
+// frame runs something newer. Running that version again (installed by hand)
+// forgets it only once it proves healthy (ota_trial_mark_healthy).
 bool ota_rolled_back_is_stale(const char *current_version, const char *rolled_back_version);
 
 typedef enum {
@@ -71,14 +72,15 @@ typedef struct {
 ota_check_result_t ota_check_and_wait(const ota_check_ops_t *ops, int timeout_s);
 
 // What a boot does with the trial recorded as from_label / from_version ->
-// trial_version, running current_version from running_label.
-// has_invalid_partition is asked only when the frame is back where the
-// update started. *crashes holds the stored count and is advanced when this
-// boot follows a crash.
+// trial_version, running current_version from running_label. Back where the
+// update started, the trial firmware having run (ran) or a partition the
+// bootloader marked invalid means it was rolled back; has_invalid_partition is
+// asked only then, and only if it didn't run. *crashes holds the stored count and is advanced when
+// this boot follows a crash.
 ota_trial_action_t ota_trial_decide(const char *running_label, const char *current_version,
                                     const char *from_label, const char *from_version,
                                     const char *trial_version, bool (*has_invalid_partition)(void),
-                                    bool reset_was_crash, uint8_t *crashes);
+                                    bool ran, bool reset_was_crash, uint8_t *crashes);
 
 // --- Firmware uploaded from the web UI (#181) ---
 

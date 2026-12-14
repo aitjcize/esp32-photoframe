@@ -466,6 +466,14 @@ firmware_test(
   SOURCES test_ota_policy.cpp ../main/ota_policy.c ../main/version.c
 )
 
+# What a boot writes for firmware on trial, and when (specs/ota)
+firmware_test(
+  ota_trial_test
+  SOURCES test_ota_trial.cpp ../main/ota_trial.c ../main/ota_policy.c ../main/version.c
+          stubs/fake_nvs.cpp
+)
+
+
 # Which of a board's panels is driven, and epaper.h reaching its driver
 firmware_test(
   epaper_panel_test

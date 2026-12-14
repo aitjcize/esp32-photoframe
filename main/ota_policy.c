@@ -106,19 +106,20 @@ bool ota_battery_voltage_allows_auto_update(int mv)
 
 bool ota_rolled_back_is_stale(const char *current_version, const char *rolled_back_version)
 {
-    return version_compare(current_version, rolled_back_version) >= 0;
+    return version_compare(current_version, rolled_back_version) > 0;
 }
 
 ota_trial_action_t ota_trial_decide(const char *running_label, const char *current,
                                     const char *from, const char *from_version, const char *version,
-                                    bool (*has_invalid_partition)(void), bool reset_was_crash,
-                                    uint8_t *crashes)
+                                    bool (*has_invalid_partition)(void), bool ran,
+                                    bool reset_was_crash, uint8_t *crashes)
 {
-    // Back where the update started. A software rollback ends the trial itself before
-    // restarting, so this is the bootloader's rollback, which marks the trial partition
-    // invalid, or the same firmware flashed by hand, which leaves none.
+    // Back where the update started after the trial firmware ran (the bootloader's or
+    // the software rollback), or with the partition the bootloader marked invalid; the
+    // same firmware flashed by hand, or an install cut off before its switch, has
+    // neither.
     if (strcmp(running_label, from) == 0 && strcmp(current, from_version) == 0 &&
-        has_invalid_partition()) {
+        (ran || has_invalid_partition())) {
         return OTA_TRIAL_ROLLED_BACK;
     }
     if (strcmp(running_label, from) == 0 || version_compare(current, version) != 0) {

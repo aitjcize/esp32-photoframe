@@ -182,10 +182,11 @@ TEST(OtaAutoInstall, BatteryVoltageGuard)
     EXPECT_TRUE(ota_battery_voltage_allows_auto_update(-1));
 }
 
-TEST(OtaAutoInstall, RolledBackVersionIsForgottenOnceRunningItOrNewer)
+TEST(OtaAutoInstall, RolledBackVersionIsForgottenOnceRunningNewer)
 {
     EXPECT_FALSE(ota_rolled_back_is_stale("v2.0.0", "v2.1.0"));
-    EXPECT_TRUE(ota_rolled_back_is_stale("v2.1.0", "v2.1.0"));
+    // Running it again proves nothing until it is healthy
+    EXPECT_FALSE(ota_rolled_back_is_stale("v2.1.0", "v2.1.0"));
     EXPECT_TRUE(ota_rolled_back_is_stale("v2.2.0", "v2.1.0"));
     // A dev build is older than any release
     EXPECT_FALSE(ota_rolled_back_is_stale("dev-abc123", "v2.1.0"));
@@ -208,6 +209,7 @@ struct Trial {
     bool invalid_partition;
     bool crash;
     uint8_t crashes_before;
+    bool ran = false;
 };
 
 // The trial in these tests: ota_0 running v2.0.0 installed v2.1.0
@@ -217,7 +219,7 @@ ota_trial_action_t Decide(const Trial &t, uint8_t *crashes_after = nullptr, int 
     g_invalid_queries = 0;
     uint8_t crashes = t.crashes_before;
     ota_trial_action_t a = ota_trial_decide(t.running_label, t.current, "ota_0", "v2.0.0", "v2.1.0",
-                                            HasInvalidPartition, t.crash, &crashes);
+                                            HasInvalidPartition, t.ran, t.crash, &crashes);
     if (crashes_after) {
         *crashes_after = crashes;
     }
@@ -233,6 +235,16 @@ TEST(OtaTrial, BootloaderRollbackIsRecognized)
     EXPECT_EQ(Decide({"ota_0", "v2.0.0", true, false, 0}, nullptr, &queries),
               OTA_TRIAL_ROLLED_BACK);
     EXPECT_EQ(queries, 1);
+}
+
+// The bootloader's record of reverting can be lost (a power loss while it
+// rewrites otadata), the trial firmware's own mark of having run can't
+TEST(OtaTrial, BackFromATrialThatRanIsARollback)
+{
+    int queries = 0;
+    EXPECT_EQ(Decide({"ota_0", "v2.0.0", false, true, 1, true}, nullptr, &queries),
+              OTA_TRIAL_ROLLED_BACK);
+    EXPECT_EQ(queries, 0);
 }
 
 // Back on the old partition and version without an invalid partition: the

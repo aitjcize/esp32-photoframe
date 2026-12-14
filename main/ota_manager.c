@@ -27,6 +27,7 @@
 #include "http_upload.h"
 #include "nvs.h"
 #include "ota_policy.h"
+#include "ota_trial.h"
 #include "periodic_tasks.h"
 #include "power_manager.h"
 #include "version.h"
@@ -38,14 +39,6 @@ static const char *TAG = "ota_manager";
 #define OTA_NVS_STATE_KEY "state"
 // Set by a scheduled wake that installed an update and restarts into it
 #define OTA_NVS_SLEEP_AFTER_KEY "sleep_after"
-// Trial of a newly installed firmware (OTA_TRIAL_MAX_CRASHES): the partition and
-// version it updated from, the version installed, and the crashes so far
-#define OTA_NVS_TRIAL_FROM_KEY "trial_from"
-#define OTA_NVS_TRIAL_FROM_VER_KEY "trial_from_ver"
-#define OTA_NVS_TRIAL_VER_KEY "trial_ver"
-#define OTA_NVS_TRIAL_CRASHES_KEY "trial_crashes"
-// The last version this frame rolled back from
-#define OTA_NVS_ROLLED_BACK_KEY "rolled_back"
 #define OTA_CHECK_INTERVAL_SECONDS (24 * 60 * 60)
 
 static ota_status_t ota_status = {.state = OTA_STATE_IDLE,
@@ -79,10 +72,6 @@ static bool s_install_finishing = false;
 // The boot partition now points at a newly installed image; stays set until
 // the restart, whatever a later check does to the status
 static volatile bool s_installed = false;
-// This firmware is on trial (ota_trial_on_boot) until ota_mark_healthy()
-static bool s_trial_active = false;
-// Read by ota_trial_on_boot(), before ota_manager_init() resets ota_status
-static char s_rolled_back_version[32] = "";
 static esp_timer_handle_t s_trial_timer = NULL;
 
 static void ota_save_status_to_nvs(void);
@@ -373,43 +362,23 @@ static void ota_check_task(void *pvParameter)
     vTaskDelete(NULL);
 }
 
-// Put the firmware just installed on trial: if it doesn't prove itself
-// (ota_trial_on_boot), the frame boots this partition again
-static void start_trial(void)
+// Put the firmware about to be installed on trial before switching to it: if it
+// doesn't prove itself (ota_trial_boot), the frame boots this partition again
+static esp_err_t start_trial(const char *version)
 {
     const esp_partition_t *running = esp_ota_get_running_partition();
-    nvs_handle_t nvs_handle;
-    if (running == NULL || nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) != ESP_OK) {
-        return;
+    if (running == NULL) {
+        return ESP_ERR_NOT_FOUND;
     }
     // The running firmware's own trial ends here, before its health timer can
     // erase the new records (ota_mark_healthy holds the mutex too)
     xSemaphoreTake(ota_status_mutex, portMAX_DELAY);
-    s_trial_active = false;
     if (s_trial_timer) {
         esp_timer_stop(s_trial_timer);
     }
-    nvs_set_str(nvs_handle, OTA_NVS_TRIAL_FROM_KEY, running->label);
-    nvs_set_str(nvs_handle, OTA_NVS_TRIAL_FROM_VER_KEY, ota_status.current_version);
-    nvs_set_str(nvs_handle, OTA_NVS_TRIAL_VER_KEY, ota_status.latest_version);
-    nvs_set_u8(nvs_handle, OTA_NVS_TRIAL_CRASHES_KEY, 0);
-    nvs_commit(nvs_handle);
+    esp_err_t err = ota_trial_start(running->label, ota_status.current_version, version);
     xSemaphoreGive(ota_status_mutex);
-    nvs_close(nvs_handle);
-}
-
-static void end_trial(nvs_handle_t nvs_handle)
-{
-    nvs_erase_key(nvs_handle, OTA_NVS_TRIAL_FROM_KEY);
-    nvs_erase_key(nvs_handle, OTA_NVS_TRIAL_FROM_VER_KEY);
-    nvs_erase_key(nvs_handle, OTA_NVS_TRIAL_VER_KEY);
-    nvs_erase_key(nvs_handle, OTA_NVS_TRIAL_CRASHES_KEY);
-}
-
-static void record_rolled_back(nvs_handle_t nvs_handle, const char *version)
-{
-    nvs_set_str(nvs_handle, OTA_NVS_ROLLED_BACK_KEY, version);
-    snprintf(s_rolled_back_version, sizeof(s_rolled_back_version), "%s", version);
+    return err;
 }
 
 static bool reset_was_crash(void)
@@ -430,92 +399,47 @@ static bool has_invalid_partition(void)
     return esp_ota_get_last_invalid_partition() != NULL;
 }
 
+static bool set_boot_label(const char *label)
+{
+    const esp_partition_t *p =
+        esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, label);
+    // Checks the image there before switching to it
+    return p && esp_ota_set_boot_partition(p) == ESP_OK;
+}
+
+// A rollback bootloader reverts a pending-verify image that resets before this
+static void confirm_running(void)
+{
+    esp_ota_img_states_t state;
+    if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+        state == ESP_OTA_IMG_PENDING_VERIFY) {
+        esp_ota_mark_app_valid_cancel_rollback();
+    }
+}
+
+static void restart(void)
+{
+    esp_restart();
+}
+
 // Software rollback for bootloaders flashed before rollback support (OTA never
-// replaces them), and for firmware that crashes after ota_manager_init(). Each
-// crash on trial counts (deep-sleep wakes and restarts don't); the last one goes
-// back to the previous partition. The rolled-back version is remembered so
-// automatic updates skip it.
+// replaces them), and for firmware that crashes after ota_manager_init()
 void ota_trial_on_boot(void)
 {
-    const char *current = esp_app_get_description()->version;
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) != ESP_OK) {
-        return;
-    }
-    size_t len = sizeof(s_rolled_back_version);
-    if (nvs_get_str(nvs_handle, OTA_NVS_ROLLED_BACK_KEY, s_rolled_back_version, &len) != ESP_OK) {
-        s_rolled_back_version[0] = '\0';
-    } else if (ota_rolled_back_is_stale(current, s_rolled_back_version)) {
-        // Since installed by hand, or passed by a newer release
-        nvs_erase_key(nvs_handle, OTA_NVS_ROLLED_BACK_KEY);
-        nvs_commit(nvs_handle);
-        s_rolled_back_version[0] = '\0';
-    }
-
-    char from[17] = {0};
-    char from_version[32] = {0};
-    char version[32] = {0};
-    len = sizeof(from);
-    if (nvs_get_str(nvs_handle, OTA_NVS_TRIAL_FROM_KEY, from, &len) != ESP_OK) {
-        nvs_close(nvs_handle);
-        return;
-    }
-    len = sizeof(from_version);
-    nvs_get_str(nvs_handle, OTA_NVS_TRIAL_FROM_VER_KEY, from_version, &len);
-    len = sizeof(version);
-    nvs_get_str(nvs_handle, OTA_NVS_TRIAL_VER_KEY, version, &len);
-
     const esp_partition_t *running = esp_ota_get_running_partition();
-    uint8_t crashes = 0;
-    nvs_get_u8(nvs_handle, OTA_NVS_TRIAL_CRASHES_KEY, &crashes);
-    switch (ota_trial_decide(running->label, current, from, from_version, version,
-                             has_invalid_partition, reset_was_crash(), &crashes)) {
-    case OTA_TRIAL_ROLLED_BACK:
-        ESP_LOGW(TAG, "Firmware %s was rolled back; not installing it automatically", version);
-        if (version[0]) {
-            record_rolled_back(nvs_handle, version);
-        }
-        end_trial(nvs_handle);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-        return;
-    case OTA_TRIAL_DROP:
-        ESP_LOGI(TAG, "Dropping the trial of %s: running %s", version, current);
-        end_trial(nvs_handle);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-        return;
-    case OTA_TRIAL_CONTINUE:
-        ESP_LOGI(TAG, "Firmware %s on trial: %u of %d crashes", current, crashes,
-                 OTA_TRIAL_MAX_CRASHES);
-        nvs_set_u8(nvs_handle, OTA_NVS_TRIAL_CRASHES_KEY, crashes);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-        s_trial_active = true;
-        return;
-    case OTA_TRIAL_ROLL_BACK:
-        break;
-    }
-
-    const esp_partition_t *previous =
-        esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_ANY, from);
-    // Checks the image there before switching to it
-    esp_err_t err = previous ? esp_ota_set_boot_partition(previous) : ESP_ERR_NOT_FOUND;
-    end_trial(nvs_handle);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Firmware %s keeps crashing, but %s can't be booted (%s); keeping it",
-                 current, from, esp_err_to_name(err));
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
+    if (running == NULL) {
         return;
     }
-    record_rolled_back(nvs_handle, version);
-    nvs_commit(nvs_handle);
-    nvs_close(nvs_handle);
-    ESP_LOGE(TAG, "Firmware %s crashed %d times; rolling back to %s", current,
-             OTA_TRIAL_MAX_CRASHES, from);
-    esp_restart();
+    const ota_trial_boot_t boot = {
+        .running_label = running->label,
+        .current_version = esp_app_get_description()->version,
+        .reset_was_crash = reset_was_crash(),
+        .has_invalid_partition = has_invalid_partition,
+        .set_boot = set_boot_label,
+        .confirm_running = confirm_running,
+        .restart = restart,
+    };
+    ota_trial_boot(&boot);
 }
 
 void ota_mark_healthy(void)
@@ -524,15 +448,11 @@ void ota_mark_healthy(void)
         return;
     }
     xSemaphoreTake(ota_status_mutex, portMAX_DELAY);
-    const bool active = s_trial_active;
-    s_trial_active = false;
-    nvs_handle_t nvs_handle;
-    if (active && nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        end_trial(nvs_handle);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
+    if (ota_trial_mark_healthy(ota_status.current_version)) {
         ESP_LOGI(TAG, "Firmware %s is healthy", ota_status.current_version);
     }
+    snprintf(ota_status.rolled_back_version, sizeof(ota_status.rolled_back_version), "%s",
+             ota_trial_rolled_back());
     xSemaphoreGive(ota_status_mutex);
 }
 
@@ -638,10 +558,25 @@ static void ota_update_task(void *pvParameter)
         return;
     }
 
+    char version[sizeof(ota_status.latest_version)];
+    xSemaphoreTake(ota_status_mutex, portMAX_DELAY);
+    snprintf(version, sizeof(version), "%s", ota_status.latest_version);
+    xSemaphoreGive(ota_status_mutex);
+    err = start_trial(version);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Could not put %s on trial: %s", version, esp_err_to_name(err));
+        esp_https_ota_abort(https_ota_handle);
+        end_finish();
+        set_ota_state(OTA_STATE_ERROR, "Failed to finalize OTA update");
+        vTaskDelete(NULL);
+        return;
+    }
+    // Checks the image and switches the boot partition to it
     err = esp_https_ota_finish(https_ota_handle);
     if (err == ESP_OK) {
         s_installed = true;
-        start_trial();
+    } else {
+        ota_trial_cancel();
     }
     end_finish();
     if (err != ESP_OK) {
@@ -704,8 +639,8 @@ esp_err_t ota_manager_init(void)
 
     // ota_trial_on_boot() ran at the start of app_main
     snprintf(ota_status.rolled_back_version, sizeof(ota_status.rolled_back_version), "%s",
-             s_rolled_back_version);
-    if (s_trial_active) {
+             ota_trial_rolled_back());
+    if (ota_trial_awaits_health(ota_status.current_version)) {
         const esp_timer_create_args_t args = {.callback = trial_timer_cb, .name = "ota_trial"};
         if (esp_timer_create(&args, &s_trial_timer) == ESP_OK) {
             esp_timer_start_once(s_trial_timer, (uint64_t) OTA_TRIAL_HEALTHY_SEC * 1000000);
@@ -714,14 +649,7 @@ esp_err_t ota_manager_init(void)
 
     // A rollback-capable bootloader reverts a pending-verify update that resets
     // before here; past this point the trial above takes over
-    const esp_partition_t *running = esp_ota_get_running_partition();
-    esp_ota_img_states_t ota_state;
-    if (esp_ota_get_state_partition(running, &ota_state) == ESP_OK) {
-        if (ota_state == ESP_OTA_IMG_PENDING_VERIFY) {
-            ESP_LOGI(TAG, "First boot after OTA update, marking as valid");
-            esp_ota_mark_app_valid_cancel_rollback();
-        }
-    }
+    confirm_running();
 
     // Checked every 24 hours; a hotspot frame has no network to check on
     if (!wifi_mode_has_network(config_manager_get_wifi_op_mode())) {
@@ -969,8 +897,14 @@ esp_err_t ota_install_upload(int (*recv)(void *, char *, size_t), void *ctx, siz
                                                      : "Failed to finish the install";
         goto out;
     }
+    err = start_trial(version);
+    if (err != ESP_OK) {
+        message = "Failed to finish the install";
+        goto out;
+    }
     err = esp_ota_set_boot_partition(partition);
     if (err != ESP_OK) {
+        ota_trial_cancel();
         message = "Failed to switch to the new firmware";
         goto out;
     }
@@ -981,7 +915,6 @@ esp_err_t ota_install_upload(int (*recv)(void *, char *, size_t), void *ctx, siz
         xSemaphoreGive(ota_status_mutex);
     }
     s_installed = true;
-    start_trial();
     set_ota_state(OTA_STATE_SUCCESS, NULL);
     if (s_wake_mode) {
         // The wake restarts once it sees the install finish (ota_restart_if_installed)

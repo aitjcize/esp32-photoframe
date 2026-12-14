@@ -23,6 +23,7 @@ set(SOURCES
     "mdns_service.c"
     "network_backoff.c"
     "ota_policy.c"
+    "ota_trial.c"
     "ota_manager.c"
     "panel_hint.c"
     "panel_hint_format.c"
