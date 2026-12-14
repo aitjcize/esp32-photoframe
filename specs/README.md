@@ -21,13 +21,30 @@ pinned `tla2tools.jar` into `specs/.tools/`).
     on the frame
   - `EventuallyGood`: bad firmware never stays
 
-The model writes NVS keys in the order the C does. A change to that order, to
+## wifi/
+
+- `WifiSetup.tla`: Wi-Fi setup and the STA / hotspot modes as NVS holds them
+  across restarts and power loss: first setup, `wifi.txt`, the wake-key hold,
+  the web UI's mode switch and the credential change (`main/main.c`,
+  `main/wifi_provisioning.c`, `main/wifi_store.c`,
+  `config_manager_set_wifi_credentials`, `main/http_server.c`,
+  `main/config_apply.c`). Each `WifiSetup_*.cfg` is a board with or without
+  storage, or one with `wifi.txt` on its card. Checked:
+  - `SetupJoinable`: the setup screen's QR joins the setup AP
+  - `HotspotJoinable`: the owner's phone has the hotspot's password, or the
+    panel shows it
+  - `StaCredsEntered`: a station joins with a pair the owner gave, never one
+    network with another's password
+  - `HoldOpensSetup`: holding the wake key opens setup; one cut short leaves
+    the frame as it was
+
+Both models write NVS keys in the order the C does. A change to that order, to
 what a boot decides or to when an install may start goes into the spec in the
 same change.
 
 To read a counterexample, run TLC on the failing config by hand:
 
 ```bash
-cd specs/ota
+cd specs/ota   # or specs/wifi, with its .cfg and .tla
 java -cp ../.tools/tla2tools-*.jar tlc2.TLC -config OtaUpdate_fix_release.cfg OtaUpdate.tla
 ```

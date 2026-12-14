@@ -37,13 +37,20 @@ elif ! diff -u "$TABLE" "$TOOLS/table.txt"; then
     exit 1
 fi
 
-for cfg in OtaUpdate_*.cfg; do
-    printf '%s: ' "$cfg"
-    if tlc -config "$cfg" OtaUpdate.tla >"$TOOLS/run.log" 2>&1; then
-        grep -o '[0-9]* distinct states found' "$TOOLS/run.log" | tail -1
-    else
-        echo FAILED
-        cat "$TOOLS/run.log"
-        exit 1
-    fi
-done
+# Each spec's scenarios: specs/<dir>/<Spec>_*.cfg
+check() {
+    cd "$ROOT/specs/$1"
+    for cfg in "$2"_*.cfg; do
+        printf '%s: ' "$cfg"
+        if tlc -config "$cfg" "$2.tla" >"$TOOLS/run.log" 2>&1; then
+            grep -o '[0-9]* distinct states found' "$TOOLS/run.log" | tail -1
+        else
+            echo FAILED
+            cat "$TOOLS/run.log"
+            exit 1
+        fi
+    done
+}
+
+check ota OtaUpdate
+check wifi WifiSetup
