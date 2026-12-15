@@ -27,9 +27,11 @@ void epaper_init(const epaper_config_t *cfg)
     s_panel->driver->set_mirror(s_panel->mirror);
 }
 
-void epaper_display(uint8_t *image)
+bool epaper_display(uint8_t *image)
 {
-    s_panel->driver->display(image);
+    const epaper_driver_t *driver = s_panel->driver;
+    driver->display(image);
+    return !driver->last_display_succeeded || driver->last_display_succeeded();
 }
 
 void epaper_clear(uint8_t *image, uint8_t color)

@@ -219,9 +219,11 @@ static esp_err_t display_join_screen(const char *ap_password)
     }
 
     ESP_LOGI(TAG, "Displaying splash screen");
-    epaper_display(epd_buffer);
-
+    bool shown = epaper_display(epd_buffer);
     heap_caps_free(epd_buffer);
+    if (!shown) {
+        return ESP_FAIL;
+    }
     ESP_LOGI(TAG, "Splash screen displayed successfully");
     return ESP_OK;
 }
@@ -289,9 +291,11 @@ esp_err_t splash_screen_display_setup_complete(const char *hostname)
     }
 
     ESP_LOGI(TAG, "Displaying setup complete screen");
-    epaper_display(epd_buffer);
-
+    bool shown = epaper_display(epd_buffer);
     heap_caps_free(epd_buffer);
+    if (!shown) {
+        return ESP_FAIL;
+    }
     ESP_LOGI(TAG, "Setup complete screen displayed successfully");
     return ESP_OK;
 }
@@ -313,7 +317,9 @@ static esp_err_t display_plain_screen(const uint8_t *start, const uint8_t *end, 
     esp_err_t ret = decompress_gzip(start, end - start, epd_buffer, buf_size);
     if (ret == ESP_OK) {
         ESP_LOGI(TAG, "Showing the %s screen", name);
-        epaper_display(epd_buffer);
+        if (!epaper_display(epd_buffer)) {
+            ret = ESP_FAIL;
+        }
     } else {
         ESP_LOGE(TAG, "Failed to decompress the %s screen", name);
     }

@@ -64,7 +64,8 @@ void epaper_init(const epaper_config_t *cfg);
 
 // Send image buffer to display
 // @param image Pointer to image buffer
-void epaper_display(uint8_t *image);
+// False if the controller driver reported a refresh failure.
+bool epaper_display(uint8_t *image);
 
 // Clear display with specific color
 // @param image Buffer to use for clearing (size must match display)
