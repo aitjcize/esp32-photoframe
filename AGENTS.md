@@ -13,6 +13,13 @@
 - A change to that logic updates the model in the same change: the order of NVS and partition writes, what a boot decides, when an install may start. A change to `ota_policy.c`'s decisions updates `specs/ota/OtaPolicy.tla` and regenerates the table (`scripts/check_tla.sh --write-table`).
 - Run `make check-tla` before committing such a change; CI runs it too.
 
+## Test on a real frame before a firmware release
+
+- Build the release candidate for the reTerminal E1002 (`./build.py --board seeedstudio_reterminal_e1002 --fullclean`: without `--fullclean` a build directory left by another board keeps that board's sdkconfig), flash it, and run the device suite on the E1002 (`reterminal-photoframe.local`): `cd webapp && E2E_MODE=device FRAME_HOST=<ip> FRAME_SERIAL=<its USB serial port> npm run test:e2e`. All of it passes before the release is tagged.
+- A change to a panel driver is also tested on a board with that driver when one is at hand.
+- A test driven by hand on a frame becomes a device test (`webapp/e2e/`, tagged `@device`).
+- Afterwards put the frame back on the firmware it ran and a picture of its own: the firmware install test does it, alone (the other `@destructive` tests factory-reset and format): `E2E_DESTRUCTIVE=1 FIRMWARE_BIN=<the release's .bin> FIRMWARE_VERSION=<its version> npm run test:e2e -- -g "installs a firmware file"`.
+
 ## Commands
 
 - `make test-host`: firmware host tests (gtest, in `host_tests/`; no ESP-IDF needed). Pure logic lives in ESP-IDF-free files such as `main/ota_policy.c` so it can be tested here; `make coverage-host` reports coverage.

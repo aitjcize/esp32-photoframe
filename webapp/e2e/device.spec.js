@@ -1,5 +1,8 @@
-import { gunzipSync } from "node:zlib";
-import { expect, openApp, selectOption, test } from "./support/fixtures.js";
+import { readFileSync } from "node:fs";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { expect, FRAME_URL, isDevice, openApp, selectOption, test } from "./support/fixtures.js";
+import { waitForFrame } from "./support/serial.mjs";
+import { localAddressFacing, startServer } from "./support/tls.mjs";
 
 // Checks only a real frame can answer: the firmware's own storage, decoder
 // and panel. Everything here cleans up after itself.
@@ -62,6 +65,251 @@ test.describe("on the real frame @device", () => {
     });
     expect(shown.status()).toBe(200);
     expect((await shown.json()).status).toBe("success");
+  });
+});
+
+function fixture(name) {
+  return readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
+}
+
+// A 24-bit bottom-up BMP, the kind the frame reads: a gradient
+function bmp24(width, height) {
+  const stride = Math.ceil((width * 3) / 4) * 4;
+  const buf = Buffer.alloc(54 + stride * height);
+  buf.write("BM", 0);
+  buf.writeUInt32LE(buf.length, 2);
+  buf.writeUInt32LE(54, 10);
+  buf.writeUInt32LE(40, 14);
+  buf.writeInt32LE(width, 18);
+  buf.writeInt32LE(height, 22);
+  buf.writeUInt16LE(1, 26);
+  buf.writeUInt16LE(24, 28);
+  buf.writeUInt32LE(stride * height, 34);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const o = 54 + y * stride + x * 3;
+      buf[o] = (x * 255) / width; // blue
+      buf[o + 1] = (y * 255) / height; // green
+      buf[o + 2] = 128; // red
+    }
+  }
+  return buf;
+}
+
+// What the tests change, put back afterwards
+const SETTINGS = ["auto_rotate", "rotation_mode", "image_url", "ha_url", "save_downloaded_images"];
+let original;
+let fakeHa;
+let heartbeat;
+let keepAlive;
+
+// The frame tells Home Assistant about every picture: a fake on this machine
+// hears it instead of the owner's. Downloads aren't saved into an album, and
+// no scheduled rotation replaces a picture under test.
+test.beforeAll(async ({ request, playwright }) => {
+  if (!isDevice) {
+    return;
+  }
+  // Auto-sleep would take the frame away between tests. Its own request
+  // context: the one beforeAll gets is gone when it returns.
+  heartbeat = await playwright.request.newContext({ baseURL: FRAME_URL });
+  keepAlive = setInterval(() => heartbeat.post("/api/keep_alive").catch(() => {}), 20_000);
+  original = {
+    config: await (await request.get("/api/config")).json(),
+    // a frame with no storage has none (404)
+    albums: await request.get("/api/albums").then((res) => (res.ok() ? res.json() : [])),
+  };
+  const ip = await localAddressFacing(new URL(FRAME_URL).hostname);
+  fakeHa = await startServer({ image: fixture("photo.jpg") });
+  const isolate = await request.patch("/api/config", {
+    data: {
+      ha_url: `http://${ip}:${fakeHa.port}`,
+      save_downloaded_images: false,
+      auto_rotate: false,
+    },
+  });
+  expect(isolate.ok(), await isolate.text()).toBe(true);
+});
+
+test.afterAll(async ({ request }) => {
+  if (!original) {
+    return;
+  }
+  const back = (keys) => Object.fromEntries(keys.map((key) => [key, original.config[key]]));
+  await request.patch("/api/config", { data: back(SETTINGS.filter((k) => k !== "ha_url")) });
+  for (const album of original.albums) {
+    await request.put(`/api/albums/enabled?name=${encodeURIComponent(album.name)}`, {
+      data: { enabled: album.enabled },
+    });
+  }
+  // Once, however the tests ended: one of the owner's pictures back, with
+  // the fake still the one told
+  await request.post("/api/rotate", { timeout: 120_000 }).catch(() => {});
+  await request.patch("/api/config", { data: back(["ha_url"]) });
+  await fakeHa?.close();
+  clearInterval(keepAlive);
+  await heartbeat?.dispose();
+});
+
+// A redraw takes the panel driver's whole path:
+// a failed refresh would answer an error (DISPLAY_ERR_PANEL)
+test.describe("the panel on the real frame @device", () => {
+  // Every format /api/display-image takes. The originals of a JPEG, PNG or
+  // BMP are served back; an EPDGZ is the panel's own data, never served.
+  const FORMATS = [
+    { kind: "JPEG", type: "image/jpeg", served: true, file: () => fixture("photo.jpg") },
+    { kind: "PNG", type: "image/png", served: true, file: () => fixture("photo.png") },
+    {
+      kind: "BMP",
+      type: "image/bmp",
+      served: true,
+      file: (info) => bmp24(info.width, info.height),
+    },
+    {
+      kind: "EPDGZ",
+      type: "application/octet-stream",
+      served: false,
+      // white, 4 bits a pixel
+      file: (info) => gzipSync(Buffer.alloc((info.width * info.height) / 2, 0x11)),
+    },
+  ];
+
+  test("the calibration pattern is shown", async ({ page }) => {
+    const res = await page.request.post("/api/calibration/display", { timeout: 120_000 });
+    expect(res.status()).toBe(200);
+    expect((await res.json()).status).toBe("success");
+  });
+
+  for (const format of FORMATS) {
+    test(`a ${format.kind} pushed to the panel is shown`, async ({ page, frame }) => {
+      const info = await frame.get("/api/system-info");
+      const body = format.file(info);
+      const res = await page.request.post("/api/display-image", {
+        headers: { "Content-Type": format.type },
+        data: body,
+        timeout: 120_000,
+      });
+      expect(res.status()).toBe(200);
+      expect((await res.json()).status).toBe("success");
+
+      // MemFS keeps nothing full-size
+      if (info.sdcard_inserted || info.has_flash_storage) {
+        const served = await page.request.get("/api/current_image");
+        if (format.served) {
+          expect(served.status()).toBe(200);
+          expect(Buffer.compare(await served.body(), body)).toBe(0);
+        } else {
+          expect(served.status()).toBe(404);
+        }
+      }
+    });
+  }
+});
+
+// Auto-rotate's two sources, each through the panel
+test.describe("rotation on the real frame @device", () => {
+  test("from storage, the enabled album's picture is shown", async ({ page, frame }) => {
+    const info = await frame.get("/api/system-info");
+    test.skip(!info.sdcard_inserted && !info.has_flash_storage, "the frame has no storage");
+    const album = `e2e-rot-${Date.now().toString(36)}`;
+    const thumb = fixture("thumb.jpg");
+    try {
+      expect((await page.request.post("/api/albums", { data: { name: album } })).ok()).toBe(true);
+      const uploaded = await page.request.post(`/api/upload?album=${encodeURIComponent(album)}`, {
+        multipart: {
+          image: {
+            name: "e2e-rotation.epdgz",
+            mimeType: "application/octet-stream",
+            buffer: gzipSync(Buffer.alloc((info.width * info.height) / 2, 0x11)),
+          },
+          thumbnail: { name: "e2e-rotation.jpg", mimeType: "image/jpeg", buffer: thumb },
+        },
+        timeout: 60_000,
+      });
+      expect(uploaded.status()).toBe(200);
+      // Only this album, so the rotation can only pick its picture
+      for (const other of original.albums) {
+        await page.request.put(`/api/albums/enabled?name=${encodeURIComponent(other.name)}`, {
+          data: { enabled: false },
+        });
+      }
+      await page.request.put(`/api/albums/enabled?name=${encodeURIComponent(album)}`, {
+        data: { enabled: true },
+      });
+      await frame.patchConfig({ rotation_mode: "storage" });
+
+      const res = await page.request.post("/api/rotate", { timeout: 120_000 });
+      expect((await res.json()).status).toBe("success");
+      // Storage rotation answers success whatever happened: the current image
+      // says whether it drew the album's picture
+      const current = await page.request.get("/api/current_image");
+      expect(current.status()).toBe(200);
+      expect(Buffer.compare(await current.body(), thumb)).toBe(0);
+    } finally {
+      await page.request.delete(`/api/albums?name=${encodeURIComponent(album)}`);
+    }
+  });
+
+  // process-cli's image server, on this machine, in each format it serves
+  for (const format of ["jpg", "png", "bmp", "epdgz"]) {
+    test(`from a URL serving ${format}, the fetched picture is shown`, async ({ frame }) => {
+      test.skip(
+        original.config.image_url.startsWith("https://"),
+        "the frame's own image URL is HTTPS: its pinned certificate couldn't be put back"
+      );
+      // Loaded here: process-cli's dependencies are only needed on this run
+      const { createImageServer } = await import("../../process-cli/server.js");
+      const server = await createImageServer(
+        new URL("../../process-cli/test/test-albums", import.meta.url).pathname,
+        0,
+        format,
+        null,
+        {},
+        { silent: true }
+      );
+      let fetched = 0;
+      server.on("request", () => fetched++);
+      try {
+        const host = await localAddressFacing(new URL(FRAME_URL).hostname);
+        await frame.patchConfig({
+          rotation_mode: "url",
+          image_url: `http://${host}:${server.address().port}/image`,
+        });
+        const res = await frame.request.post("/api/rotate", { timeout: 120_000 });
+        // A failed fetch or panel answers 502 with the reason
+        expect(await res.json()).toMatchObject({ status: "success" });
+        expect(fetched).toBeGreaterThan(0);
+      } finally {
+        await new Promise((resolve) => server.close(resolve));
+      }
+    });
+  }
+});
+
+// FIRMWARE_BIN: a firmware file for the frame's board, such as a release's
+// esp32-photoframe-<board>.bin; FIRMWARE_VERSION, the version it reports
+test.describe("firmware on the real frame @device @destructive", () => {
+  test("installs a firmware file and restarts into it", async ({ page }) => {
+    const bin = process.env.FIRMWARE_BIN;
+    test.skip(!bin, "set FIRMWARE_BIN to a firmware file for this frame's board");
+    test.setTimeout(360_000);
+    // The crash record survives an install; only a new one counts
+    const crashBefore = (await (await fetch(`${FRAME_URL}/api/system-info`)).json()).last_crash;
+    const res = await page.request.post("/api/ota/upload", {
+      headers: { "Content-Type": "application/octet-stream" },
+      data: readFileSync(bin),
+      timeout: 240_000,
+    });
+    expect((await res.json()).message).toBe("Firmware installed, restarting");
+
+    // Gone for the restart, then back on the new firmware
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    await waitForFrame(FRAME_URL, 180_000);
+    const info = await (await fetch(`${FRAME_URL}/api/system-info`)).json();
+    if (process.env.FIRMWARE_VERSION) {
+      expect(info.version).toBe(process.env.FIRMWARE_VERSION);
+    }
+    expect(info.last_crash).toEqual(crashBefore);
   });
 });
 

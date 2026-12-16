@@ -69,8 +69,14 @@ The dev server proxies to the frame instead (any `FRAME_HOST` also works for
 - `@mock` needs the fake frame's controls: skipped.
 - `@device` runs only here: a real upload into a temporary album (gzip
   payload the size of the panel, a JPEG thumbnail), shown on the panel, then
-  deleted. `https.spec.js` points the frame at HTTPS servers it starts on
-  this machine, with certificates the `openssl` CLI makes for the run:
+  deleted. Every way a picture reaches the panel is tested: a JPEG, PNG,
+  BMP and EPDGZ pushed to it (checking what `/api/current_image` serves
+  after each), the calibration pattern, and auto-rotate from an album of
+  its own and from a URL served by process-cli's image server on this
+  machine in each format. The frame's rotation settings and albums are put
+  back, and a rotation leaves it on one of its own pictures.
+  `https.spec.js` points the frame at HTTPS servers it starts on this
+  machine, with certificates the `openssl` CLI makes for the run:
   self-signed and private-CA image URLs (pinned on save, refused after a
   change until trusted again) and a Home Assistant URL over HTTPS. The frame
   must be able to connect to this machine (mind the firewall). It skips itself
@@ -88,6 +94,10 @@ The dev server proxies to the frame instead (any `FRAME_HOST` also works for
   sets the frame's DNS server and restores it, with a reset, afterwards.
 - `@destructive` (factory reset, formatting storage, changing WiFi,
   installing firmware) is skipped unless you also set `E2E_DESTRUCTIVE=1`.
+  The firmware install also needs `FIRMWARE_BIN`, a firmware file for the
+  frame's board (a release's `esp32-photoframe-<board>.bin`), and checks the
+  version it then reports against `FIRMWARE_VERSION` when set: a way to put a
+  test frame back on a release after a dev build.
   Do not set it on a frame you care about.
 
 Everything else runs in both modes. Those tests only read, or change one
