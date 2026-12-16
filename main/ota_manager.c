@@ -28,6 +28,7 @@
 #include "nvs.h"
 #include "ota_policy.h"
 #include "ota_trial.h"
+#include "ota_wake.h"
 #include "periodic_tasks.h"
 #include "power_manager.h"
 #include "version.h"
@@ -69,6 +70,9 @@ static bool s_install_requested = false;
 // never changes behind a wake's back
 static bool s_install_cancelled = false;
 static bool s_install_finishing = false;
+// Under ota_status_mutex: the wake stopped waiting for installs and sleeps
+// next, so none may start (ota_wait_for_install)
+static bool s_installs_closed = false;
 // The boot partition now points at a newly installed image; stays set until
 // the restart, whatever a later check does to the status
 static volatile bool s_installed = false;
@@ -279,6 +283,7 @@ static bool reserve(ota_state_t busy_state)
         // Nothing more once installed (the restart into it is due); a download
         // needs a release a check found, an upload doesn't
         if (!ota_busy() && !s_installed &&
+            ota_wake_admits(busy_state == OTA_STATE_CHECKING, s_installs_closed) &&
             (busy_state != OTA_STATE_DOWNLOADING || update_available)) {
             ota_status.state = busy_state;
             ota_status.error_message[0] = '\0';
@@ -1084,33 +1089,45 @@ bool ota_take_sleep_after_update(void)
         nvs_commit(nvs_handle);
     }
     nvs_close(nvs_handle);
-    return set;
+    bool sleep = ota_wake_sleeps_after(set, esp_reset_reason() == ESP_RST_SW);
+    if (set && !sleep) {
+        ESP_LOGW(TAG, "Power was lost before the restart into the update; staying up");
+    }
+    return sleep;
 }
 
 void ota_wait_for_install(int max_sec)
 {
-    int waited = 0;
-    while (waited < max_sec && (ota_status.state == OTA_STATE_DOWNLOADING ||
-                                ota_status.state == OTA_STATE_INSTALLING)) {
-        if (waited == 0) {
-            ESP_LOGI(TAG, "Waiting up to %d s for the firmware update to finish", max_sec);
+    ota_wake_step_t step = OTA_WAKE_WAIT;
+    for (int waited = 0; step == OTA_WAKE_WAIT; waited++) {
+        if (!ota_status_mutex || xSemaphoreTake(ota_status_mutex, portMAX_DELAY) != pdTRUE) {
+            return;
         }
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        waited++;
+        bool running =
+            ota_status.state == OTA_STATE_DOWNLOADING || ota_status.state == OTA_STATE_INSTALLING;
+        step = ota_wake_wait_step(running, s_install_finishing, waited >= max_sec);
+        // In the same region as the look, so no install starts after it
+        if (step != OTA_WAKE_WAIT) {
+            s_installs_closed = true;
+        }
+        // A cancelled install never marks its image bootable, so the partly
+        // written partition is never booted
+        if (step == OTA_WAKE_CANCEL) {
+            s_install_cancelled = true;
+        }
+        xSemaphoreGive(ota_status_mutex);
+
+        if (step == OTA_WAKE_WAIT) {
+            if (waited == 0) {
+                ESP_LOGI(TAG, "Waiting up to %d s for the firmware update to finish", max_sec);
+            }
+            vTaskDelay(pdMS_TO_TICKS(1000));
+        }
     }
-    if (ota_status.state != OTA_STATE_DOWNLOADING && ota_status.state != OTA_STATE_INSTALLING) {
+    if (step == OTA_WAKE_DONE) {
         return;
     }
-
-    // Cancel it unless it is already finishing; a cancelled install never marks
-    // its image bootable, so the partly written partition is never booted
-    bool finishing = false;
-    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
-        finishing = s_install_finishing;
-        s_install_cancelled = !finishing;
-        xSemaphoreGive(ota_status_mutex);
-    }
-    if (!finishing) {
+    if (step == OTA_WAKE_CANCEL) {
         ESP_LOGW(TAG, "Firmware update still running after %d s; sleeping on the current firmware",
                  max_sec);
         return;

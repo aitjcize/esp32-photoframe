@@ -480,6 +480,12 @@ firmware_test(
           stubs/fake_nvs.cpp
 )
 
+# A scheduled wake's handshake with installs (specs/ota/OtaWake.tla)
+firmware_test(
+  ota_wake_test
+  SOURCES test_ota_wake.cpp ../main/ota_wake.c
+)
+
 # The same decisions against the TLA+ spec's table (specs/ota)
 firmware_test(
   ota_policy_spec_test

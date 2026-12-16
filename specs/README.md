@@ -20,6 +20,16 @@ pinned `tla2tools.jar` into `specs/.tools/`).
   - `NoAutoReinstallOfCrashed`: automatic updates skip a version that crashed
     on the frame
   - `EventuallyGood`: bad firmware never stays
+- `OtaWake.tla`: a scheduled wake and the install it starts or lets run
+  (`main/main.c`, `main/ota_manager.c`, `main/ota_wake.c`): the wait before
+  sleeping, its cancel, an install from the web UI or Home Assistant meanwhile,
+  the restart into the new firmware and its `sleep_after` flag, power loss.
+  Checked:
+  - `NoSleepIntoNewFirmware`: the frame never deep-sleeps with the boot
+    partition switched (the new image would wake on the old one's RTC memory)
+  - `OnlyTheRestartSleeps`: only the restart into the install goes straight
+    back to sleep, not a power-on after a power loss
+  - `WakeEnds`: the wake ends
 
 ## wifi/
 

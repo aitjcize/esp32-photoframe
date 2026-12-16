@@ -80,7 +80,8 @@ bool ota_wake_start_pending_update(void);
 // Wait for an install in progress to finish, up to max_sec
 //
 // For a scheduled wake about to sleep, so an install it started -- or one Home
-// Assistant asked for during the wake (#170) -- isn't cut off.
+// Assistant asked for during the wake (#170) -- isn't cut off. No install
+// starts after it returns: the wake sleeps next.
 void ota_wait_for_install(int max_sec);
 
 // Restart into firmware this wake installed; returns if there is none
@@ -90,7 +91,8 @@ void ota_restart_if_installed(void);
 
 // Whether this boot is the restart after a scheduled wake's install
 //
-// Clears the flag, so it is true for that one boot only.
+// Clears the flag, so it is true for that one boot only, and only after the
+// software restart: a power-on after power was lost in between stays up.
 bool ota_take_sleep_after_update(void);
 
 // Mark the firmware healthy: a scheduled wake showed a picture on it
