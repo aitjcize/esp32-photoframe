@@ -69,6 +69,8 @@ static const char *TAG = "it8951";
 #define IT8951_SPI_CLOCK_HZ (4 * 1000 * 1000)
 #define IT8951_SPI_CHUNK 4000  // must be <= bus max_transfer_sz
 #define IT8951_BUSY_TIMEOUT_US (5 * 1000 * 1000)
+// A refresh (the INIT clear, then GC16) takes longer than a handshake
+#define IT8951_REFRESH_TIMEOUT_US (40 * 1000 * 1000)
 
 typedef struct {
     uint16_t panel_w;
@@ -94,6 +96,9 @@ static it8951_dev_info_t s_dev = {.panel_w = 1872, .panel_h = 1404};
 static bool s_scan_right_to_left = false;
 // epaper_panel_t.mirror, on top of the scan direction
 static bool s_mirror = false;
+// An HRDY timeout or SPI error since it was last cleared
+static bool s_io_failed = false;
+static bool s_display_succeeded;
 
 #ifdef CONFIG_PM_ENABLE
 // Light sleep mid-update would corrupt the SPI image stream
@@ -116,6 +121,7 @@ static bool wait_ready(void)
     while (gpio_get_level(s_pin_busy) == 0) {
         if (esp_timer_get_time() > deadline) {
             ESP_LOGE(TAG, "HRDY timeout");
+            s_io_failed = true;
             return false;
         }
         vTaskDelay(1);
@@ -129,13 +135,16 @@ static void spi_tx(const uint8_t *tx, size_t len)
     esp_err_t ret = spi_device_polling_transmit(s_spi, &t);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "SPI tx %d bytes failed: %s", (int) len, esp_err_to_name(ret));
+        s_io_failed = true;
     }
 }
 
 static void spi_txrx(const uint8_t *tx, uint8_t *rx, size_t len)
 {
     spi_transaction_t t = {.length = len * 8, .tx_buffer = tx, .rx_buffer = rx};
-    spi_device_polling_transmit(s_spi, &t);
+    if (spi_device_polling_transmit(s_spi, &t) != ESP_OK) {
+        s_io_failed = true;
+    }
 }
 
 static void spi_write16(uint16_t v)
@@ -211,6 +220,7 @@ static void it8951_read_data_buf(uint16_t *buf, size_t words)
         esp_err_t ret = spi_device_polling_transmit(s_spi, &t);
         if (ret != ESP_OK) {
             ESP_LOGE(TAG, "SPI read %d bytes failed: %s", (int) nbytes, esp_err_to_name(ret));
+            s_io_failed = true;
         }
         for (size_t i = 0; i < words; i++) {
             buf[i] = ((uint16_t) rx[i * 2] << 8) | rx[i * 2 + 1];
@@ -299,10 +309,11 @@ static void it8951_set_target_memory(uint32_t addr)
 
 static void it8951_wait_display_ready(void)
 {
-    int64_t deadline = esp_timer_get_time() + IT8951_BUSY_TIMEOUT_US;
+    int64_t deadline = esp_timer_get_time() + IT8951_REFRESH_TIMEOUT_US;
     while (it8951_read_reg(IT8951_REG_LUTAFSR) != 0) {
         if (esp_timer_get_time() > deadline) {
             ESP_LOGE(TAG, "display LUT timeout");
+            s_io_failed = true;
             return;
         }
         vTaskDelay(pdMS_TO_TICKS(10));
@@ -434,9 +445,11 @@ static void it8951_set_temperature(int8_t celsius)
 
 static void it8951_display(uint8_t *image)
 {
+    s_display_succeeded = false;
     if (!s_spi || !image || !s_dma_buf) {
         return;
     }
+    s_io_failed = false;
 #ifdef CONFIG_PM_ENABLE
     if (pm_lock) {
         esp_pm_lock_acquire(pm_lock);
@@ -481,19 +494,33 @@ static void it8951_display(uint8_t *image)
 
     it8951_write_cmd(IT8951_TCON_LD_IMG_END);
 
-    // A white INIT clear first: GC16 alone leaves visible ghosting (e.g. of a QR
-    // code). The image is already loaded, so only the brief clear precedes it.
-    it8951_display_area(0, 0, w, h, IT8951_MODE_INIT);
-    it8951_wait_display_ready();
+    // Never refresh a frame that didn't load in full
+    if (!s_io_failed) {
+        // A white INIT clear first: GC16 alone leaves visible ghosting (e.g. of
+        // a QR code). The image is already loaded, so only the brief clear
+        // precedes it.
+        it8951_display_area(0, 0, w, h, IT8951_MODE_INIT);
+        it8951_wait_display_ready();
 
-    it8951_display_area(0, 0, w, h, IT8951_MODE_GC16);
-    it8951_wait_display_ready();
+        it8951_display_area(0, 0, w, h, IT8951_MODE_GC16);
+        it8951_wait_display_ready();
+    }
+    // A refresh wait that times out may still have redrawn; it counts as failed
+    s_display_succeeded = !s_io_failed;
+    if (!s_display_succeeded) {
+        ESP_LOGE(TAG, "Display update failed");
+    }
 
 #ifdef CONFIG_PM_ENABLE
     if (pm_lock) {
         esp_pm_lock_release(pm_lock);
     }
 #endif
+}
+
+static bool it8951_last_display_succeeded(void)
+{
+    return s_display_succeeded;
 }
 
 static void it8951_clear(uint8_t *image, uint8_t color)
@@ -544,6 +571,7 @@ static uint16_t it8951_get_height(void)
 const epaper_driver_t epaper_driver_it8951 = {
     .init = it8951_init,
     .display = it8951_display,
+    .last_display_succeeded = it8951_last_display_succeeded,
     .clear = it8951_clear,
     .enter_deepsleep = it8951_enter_deepsleep,
     .set_mirror = it8951_set_mirror,

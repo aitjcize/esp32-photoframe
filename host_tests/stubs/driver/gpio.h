@@ -20,6 +20,7 @@ typedef struct {
 #define gpio_hold_dis(pin) ((void) (pin))
 #define gpio_hold_en(pin) ((void) (pin))
 #define gpio_deep_sleep_hold_en() ((void) 0)
+#define gpio_pullup_dis(pin) ((void) (pin))
 
 #ifdef __cplusplus
 extern "C" {

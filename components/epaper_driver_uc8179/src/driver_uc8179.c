@@ -17,6 +17,7 @@
 #include "epaper_row.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #ifdef CONFIG_PM_ENABLE
 #include "esp_pm.h"
@@ -30,6 +31,7 @@ static spi_device_handle_t spi;
 static bool s_mirror = false;
 // "bw" rather than 4-level gray
 static bool s_bw = false;
+static bool s_display_succeeded;
 
 #ifdef CONFIG_PM_ENABLE
 static esp_pm_lock_handle_t pm_lock = NULL;
@@ -198,7 +200,7 @@ static bool is_busy(void)
     return gpio_get_level(g_cfg.pin_busy) == 0;
 }
 
-static void wait_busy(const char *label)
+static bool wait_busy(const char *label)
 {
     vTaskDelay(pdMS_TO_TICKS(10));
     int wait_count = 0;
@@ -206,9 +208,10 @@ static void wait_busy(const char *label)
         vTaskDelay(pdMS_TO_TICKS(10));
         if (++wait_count > 4000) {  // 40s timeout
             ESP_LOGW(TAG, "[%s] BUSY timeout after 40s", label);
-            return;
+            return false;
         }
     }
+    return true;
 }
 
 static void gpio_init(void)
@@ -270,8 +273,9 @@ static void hw_reset(void)
     vTaskDelay(pdMS_TO_TICKS(10));
 }
 
-// Seeed's E1001 4-gray example's initGrayMode()
-static void send_gray_init(void)
+// Seeed's E1001 4-gray example's initGrayMode(); false if the panel stopped
+// answering
+static bool send_gray_init(void)
 {
     cmd_data(0x01, (uint8_t[]){0x07, 0x17, 0x3F, 0x3F, 0x07}, 5);  // PWR
     cmd_data(0x30, (uint8_t[]){0x06}, 1);                          // PLL
@@ -279,7 +283,9 @@ static void send_gray_init(void)
     cmd_data(0x06, (uint8_t[]){0x27, 0x27, 0x28, 0x17}, 4);        // BTST
     send_command(0x04);                                            // PON
     vTaskDelay(pdMS_TO_TICKS(100));
-    wait_busy("power_on");
+    if (!wait_busy("power_on")) {
+        return false;
+    }
     cmd_data(0x00, (uint8_t[]){0x3F}, 1);                    // PSR: KW mode, LUT from registers
     cmd_data(0xE3, (uint8_t[]){0x88}, 1);                    // PWS
     cmd_data(0x50, (uint8_t[]){0x10, 0x07}, 2);              // CDI
@@ -288,17 +294,25 @@ static void send_gray_init(void)
 
     // The tables, VCOM first
     send_lut(0x20, LUT_VCOM);
-    wait_busy("lut_vcom");
+    if (!wait_busy("lut_vcom")) {
+        return false;
+    }
     send_lut(0x21, LUT_WW);
-    wait_busy("lut_ww");
+    if (!wait_busy("lut_ww")) {
+        return false;
+    }
     send_lut(0x22, LUT_KW);
-    wait_busy("lut_kw");
+    if (!wait_busy("lut_kw")) {
+        return false;
+    }
     send_lut(0x23, LUT_WK);
     send_lut(0x24, LUT_KK);
+    return true;
 }
 
-// GxEPD2_750_GDEY075T7's _InitDisplay() and _PowerOn()
-static void send_bw_init(void)
+// GxEPD2_750_GDEY075T7's _InitDisplay() and _PowerOn(); false if the panel
+// didn't power on
+static bool send_bw_init(void)
 {
     cmd_data(0x01, (uint8_t[]){0x07, 0x07, 0x3F, 0x3F}, 4);  // PWR
     cmd_data(0x00, (uint8_t[]){0x1F}, 1);                    // PSR: KW mode, LUT from OTP
@@ -308,10 +322,12 @@ static void send_bw_init(void)
     cmd_data(0x60, (uint8_t[]){0x22}, 1);                    // TCON
     send_command(0x04);                                      // PON
     vTaskDelay(pdMS_TO_TICKS(100));
-    wait_busy("power_on");
+    return wait_busy("power_on");
 }
 
-static void display_update_cycle(uint8_t *image)
+// False if the panel stopped answering: a frame that didn't load, or an
+// unpowered panel, is never refreshed
+static bool display_update_cycle(uint8_t *image)
 {
 #ifdef CONFIG_PM_ENABLE
     if (pm_lock) {
@@ -321,24 +337,31 @@ static void display_update_cycle(uint8_t *image)
     bool mirror = s_mirror;
 
     hw_reset();
-    wait_busy("reset");
-    if (s_bw) {
-        send_bw_init();
-        send_command(0x10);  // DTM1: old data
-        send_white_plane();
-        send_command(0x13);  // DTM2: new data
-        send_bw_plane(image, mirror);
-    } else {
-        send_gray_init();
-        send_command(0x10);  // DTM1: old data plane
-        send_plane(image, false, mirror);
-        send_command(0x13);  // DTM2: new data plane
-        send_plane(image, true, mirror);
+    bool ok = wait_busy("reset");
+    if (ok && s_bw) {
+        ok = send_bw_init();
+        if (ok) {
+            send_command(0x10);  // DTM1: old data
+            send_white_plane();
+            send_command(0x13);  // DTM2: new data
+            send_bw_plane(image, mirror);
+        }
+    } else if (ok) {
+        ok = send_gray_init();
+        if (ok) {
+            send_command(0x10);  // DTM1: old data plane
+            send_plane(image, false, mirror);
+            send_command(0x13);  // DTM2: new data plane
+            send_plane(image, true, mirror);
+        }
     }
 
-    send_command(0x12);  // DRF
-    vTaskDelay(pdMS_TO_TICKS(100));
-    wait_busy("refresh");
+    // A refresh wait that times out may still have redrawn; it counts as failed
+    if (ok) {
+        send_command(0x12);  // DRF
+        vTaskDelay(pdMS_TO_TICKS(100));
+        ok = wait_busy("refresh");
+    }
 
     cmd_data(0x50, (uint8_t[]){0xF7}, 1);  // CDI: float the border before power off
     send_command(0x02);                    // POF
@@ -350,6 +373,7 @@ static void display_update_cycle(uint8_t *image)
         esp_pm_lock_release(pm_lock);
     }
 #endif
+    return ok;
 }
 
 static uint16_t uc8179_get_width(void)
@@ -399,8 +423,17 @@ static void uc8179_set_mirror(bool mirror)
 static void uc8179_display(uint8_t *image)
 {
     ESP_LOGI(TAG, "Starting display update");
-    display_update_cycle(image);
-    ESP_LOGI(TAG, "Display update complete");
+    s_display_succeeded = display_update_cycle(image);
+    if (s_display_succeeded) {
+        ESP_LOGI(TAG, "Display update complete");
+    } else {
+        ESP_LOGE(TAG, "Display update failed");
+    }
+}
+
+static bool uc8179_last_display_succeeded(void)
+{
+    return s_display_succeeded;
 }
 
 static void uc8179_enter_deepsleep(void)
@@ -443,6 +476,7 @@ static void uc8179_enter_deepsleep(void)
 const epaper_driver_t epaper_driver_uc8179 = {
     .init = uc8179_init,
     .display = uc8179_display,
+    .last_display_succeeded = uc8179_last_display_succeeded,
     .clear = uc8179_clear,
     .enter_deepsleep = uc8179_enter_deepsleep,
     .set_mirror = uc8179_set_mirror,

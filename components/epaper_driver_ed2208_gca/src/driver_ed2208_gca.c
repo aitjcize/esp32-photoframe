@@ -7,6 +7,7 @@
 #include "epaper_row.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #ifdef CONFIG_PM_ENABLE
 #include "esp_pm.h"
@@ -18,6 +19,7 @@ static epaper_config_t g_cfg;
 static spi_device_handle_t spi;
 // epaper_panel_t.mirror
 static bool s_mirror = false;
+static bool s_display_succeeded;
 
 #ifdef CONFIG_PM_ENABLE
 static esp_pm_lock_handle_t pm_lock = NULL;
@@ -153,7 +155,7 @@ static bool is_busy(void)
     return level == 0;
 }
 
-static void wait_busy(const char *label)
+static bool wait_busy(const char *label)
 {
     vTaskDelay(pdMS_TO_TICKS(10));
     int wait_count = 0;
@@ -161,9 +163,10 @@ static void wait_busy(const char *label)
         vTaskDelay(pdMS_TO_TICKS(10));
         if (++wait_count > 4000) {  // 40s timeout
             ESP_LOGW(TAG, "[%s] BUSY timeout after 40s", label);
-            return;
+            return false;
         }
     }
+    return true;
 }
 
 static void gpio_init(void)
@@ -243,7 +246,9 @@ static void send_init_sequence(void)
     cmd_data(0xE3, (uint8_t[]){0x2F}, 1);                                // PWS
 }
 
-static void display_update_cycle(uint8_t *image)
+// False if the panel stopped answering: a frame that didn't load, or an
+// unpowered panel, is never refreshed
+static bool display_update_cycle(uint8_t *image)
 {
 #ifdef CONFIG_PM_ENABLE
     if (pm_lock) {
@@ -252,20 +257,26 @@ static void display_update_cycle(uint8_t *image)
 #endif
 
     hw_reset();
-    wait_busy("reset");
+    bool ok = wait_busy("reset");
 
-    send_init_sequence();
-    wait_busy("init");
-
-    send_command(0x10);  // DATA_START_TRANSMISSION
-    send_buffer(image, EPD_BUF_SIZE, s_mirror);
-    wait_busy("data");
-
-    send_command(0x04);  // POWER_ON
-    wait_busy("power_on");
-
-    cmd_data(0x12, (uint8_t[]){0x00}, 1);  // DISPLAY_REFRESH
-    wait_busy("refresh");
+    if (ok) {
+        send_init_sequence();
+        ok = wait_busy("init");
+    }
+    if (ok) {
+        send_command(0x10);  // DATA_START_TRANSMISSION
+        send_buffer(image, EPD_BUF_SIZE, s_mirror);
+        ok = wait_busy("data");
+    }
+    if (ok) {
+        send_command(0x04);  // POWER_ON
+        ok = wait_busy("power_on");
+    }
+    // A refresh wait that times out may still have redrawn; it counts as failed
+    if (ok) {
+        cmd_data(0x12, (uint8_t[]){0x00}, 1);  // DISPLAY_REFRESH
+        ok = wait_busy("refresh");
+    }
 
     cmd_data(0x02, (uint8_t[]){0x00}, 1);  // POWER_OFF
     wait_busy("power_off");
@@ -277,6 +288,7 @@ static void display_update_cycle(uint8_t *image)
         esp_pm_lock_release(pm_lock);
     }
 #endif
+    return ok;
 }
 
 static uint16_t gca_get_width(void)
@@ -308,12 +320,9 @@ static void gca_init(const epaper_config_t *cfg, const epaper_panel_t *panel)
 
 static void gca_clear(uint8_t *image, uint8_t color)
 {
+    // The caller then displays the buffer
     uint8_t packed = (color << 4) | color;
     memset(image, packed, EPD_BUF_SIZE);
-
-    ESP_LOGI(TAG, "Clearing display with color 0x%02x", color);
-    display_update_cycle(image);
-    ESP_LOGI(TAG, "Clear complete");
 }
 
 static void gca_set_mirror(bool mirror)
@@ -324,8 +333,17 @@ static void gca_set_mirror(bool mirror)
 static void gca_display(uint8_t *image)
 {
     ESP_LOGI(TAG, "Starting display update: %d bytes", EPD_BUF_SIZE);
-    display_update_cycle(image);
-    ESP_LOGI(TAG, "Display update complete");
+    s_display_succeeded = display_update_cycle(image);
+    if (s_display_succeeded) {
+        ESP_LOGI(TAG, "Display update complete");
+    } else {
+        ESP_LOGE(TAG, "Display update failed");
+    }
+}
+
+static bool gca_last_display_succeeded(void)
+{
+    return s_display_succeeded;
 }
 
 static void gca_enter_deepsleep(void)
@@ -384,6 +402,7 @@ static void gca_enter_deepsleep(void)
 const epaper_driver_t epaper_driver_gca = {
     .init = gca_init,
     .display = gca_display,
+    .last_display_succeeded = gca_last_display_succeeded,
     .clear = gca_clear,
     .enter_deepsleep = gca_enter_deepsleep,
     .set_mirror = gca_set_mirror,
