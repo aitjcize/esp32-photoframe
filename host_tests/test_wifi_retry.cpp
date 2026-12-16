@@ -5,6 +5,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstring>
+#include <string>
+
 extern "C" {
 #include "esp_wifi_types.h"
 #include "wifi_retry_policy.h"
@@ -271,3 +274,20 @@ TEST(WifiRetry, ResetKeepsUnboundedMode)
 }
 
 }  // namespace
+
+// wifi_manager_connect's check of the CONNECTED bit: a GOT_IP left over from
+// the link before the connect must not pass for the new network (specs/wifi)
+TEST(WifiRetry, JoinedOnlyWhenAssociatedWithTheRequestedNetwork)
+{
+    uint8_t home[33] = "home";
+    EXPECT_TRUE(wifi_retry_joined(true, home, "home"));
+    EXPECT_FALSE(wifi_retry_joined(false, home, "home"));
+    EXPECT_FALSE(wifi_retry_joined(true, home, "new"));
+    EXPECT_FALSE(wifi_retry_joined(true, home, "home2"));
+
+    // A 32-byte SSID fills the field with no terminator
+    uint8_t full[33];
+    memset(full, 'a', 32);
+    full[32] = 'x';
+    EXPECT_TRUE(wifi_retry_joined(true, full, std::string(32, 'a').c_str()));
+}

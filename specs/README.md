@@ -37,14 +37,25 @@ pinned `tla2tools.jar` into `specs/.tools/`).
     network with another's password
   - `HoldOpensSetup`: holding the wake key opens setup; one cut short leaves
     the frame as it was
+- `WifiLink.tla`: the station link's reconnects (`main/wifi_manager.c`,
+  `main/wifi_retry_policy.c`) as the event handler, the rejected-retry timer,
+  `wifi_manager_connect` and `late_wifi_task` interleave, with the access
+  points coming and going. Each `WifiLink_*.cfg` is a frame that stays awake, a
+  scheduled wake, or a network change to one that works, rejects the password
+  or isn't there. Checked:
+  - `AwakeComesOnline`: a frame that stays awake comes back online once its
+    network is up
+  - `OnlineWorkRuns`: what waits for the network runs once it is up
+  - `GaveUpOff`: a scheduled wake that gives up turns the radio off
 
-Both models write NVS keys in the order the C does. A change to that order, to
-what a boot decides or to when an install may start goes into the spec in the
-same change.
+The models write NVS keys, and take locks, in the order the C does. A change to
+that order, to what a boot decides or to when an install may start goes into
+the spec in the same change.
 
 To read a counterexample, run TLC on the failing config by hand:
 
 ```bash
 cd specs/ota   # or specs/wifi, with its .cfg and .tla
-java -cp ../.tools/tla2tools-*.jar tlc2.TLC -config OtaUpdate_fix_release.cfg OtaUpdate.tla
+java -cp ../.tools/tla2tools-*.jar tlc2.TLC -metadir ../.tools/states \
+    -config OtaUpdate_fix_release.cfg OtaUpdate.tla
 ```

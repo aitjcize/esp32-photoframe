@@ -54,3 +54,4 @@ check() {
 
 check ota OtaUpdate
 check wifi WifiSetup
+check wifi WifiLink

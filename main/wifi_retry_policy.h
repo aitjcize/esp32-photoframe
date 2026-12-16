@@ -72,3 +72,7 @@ void wifi_retry_stop(wifi_retry_state_t *st);
 // last decision was WIFI_RETRY_REJECTED (a stop, a connect or a reset since
 // then wins), so the caller starts a new attempt only when this says so.
 bool wifi_retry_resume(wifi_retry_state_t *st);
+// Whether the station is on the network a connect asked for: associated, and
+// with that SSID (at most 32 bytes, not necessarily terminated in either). A
+// GOT_IP of the link before the connect is not.
+bool wifi_retry_joined(bool associated, const uint8_t *joined_ssid, const char *ssid);

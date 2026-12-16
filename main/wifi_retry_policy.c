@@ -1,5 +1,7 @@
 #include "wifi_retry_policy.h"
 
+#include <string.h>
+
 #include "esp_wifi_types.h"
 
 void wifi_retry_reset(wifi_retry_state_t *st)
@@ -93,4 +95,9 @@ bool wifi_retry_resume(wifi_retry_state_t *st)
     st->auth_rejects = 0;
     st->verdict = WIFI_RETRY_RECONNECT;
     return true;
+}
+
+bool wifi_retry_joined(bool associated, const uint8_t *joined_ssid, const char *ssid)
+{
+    return associated && strncmp((const char *) joined_ssid, ssid, 32) == 0;
 }

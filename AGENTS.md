@@ -9,7 +9,7 @@
 
 ## TLA+ models stay in sync with the code
 
-- `specs/` models the firmware logic where the order of flash writes and resets matters (`specs/README.md`): today the OTA update, trial and rollback (`main/ota_manager.c`, `main/ota_trial.c`, `main/ota_policy.c`), and Wi-Fi setup with the STA / hotspot modes (`main/wifi_store.c`, `config_manager_set_wifi_credentials`, the setup and hotspot paths in `main/main.c`, `main/wifi_provisioning.c` and the mode switch in `main/http_server.c`).
+- `specs/` models the firmware logic where the order of flash writes and resets matters (`specs/README.md`): today the OTA update, trial and rollback (`main/ota_manager.c`, `main/ota_trial.c`, `main/ota_policy.c`), and Wi-Fi setup with the STA / hotspot modes (`main/wifi_store.c`, `config_manager_set_wifi_credentials`, the setup and hotspot paths in `main/main.c`, `main/wifi_provisioning.c` and the mode switch in `main/http_server.c`), and the station link's reconnects (`main/wifi_manager.c`, `main/wifi_retry_policy.c`).
 - A change to that logic updates the model in the same change: the order of NVS and partition writes, what a boot decides, when an install may start. A change to `ota_policy.c`'s decisions updates `specs/ota/OtaPolicy.tla` and regenerates the table (`scripts/check_tla.sh --write-table`).
 - Run `make check-tla` before committing such a change; CI runs it too.
 

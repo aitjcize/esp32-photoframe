@@ -288,28 +288,47 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
     wifi_config.sta.pmf_cfg.capable = true;
     wifi_config.sta.pmf_cfg.required = false;
 
+    // Before the radio starts: attempts that end in between must not be wiped
+    // out, or nothing reconnects (specs/wifi/WifiLink.tla)
+    wifi_manager_begin_attempt();
+
     esp_wifi_stop();
 
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
     ESP_ERROR_CHECK(esp_wifi_start());
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_MIN_MODEM));
 
-    xSemaphoreTake(s_policy_lock, portMAX_DELAY);
-    wifi_retry_reset(&s_retry);
-    xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT);
-    xSemaphoreGive(s_policy_lock);
-    EventBits_t bits =
-        xEventGroupWaitBits(s_wifi_event_group, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT, pdFALSE,
-                            pdFALSE, pdMS_TO_TICKS(WIFI_CONNECT_TIMEOUT_MS));
+    const int64_t deadline = esp_timer_get_time() + (int64_t) WIFI_CONNECT_TIMEOUT_MS * 1000;
+    EventBits_t bits;
+    wifi_ap_record_t ap;
+    for (;;) {
+        int64_t left_ms = (deadline - esp_timer_get_time()) / 1000;
+        bits = xEventGroupWaitBits(s_wifi_event_group, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT, pdFALSE,
+                                   pdFALSE, pdMS_TO_TICKS(left_ms > 0 ? left_ms : 0));
+        if (!(bits & WIFI_CONNECTED_BIT)) {
+            break;
+        }
+        bool associated = esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
+        if (wifi_retry_joined(associated, ap.ssid, ssid)) {
+            break;
+        }
+        // A GOT_IP of the link before this connect: wait for this one's. Checked
+        // again after the clear, in case it came up in between.
+        xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
+        associated = esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
+        if (wifi_retry_joined(associated, ap.ssid, ssid)) {
+            xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
+            break;
+        }
+        if (left_ms <= 0) {
+            bits = 0;
+            break;
+        }
+    }
 
     if (bits & WIFI_CONNECTED_BIT) {
-        wifi_ap_record_t ap;
-        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
-            ESP_LOGI(TAG, "connected to ap SSID:%s (RSSI %d dBm, channel %d)", ssid, ap.rssi,
-                     ap.primary);
-        } else {
-            ESP_LOGI(TAG, "connected to ap SSID:%s", ssid);
-        }
+        ESP_LOGI(TAG, "connected to ap SSID:%s (RSSI %d dBm, channel %d)", ssid, ap.rssi,
+                 ap.primary);
         return ESP_OK;
     }
 
