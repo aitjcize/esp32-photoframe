@@ -95,10 +95,14 @@ static void save_last_displayed_image(const char *filename)
 }
 
 // Every picture or clear this module puts on the panel goes through here
-static void display_panel(void)
+static bool display_panel(void)
 {
-    epaper_display(epd_image_buffer);
+    if (!epaper_display(epd_image_buffer)) {
+        ESP_LOGE(TAG, "Panel refresh failed");
+        return false;
+    }
     s_overdrawn = false;
+    return true;
 }
 
 static void create_image_link(const char *target_path)
@@ -312,7 +316,10 @@ esp_err_t display_manager_show_image(const char *filename)
     draw_low_battery_badge();
 
     ESP_LOGI(TAG, "Calling epaper_display...");
-    display_panel();
+    if (!display_panel()) {
+        xSemaphoreGive(display_mutex);
+        return ESP_ERR_INVALID_STATE;
+    }
     ESP_LOGI(TAG, "epaper_display returned successfully");
 
     ESP_LOGI(TAG, "E-paper display update complete");
@@ -362,7 +369,10 @@ esp_err_t display_manager_show_rgb_buffer(const uint8_t *rgb_buffer, int width, 
     draw_low_battery_badge();
 
     ESP_LOGI(TAG, "Calling epaper_display...");
-    display_panel();
+    if (!display_panel()) {
+        xSemaphoreGive(display_mutex);
+        return ESP_ERR_INVALID_STATE;
+    }
     ESP_LOGI(TAG, "epaper_display returned successfully");
 
     ESP_LOGI(TAG, "E-paper display update complete");
@@ -537,7 +547,10 @@ esp_err_t display_manager_end_rgb_stream(bool show, const display_publish_t *pub
         draw_low_battery_badge();
 
         ESP_LOGI(TAG, "Starting e-paper display update (this takes ~30 seconds)");
-        display_panel();
+        if (!display_panel()) {
+            xSemaphoreGive(display_mutex);
+            return ESP_ERR_INVALID_STATE;
+        }
         ESP_LOGI(TAG, "E-paper display update complete");
 
         if (record) {
@@ -562,7 +575,10 @@ esp_err_t display_manager_clear(void)
     }
 
     epaper_clear(epd_image_buffer, EPD_7IN3E_WHITE);
-    display_panel();
+    if (!display_panel()) {
+        xSemaphoreGive(display_mutex);
+        return ESP_ERR_INVALID_STATE;
+    }
 
     // So the API returns 404
     unlink(CURRENT_IMAGE_LINK);
@@ -591,10 +607,13 @@ esp_err_t display_manager_show_calibration(void)
         Paint_DrawCalibrationPattern();
     }
 
-    display_panel();
+    bool shown = display_panel();
 
     xSemaphoreGive(display_mutex);
 
+    if (!shown) {
+        return ESP_ERR_INVALID_STATE;
+    }
     ESP_LOGI(TAG, "Calibration pattern displayed successfully");
     return ESP_OK;
 }
@@ -719,9 +738,9 @@ static void rotate_sequential(char **enabled_albums, int album_count)
                     if (current_idx == target_idx) {
                         ESP_LOGI(TAG, "Found target index %ld: %s", (long) target_idx, fullpath);
                         esp_err_t shown = display_manager_show_image(fullpath);
-                        if (shown == ESP_ERR_TIMEOUT) {
-                            // Another file would only wait on the same lock.
-                            ESP_LOGE(TAG, "Display busy; giving up this rotation");
+                        if (shown == ESP_ERR_TIMEOUT || shown == ESP_ERR_INVALID_STATE) {
+                            // Another file won't fix a busy or failed panel.
+                            ESP_LOGE(TAG, "Display unavailable; giving up this rotation");
                             closedir(dir);
                             return;
                         }
@@ -839,9 +858,8 @@ static void rotate_random(char **enabled_albums, int album_count)
     esp_err_t shown = display_manager_show_image(chosen);
     if (shown == ESP_OK) {
         save_last_displayed_image(chosen);
-    } else if (shown == ESP_ERR_TIMEOUT) {
-        // Another file would only wait on the same lock.
-        ESP_LOGE(TAG, "Display busy; giving up this rotation");
+    } else if (shown == ESP_ERR_TIMEOUT || shown == ESP_ERR_INVALID_STATE) {
+        ESP_LOGE(TAG, "Display unavailable; giving up this rotation");
     } else {
         ESP_LOGW(TAG, "Failed to display %s, trying a different image instead", chosen);
         // Recover from a transient read glitch with exactly one other image.

@@ -493,6 +493,14 @@ firmware_test(
           ../components/epaper/src/epaper_panel.c
 )
 
+# Drive the real dual-controller refresh through fake SPI and BUSY pins
+firmware_test(
+  ed2208_nca_test
+  SOURCES test_ed2208_nca.cpp ../components/epaper/src/epaper.c
+          ../components/epaper/src/epaper_row.c
+          ../components/epaper_driver_ed2208_nca/src/driver_ed2208_nca.c
+)
+
 # The panel remembered across boots and factory resets
 firmware_test(
   panel_store_test

@@ -5,8 +5,10 @@
 #include "driver/spi_master.h"
 #include "epaper.h"
 #include "epaper_row.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #ifdef CONFIG_PM_ENABLE
 #include "esp_pm.h"
@@ -17,6 +19,7 @@ static const char *TAG = "epaper_ed2208_nca";
 static epaper_config_t g_cfg;
 static spi_device_handle_t spi;
 static bool s_mirror = false;
+static bool s_display_succeeded;
 
 #ifdef CONFIG_PM_ENABLE
 static esp_pm_lock_handle_t pm_lock = NULL;
@@ -48,43 +51,40 @@ static const uint8_t rb7DataBuf[] = {0x01};
 static const uint8_t rb0DataBuf[] = {0x01};
 static const uint8_t rb1DataBuf[] = {0x02};
 
-// Caller owns the bus lock and the CS lines
-static void cmd_data_internal(uint8_t cmd, const uint8_t *data, size_t len)
+// Hold the bus for the whole CS window. An SD transaction slipping in between
+// command and data would be clocked into the panel and desync one controller.
+static bool send_command(uint8_t cmd, const uint8_t *data, size_t len, bool both)
 {
+    if (spi_device_acquire_bus(spi, portMAX_DELAY) != ESP_OK) {
+        return false;
+    }
+    if (both) {
+        gpio_set_level(g_cfg.pin_cs1, 0);
+    }
+    gpio_set_level(g_cfg.pin_cs, 0);
     gpio_set_level(g_cfg.pin_dc, 0);  // command
     spi_transaction_t t_cmd = {.length = 8, .tx_buffer = &cmd};
-    spi_device_transmit(spi, &t_cmd);
+    esp_err_t ret = spi_device_transmit(spi, &t_cmd);
 
-    if (len > 0) {
+    if (ret == ESP_OK && len > 0) {
         gpio_set_level(g_cfg.pin_dc, 1);  // data
         spi_transaction_t t_data = {.length = len * 8, .tx_buffer = data};
-        spi_device_transmit(spi, &t_data);
+        ret = spi_device_transmit(spi, &t_data);
     }
+
+    gpio_set_level(g_cfg.pin_cs, 1);
+    if (both) {
+        gpio_set_level(g_cfg.pin_cs1, 1);
+    }
+    spi_device_release_bus(spi);
+    return ret == ESP_OK;
 }
 
-// Holds the bus for the whole CS window: an SD transaction slipping in between
-// command and data would be clocked into the panel and desync one controller.
-static void cmd_data(uint8_t cmd, const uint8_t *data, size_t len)
+static bool cmd_data_both(uint8_t cmd, const uint8_t *data, size_t len)
 {
-    spi_device_acquire_bus(spi, portMAX_DELAY);
-    gpio_set_level(g_cfg.pin_cs, 0);
-    cmd_data_internal(cmd, data, len);
-    gpio_set_level(g_cfg.pin_cs, 1);
-    spi_device_release_bus(spi);
-}
-
-// Sends to both controllers. Doesn't call cmd_data: spi_device_acquire_bus is
-// not recursive, so nesting would deadlock.
-static void cmd_data_both(uint8_t cmd, const uint8_t *data, size_t len)
-{
-    spi_device_acquire_bus(spi, portMAX_DELAY);
-    gpio_set_level(g_cfg.pin_cs1, 0);
-    gpio_set_level(g_cfg.pin_cs, 0);
-    cmd_data_internal(cmd, data, len);
-    gpio_set_level(g_cfg.pin_cs, 1);
-    gpio_set_level(g_cfg.pin_cs1, 1);
-    spi_device_release_bus(spi);
+    bool ok = send_command(cmd, data, len, true);
     vTaskDelay(pdMS_TO_TICKS(10));
+    return ok;
 }
 
 static bool is_busy(void)
@@ -92,7 +92,7 @@ static bool is_busy(void)
     return gpio_get_level(g_cfg.pin_busy) == 0;
 }
 
-static void wait_busy(const char *label)
+static bool wait_busy(const char *label)
 {
     vTaskDelay(pdMS_TO_TICKS(10));
     int wait_count = 0;
@@ -100,9 +100,10 @@ static void wait_busy(const char *label)
         vTaskDelay(pdMS_TO_TICKS(10));
         if (++wait_count > 4000) {  // 40s timeout
             ESP_LOGW(TAG, "[%s] BUSY timeout after 40s", label);
-            return;
+            return false;
         }
     }
+    return true;
 }
 
 static void gpio_init(void)
@@ -166,35 +167,42 @@ static void hw_reset(void)
 }
 
 // Two driver ICs: CS selects the left half, CS1 the right (active low)
-static void send_init_sequence(void)
+static bool send_init_sequence(void)
 {
-    wait_busy("init");
+    // 0x74 goes to the left controller with no delay before the next command.
+    if (!wait_busy("init") || !send_command(0x74, r74DataBuf, sizeof(r74DataBuf), false)) {
+        return false;
+    }
 
-    // 0x74, and PWR through 0xB1 below, go to the left controller only
-    cmd_data(0x74, r74DataBuf, sizeof(r74DataBuf));
-
-    cmd_data_both(0xF0, rf0DataBuf, sizeof(rf0DataBuf));
-    cmd_data_both(0x00, PSR_V, sizeof(PSR_V));
-    cmd_data_both(0x50, CDI_V, sizeof(CDI_V));
-    cmd_data_both(0x60, r60DataBuf, sizeof(r60DataBuf));
-    cmd_data_both(0x86, r86DataBuf, sizeof(r86DataBuf));
-    cmd_data_both(0xE3, PWS_V, sizeof(PWS_V));
-    cmd_data_both(0x61, TRES_V, sizeof(TRES_V));
-
-    cmd_data(0x01, PWR_V, sizeof(PWR_V));
-    vTaskDelay(pdMS_TO_TICKS(10));
-    cmd_data(0xB6, rb6DataBuf, sizeof(rb6DataBuf));
-    vTaskDelay(pdMS_TO_TICKS(10));
-    cmd_data(0x06, BTST_P_V, sizeof(BTST_P_V));
-    vTaskDelay(pdMS_TO_TICKS(10));
-    cmd_data(0xB7, rb7DataBuf, sizeof(rb7DataBuf));
-    vTaskDelay(pdMS_TO_TICKS(10));
-    cmd_data(0x05, BTST_N_V, sizeof(BTST_N_V));
-    vTaskDelay(pdMS_TO_TICKS(10));
-    cmd_data(0xB0, rb0DataBuf, sizeof(rb0DataBuf));
-    vTaskDelay(pdMS_TO_TICKS(10));
-    cmd_data(0xB1, rb1DataBuf, sizeof(rb1DataBuf));
-    vTaskDelay(pdMS_TO_TICKS(10));
+    static const struct {
+        uint8_t cmd;
+        const uint8_t *data;
+        size_t len;
+        bool both;
+    } init[] = {
+        {0xF0, rf0DataBuf, sizeof(rf0DataBuf), true},
+        {0x00, PSR_V, sizeof(PSR_V), true},
+        {0x50, CDI_V, sizeof(CDI_V), true},
+        {0x60, r60DataBuf, sizeof(r60DataBuf), true},
+        {0x86, r86DataBuf, sizeof(r86DataBuf), true},
+        {0xE3, PWS_V, sizeof(PWS_V), true},
+        {0x61, TRES_V, sizeof(TRES_V), true},
+        // PWR through 0xB1 go to the left controller only.
+        {0x01, PWR_V, sizeof(PWR_V), false},
+        {0xB6, rb6DataBuf, sizeof(rb6DataBuf), false},
+        {0x06, BTST_P_V, sizeof(BTST_P_V), false},
+        {0xB7, rb7DataBuf, sizeof(rb7DataBuf), false},
+        {0x05, BTST_N_V, sizeof(BTST_N_V), false},
+        {0xB0, rb0DataBuf, sizeof(rb0DataBuf), false},
+        {0xB1, rb1DataBuf, sizeof(rb1DataBuf), false},
+    };
+    for (size_t i = 0; i < sizeof(init) / sizeof(init[0]); ++i) {
+        if (!send_command(init[i].cmd, init[i].data, init[i].len, init[i].both)) {
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    return true;
 }
 
 static uint8_t color_get(uint8_t c)
@@ -261,17 +269,17 @@ static void nca_init(const epaper_config_t *cfg, const epaper_panel_t *panel)
     // No reset or init here: nca_display() runs them before every refresh.
 }
 
-static void nca_display(uint8_t *image);
+static bool nca_last_display_succeeded(void)
+{
+    return s_display_succeeded;
+}
 
 static void nca_clear(uint8_t *image, uint8_t color)
 {
     uint8_t c = color_get(color);
     uint8_t packed = (c << 4) | c;
+    // The caller displays this buffer and checks the result once.
     memset(image, packed, EPD_BUF_SIZE);
-
-    ESP_LOGI(TAG, "Clearing display with color 0x%02x", color);
-    nca_display(image);
-    ESP_LOGI(TAG, "Clear complete");
 }
 
 static void nca_set_mirror(bool mirror)
@@ -287,18 +295,17 @@ static void nca_display(uint8_t *image)
     }
 #endif
 
+    s_display_succeeded = false;
     ESP_LOGI(TAG, "Starting display update: %d bytes", EPD_BUF_SIZE);
 
     // Re-init before every refresh: the analog side isn't re-armed after POF,
     // so later refreshes leave the picture unchanged (ha-esp32-photoframe #9).
     // Deep-sleeping frames never hit it, as every wake is a boot.
     hw_reset();
-    send_init_sequence();
-
-    // CCSET
-    cmd_data_both(0xE0, CCSET_V_CUR, sizeof(CCSET_V_CUR));
-
-    wait_busy("ccset");
+    if (!send_init_sequence() || !cmd_data_both(0xE0, CCSET_V_CUR, sizeof(CCSET_V_CUR)) ||
+        !wait_busy("ccset")) {
+        goto out;
+    }
 
     const bool mirror = s_mirror;
     uint16_t block_w_bytes = EPD_WIDTH / 2 / 2;  // 300 bytes (packed)
@@ -313,58 +320,47 @@ static void nca_display(uint8_t *image)
     // Hold the shared bus for the whole pixel transfer, or SD traffic gets
     // clocked into the panel and shifts every later row; released before the
     // slow refresh wait.
-    spi_device_acquire_bus(spi, portMAX_DELAY);
-
-    // Left half
-    gpio_set_level(g_cfg.pin_cs, 0);
-
-    gpio_set_level(g_cfg.pin_dc, 0);
-    uint8_t dtm_cmd = 0x10;
-    spi_transaction_t t_dtm = {.length = 8, .tx_buffer = &dtm_cmd};
-    spi_device_transmit(spi, &t_dtm);
-
-    gpio_set_level(g_cfg.pin_dc, 1);
-
-    for (uint16_t row = 0; row < EPD_HEIGHT; row++) {
-        fill_line(line_buf, image + (size_t) row * row_stride_bytes, row_stride_bytes, 0,
-                  block_w_bytes, mirror);
-        spi_transaction_t t_line = {.length = block_w_bytes * 8, .tx_buffer = line_buf};
-        spi_device_transmit(spi, &t_line);
+    if (spi_device_acquire_bus(spi, portMAX_DELAY) != ESP_OK) {
+        free(line_buf);
+        goto out;
     }
-    gpio_set_level(g_cfg.pin_cs, 1);
 
-    // Right half
-    gpio_set_level(g_cfg.pin_cs1, 0);
-
-    gpio_set_level(g_cfg.pin_dc, 0);
-    spi_device_transmit(spi, &t_dtm);
-
-    gpio_set_level(g_cfg.pin_dc, 1);
-
-    for (uint16_t row = 0; row < EPD_HEIGHT; row++) {
-        fill_line(line_buf, image + (size_t) row * row_stride_bytes, row_stride_bytes,
-                  block_w_bytes, block_w_bytes, mirror);
-        spi_transaction_t t_line = {.length = block_w_bytes * 8, .tx_buffer = line_buf};
-        spi_device_transmit(spi, &t_line);
+    esp_err_t ret = ESP_OK;
+    const int cs[] = {g_cfg.pin_cs, g_cfg.pin_cs1};
+    for (int half = 0; half < 2 && ret == ESP_OK; ++half) {
+        gpio_set_level(cs[half], 0);
+        gpio_set_level(g_cfg.pin_dc, 0);
+        uint8_t dtm_cmd = 0x10;
+        spi_transaction_t t_dtm = {.length = 8, .tx_buffer = &dtm_cmd};
+        ret = spi_device_transmit(spi, &t_dtm);
+        gpio_set_level(g_cfg.pin_dc, 1);
+        for (uint16_t row = 0; row < EPD_HEIGHT && ret == ESP_OK; ++row) {
+            fill_line(line_buf, image + (size_t) row * row_stride_bytes, row_stride_bytes,
+                      half * block_w_bytes, block_w_bytes, mirror);
+            spi_transaction_t t_line = {.length = block_w_bytes * 8, .tx_buffer = line_buf};
+            ret = spi_device_transmit(spi, &t_line);
+        }
+        gpio_set_level(cs[half], 1);
     }
-    gpio_set_level(g_cfg.pin_cs1, 1);
-
     spi_device_release_bus(spi);
-
     free(line_buf);
+    if (ret != ESP_OK) {
+        goto out;
+    }
 
-    cmd_data_both(0x04, NULL, 0);  // PON
-    wait_busy("power_on");
+    s_display_succeeded = cmd_data_both(0x04, NULL, 0) && wait_busy("power_on") &&
+                          cmd_data_both(0x12, DRF_V, sizeof(DRF_V)) && wait_busy("refresh");
 
-    cmd_data_both(0x12, DRF_V, sizeof(DRF_V));  // DRF
-    wait_busy("refresh");
-
-    cmd_data_both(0x02, POF_V, sizeof(POF_V));  // POF
+    // Always try POF after PON. Cleanup cannot undo a completed refresh.
+    if (!cmd_data_both(0x02, POF_V, sizeof(POF_V))) {
+        ESP_LOGW(TAG, "Power-off command failed");
+    }
     wait_busy("power_off");
 
-    ESP_LOGI(TAG, "Display update complete");
-
 out:
+    if (!s_display_succeeded) {
+        ESP_LOGE(TAG, "Display update failed");
+    }
 #ifdef CONFIG_PM_ENABLE
     if (pm_lock) {
         esp_pm_lock_release(pm_lock);
@@ -383,7 +379,7 @@ static void nca_enter_deepsleep(void)
     }
 #endif
 
-    cmd_data(0x07, (uint8_t[]){0xA5}, 1);  // DEEP_SLEEP
+    send_command(0x07, (uint8_t[]){0xA5}, 1, false);  // DEEP_SLEEP
     vTaskDelay(pdMS_TO_TICKS(1));
     wait_busy("deepsleep");
 
@@ -420,6 +416,7 @@ static void nca_enter_deepsleep(void)
 const epaper_driver_t epaper_driver_nca = {
     .init = nca_init,
     .display = nca_display,
+    .last_display_succeeded = nca_last_display_succeeded,
     .clear = nca_clear,
     .enter_deepsleep = nca_enter_deepsleep,
     .set_mirror = nca_set_mirror,

@@ -95,7 +95,7 @@ TEST(Epaper, CallsReachTheSelectedPanelsDriver)
     epaper_config_t cfg = {};
     epaper_init(&cfg);
     uint8_t buf[4] = {};
-    epaper_display(buf);
+    EXPECT_TRUE(epaper_display(buf));
     epaper_clear(buf, 1);
     epaper_set_temperature(25);
     epaper_enter_deepsleep();
