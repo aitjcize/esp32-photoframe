@@ -245,6 +245,13 @@ export const useSettingsStore = defineStore("settings", () => {
 
       deviceSettings.value.timezone = data.timezone || "UTC0";
       savedTimezone.value = deviceSettings.value.timezone;
+
+      // The form fills in defaults where the frame reports nothing (a netmask
+      // never set, say); those count as unchanged, or every save sends them
+      originalConfig.value = {
+        ...originalConfig.value,
+        ...JSON.parse(JSON.stringify(formConfig())),
+      };
     } catch (_error) {
       console.log("Device settings API not available (standalone mode)");
     }
@@ -275,8 +282,9 @@ export const useSettingsStore = defineStore("settings", () => {
     return { value: httpPassword };
   }
 
-  async function saveDeviceSettings() {
-    const currentConfig = {
+  // The form's fields as /api/config names them
+  function formConfig() {
+    return {
       auto_rotate: deviceSettings.value.autoRotate,
       rotate_cron: deviceSettings.value.rotateCron,
       display_rotation_deg: deviceSettings.value.displayRotationDeg,
@@ -305,6 +313,10 @@ export const useSettingsStore = defineStore("settings", () => {
       openai_api_key: deviceSettings.value.aiCredentials.openaiApiKey,
       google_api_key: deviceSettings.value.aiCredentials.googleApiKey,
     };
+  }
+
+  async function saveDeviceSettings() {
+    const currentConfig = formConfig();
 
     // Only include password if it's been changed (not empty)
     if (deviceSettings.value.wifiPassword && deviceSettings.value.wifiPassword.length > 0) {
@@ -329,6 +341,11 @@ export const useSettingsStore = defineStore("settings", () => {
       if (differs) {
         changedFields[key] = cur;
       }
+    }
+    // Static mode checks the stored netmask, which may only be the form's
+    // default on a frame that never had one
+    if (changedFields.ip_mode === "static") {
+      changedFields.static_netmask = currentConfig.static_netmask;
     }
 
     // Only a rule that is about to be sent is checked, so an odd value that

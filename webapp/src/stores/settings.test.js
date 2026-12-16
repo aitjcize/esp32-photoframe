@@ -157,6 +157,36 @@ describe("saveDeviceSettings", () => {
     expect((await store.saveDeviceSettings()).message).toBe("No changes to save");
   });
 
+  it("doesn't send the defaults the form fills in for fields the frame left empty", async () => {
+    const { store, fetch } = await loadedStore(
+      { "PATCH /api/config": { status: "success" } },
+      { ...CONFIG, static_netmask: "", ntp_server: "" }
+    );
+    expect(store.deviceSettings.staticNetmask).toBe("255.255.255.0");
+    expect((await store.saveDeviceSettings()).message).toBe("No changes to save");
+
+    store.deviceSettings.ntpServer = "time.google.com";
+    await store.saveDeviceSettings();
+    expect(fetch.calls[0].body).toEqual({ ntp_server: "time.google.com" });
+  });
+
+  it("sends the default netmask when switching to static addressing", async () => {
+    const { store, fetch } = await loadedStore(
+      { "PATCH /api/config": { status: "success" } },
+      { ...CONFIG, static_netmask: "" }
+    );
+    store.deviceSettings.ipMode = "static";
+    store.deviceSettings.staticIp = "192.168.1.50";
+    store.deviceSettings.staticGateway = "192.168.1.1";
+    await store.saveDeviceSettings();
+    expect(fetch.calls[0].body).toEqual({
+      ip_mode: "static",
+      static_ip: "192.168.1.50",
+      static_netmask: "255.255.255.0",
+      static_gateway: "192.168.1.1",
+    });
+  });
+
   it("applies a saved orientation to the preview only once saved", async () => {
     const { store } = await loadedStore({ "PATCH /api/config": { status: "success" } });
     store.deviceSettings.displayOrientation = "portrait";
