@@ -56,3 +56,4 @@ check ota OtaUpdate
 check ota OtaWake
 check wifi WifiSetup
 check wifi WifiLink
+check display CurrentImage

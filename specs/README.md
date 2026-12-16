@@ -58,6 +58,23 @@ pinned `tla2tools.jar` into `specs/.tools/`).
   - `OnlineWorkRuns`: what waits for the network runs once it is up
   - `GaveUpOff`: a scheduled wake that gives up turns the radio off
 
+## display/
+
+- `CurrentImage.tla`: the `.current.*` files and the panel: what
+  `/api/current_image` serves and what a hotspot session's restore
+  (`display_manager_show_last`) draws, after uploads of each format
+  (`display_received_image` in `main/http_server.c`, `main/display_flow.c`)
+  interleaved with album rotation. `CurrentImage_sd.cfg` checks:
+  - `ServesThePanel`: `/api/current_image` serves the panel's picture, or
+    nothing
+  - `RedrawsThePanel`: a restore draws the panel's picture, or nothing
+
+  Two windows are known and accepted; the constants open them. Power lost in
+  the milliseconds between a refresh and the link or file moves after it
+  (`MaxLosses`), and a restore that reads the link while an upload is between
+  publishing it and moving its file into place (`Restores`), can leave the
+  preview, or the restore, one picture behind until the next display.
+
 The models write NVS keys, and take locks, in the order the C does. A change to
 that order, to what a boot decides or to when an install may start goes into
 the spec in the same change.
