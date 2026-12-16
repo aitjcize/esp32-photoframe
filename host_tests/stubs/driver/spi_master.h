@@ -1,4 +1,4 @@
-// Host-test SPI bus for the ED2208-NCA.
+// Host-test stub for driver/spi_master.h: tests define the bus functions
 #pragma once
 
 #include "esp_err.h"

@@ -318,7 +318,7 @@ esp_err_t display_manager_show_image(const char *filename)
     ESP_LOGI(TAG, "Calling epaper_display...");
     if (!display_panel()) {
         xSemaphoreGive(display_mutex);
-        return ESP_ERR_INVALID_STATE;
+        return DISPLAY_ERR_PANEL;
     }
     ESP_LOGI(TAG, "epaper_display returned successfully");
 
@@ -371,7 +371,7 @@ esp_err_t display_manager_show_rgb_buffer(const uint8_t *rgb_buffer, int width, 
     ESP_LOGI(TAG, "Calling epaper_display...");
     if (!display_panel()) {
         xSemaphoreGive(display_mutex);
-        return ESP_ERR_INVALID_STATE;
+        return DISPLAY_ERR_PANEL;
     }
     ESP_LOGI(TAG, "epaper_display returned successfully");
 
@@ -549,7 +549,7 @@ esp_err_t display_manager_end_rgb_stream(bool show, const display_publish_t *pub
         ESP_LOGI(TAG, "Starting e-paper display update (this takes ~30 seconds)");
         if (!display_panel()) {
             xSemaphoreGive(display_mutex);
-            return ESP_ERR_INVALID_STATE;
+            return DISPLAY_ERR_PANEL;
         }
         ESP_LOGI(TAG, "E-paper display update complete");
 
@@ -577,7 +577,7 @@ esp_err_t display_manager_clear(void)
     epaper_clear(epd_image_buffer, EPD_7IN3E_WHITE);
     if (!display_panel()) {
         xSemaphoreGive(display_mutex);
-        return ESP_ERR_INVALID_STATE;
+        return DISPLAY_ERR_PANEL;
     }
 
     // So the API returns 404
@@ -612,7 +612,7 @@ esp_err_t display_manager_show_calibration(void)
     xSemaphoreGive(display_mutex);
 
     if (!shown) {
-        return ESP_ERR_INVALID_STATE;
+        return DISPLAY_ERR_PANEL;
     }
     ESP_LOGI(TAG, "Calibration pattern displayed successfully");
     return ESP_OK;
@@ -738,8 +738,8 @@ static void rotate_sequential(char **enabled_albums, int album_count)
                     if (current_idx == target_idx) {
                         ESP_LOGI(TAG, "Found target index %ld: %s", (long) target_idx, fullpath);
                         esp_err_t shown = display_manager_show_image(fullpath);
-                        if (shown == ESP_ERR_TIMEOUT || shown == ESP_ERR_INVALID_STATE) {
-                            // Another file won't fix a busy or failed panel.
+                        if (shown == ESP_ERR_TIMEOUT || shown == DISPLAY_ERR_PANEL) {
+                            // Another file won't fix a busy or failed panel
                             ESP_LOGE(TAG, "Display unavailable; giving up this rotation");
                             closedir(dir);
                             return;
@@ -858,7 +858,7 @@ static void rotate_random(char **enabled_albums, int album_count)
     esp_err_t shown = display_manager_show_image(chosen);
     if (shown == ESP_OK) {
         save_last_displayed_image(chosen);
-    } else if (shown == ESP_ERR_TIMEOUT || shown == ESP_ERR_INVALID_STATE) {
+    } else if (shown == ESP_ERR_TIMEOUT || shown == DISPLAY_ERR_PANEL) {
         ESP_LOGE(TAG, "Display unavailable; giving up this rotation");
     } else {
         ESP_LOGW(TAG, "Failed to display %s, trying a different image instead", chosen);

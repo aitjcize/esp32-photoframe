@@ -535,6 +535,24 @@ TEST_F(DisplayFlowTest, StreamFileDisplaysJpegAndReleasesTheSource)
     test_jpeg_height = 0;
 }
 
+// The upload handler answers "Failed to display image" for a failed panel,
+// not a processing error
+TEST_F(DisplayFlowTest, StreamFileReportsAFailedPanel)
+{
+    test_jpeg_width = 160;
+    test_jpeg_height = 96;
+    fake_display_reset();
+    fake_display_end_returns(DISPLAY_ERR_PANEL);
+    std::string kept = Upload(MinimalJpeg(160, 96));
+    display_publish_t pub = {.display_name = CURRENT_JPG_PATH};
+    EXPECT_EQ(display_flow_stream_file(kept.c_str(), IMAGE_FORMAT_JPG, DITHER_FLOYD_STEINBERG, &pub,
+                                       false),
+              DISPLAY_ERR_PANEL);
+    fake_display_reset();
+    test_jpeg_width = 0;
+    test_jpeg_height = 0;
+}
+
 TEST_F(DisplayFlowTest, StreamFileReportsUnreadableSources)
 {
     EXPECT_EQ(display_flow_stream_file(CURRENT_UPLOAD_PATH, IMAGE_FORMAT_JPG,

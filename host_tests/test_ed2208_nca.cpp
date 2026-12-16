@@ -1,3 +1,5 @@
+// The ED2208-NCA driver (E1004) over a fake SPI bus and BUSY pin: a failed
+// transfer or wait never refreshes a partial frame, and is reported
 #include <gtest/gtest.h>
 
 #include <vector>

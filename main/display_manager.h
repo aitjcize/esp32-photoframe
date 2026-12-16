@@ -7,7 +7,11 @@
 
 #include "esp_err.h"
 
+// The panel driver reported a failed refresh: another image won't fare better
+#define DISPLAY_ERR_PANEL ESP_ERR_INVALID_STATE
+
 esp_err_t display_manager_init(void);
+// ESP_ERR_TIMEOUT if the panel stays busy, DISPLAY_ERR_PANEL if it failed
 esp_err_t display_manager_show_image(const char *filename);
 
 esp_err_t display_manager_show_calibration(void);
@@ -78,7 +82,8 @@ esp_err_t display_manager_push_rgb_row(int y, const uint8_t *rgb_row, int width)
 // when rows are produced in processing-space order on a rotated orientation.
 esp_err_t display_manager_push_rgb_column(int x, const uint8_t *rgb_col, int height);
 // Returns ESP_ERR_NOT_FINISHED when the display succeeded but the snapshot
-// failed (the fallback_name, when given, has been published in its place).
+// failed (the fallback_name, when given, has been published in its place),
+// DISPLAY_ERR_PANEL when the panel failed.
 esp_err_t display_manager_end_rgb_stream(bool show, const display_publish_t *pub);
 
 #endif

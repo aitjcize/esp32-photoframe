@@ -169,7 +169,7 @@ static void hw_reset(void)
 // Two driver ICs: CS selects the left half, CS1 the right (active low)
 static bool send_init_sequence(void)
 {
-    // 0x74 goes to the left controller with no delay before the next command.
+    // 0x74 goes to the left controller, with no delay before the next command
     if (!wait_busy("init") || !send_command(0x74, r74DataBuf, sizeof(r74DataBuf), false)) {
         return false;
     }
@@ -187,7 +187,7 @@ static bool send_init_sequence(void)
         {0x86, r86DataBuf, sizeof(r86DataBuf), true},
         {0xE3, PWS_V, sizeof(PWS_V), true},
         {0x61, TRES_V, sizeof(TRES_V), true},
-        // PWR through 0xB1 go to the left controller only.
+        // PWR through 0xB1 go to the left controller only
         {0x01, PWR_V, sizeof(PWR_V), false},
         {0xB6, rb6DataBuf, sizeof(rb6DataBuf), false},
         {0x06, BTST_P_V, sizeof(BTST_P_V), false},
@@ -196,7 +196,7 @@ static bool send_init_sequence(void)
         {0xB0, rb0DataBuf, sizeof(rb0DataBuf), false},
         {0xB1, rb1DataBuf, sizeof(rb1DataBuf), false},
     };
-    for (size_t i = 0; i < sizeof(init) / sizeof(init[0]); ++i) {
+    for (size_t i = 0; i < sizeof(init) / sizeof(init[0]); i++) {
         if (!send_command(init[i].cmd, init[i].data, init[i].len, init[i].both)) {
             return false;
         }
@@ -278,7 +278,7 @@ static void nca_clear(uint8_t *image, uint8_t color)
 {
     uint8_t c = color_get(color);
     uint8_t packed = (c << 4) | c;
-    // The caller displays this buffer and checks the result once.
+    // The caller then displays the buffer
     memset(image, packed, EPD_BUF_SIZE);
 }
 
@@ -327,14 +327,14 @@ static void nca_display(uint8_t *image)
 
     esp_err_t ret = ESP_OK;
     const int cs[] = {g_cfg.pin_cs, g_cfg.pin_cs1};
-    for (int half = 0; half < 2 && ret == ESP_OK; ++half) {
+    for (int half = 0; half < 2 && ret == ESP_OK; half++) {
         gpio_set_level(cs[half], 0);
         gpio_set_level(g_cfg.pin_dc, 0);
         uint8_t dtm_cmd = 0x10;
         spi_transaction_t t_dtm = {.length = 8, .tx_buffer = &dtm_cmd};
         ret = spi_device_transmit(spi, &t_dtm);
         gpio_set_level(g_cfg.pin_dc, 1);
-        for (uint16_t row = 0; row < EPD_HEIGHT && ret == ESP_OK; ++row) {
+        for (uint16_t row = 0; row < EPD_HEIGHT && ret == ESP_OK; row++) {
             fill_line(line_buf, image + (size_t) row * row_stride_bytes, row_stride_bytes,
                       half * block_w_bytes, block_w_bytes, mirror);
             spi_transaction_t t_line = {.length = block_w_bytes * 8, .tx_buffer = line_buf};
@@ -348,10 +348,12 @@ static void nca_display(uint8_t *image)
         goto out;
     }
 
+    // A refresh wait that times out may still have redrawn; it counts as failed
     s_display_succeeded = cmd_data_both(0x04, NULL, 0) && wait_busy("power_on") &&
                           cmd_data_both(0x12, DRF_V, sizeof(DRF_V)) && wait_busy("refresh");
 
-    // Always try POF after PON. Cleanup cannot undo a completed refresh.
+    // Power off even after a failed PON or refresh; a POF failure doesn't undo
+    // a refresh that completed
     if (!cmd_data_both(0x02, POF_V, sizeof(POF_V))) {
         ESP_LOGW(TAG, "Power-off command failed");
     }

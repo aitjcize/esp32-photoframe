@@ -20,6 +20,8 @@ int fake_display_frame_height(void);
 const uint8_t *fake_display_frame(void);  // RGB888, frame_width*frame_height*3
 bool fake_display_was_shown(void);        // end_rgb_stream(show=true) seen
 int fake_display_begin_count(void);
+// What end_rgb_stream returns until the next reset (ESP_OK)
+void fake_display_end_returns(esp_err_t err);
 
 // Copies of the publish spec passed to end_rgb_stream ("" when absent)
 const char *fake_display_pub_display_name(void);

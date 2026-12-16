@@ -1,4 +1,5 @@
-// Host-test stub for driver/gpio.h
+// Host-test stub for driver/gpio.h: tests that drive pins define the level
+// functions
 #pragma once
 
 #include <stdint.h>

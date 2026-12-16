@@ -30,7 +30,8 @@ typedef struct {
     void (*set_temperature)(int8_t celsius);
     uint16_t (*get_width)(void);
     uint16_t (*get_height)(void);
-    // Optional, read immediately after display() under the same display lock.
+    // Whether the last display() refreshed the panel; NULL if the driver can't
+    // tell (counted as success)
     bool (*last_display_succeeded)(void);
 } epaper_driver_t;
 
