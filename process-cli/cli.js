@@ -17,7 +17,7 @@ import {
   getDefaultParams,
 } from "@aitjcize/epaper-image-convert";
 import { processImagePipeline } from "./utils.js";
-import { createImageServer } from "./server.js";
+import { BMP_DEPRECATION, createImageServer } from "./server.js";
 import { loadDeviceConfig } from "./device-config.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -772,7 +772,11 @@ program
     "",
   )
   .option("-v, --verbose", "Enable verbose logging")
-  .option("--format <format>", "Output format: epdgz, png, or bmp", "epdgz")
+  .option(
+    "--format <format>",
+    "Output format: epdgz, png, or bmp (deprecated)",
+    "epdgz",
+  )
   .option(
     "--grayscale",
     "Pack output as grayscale (GC16 / IT8951 panels, or 4-gray with --gray-levels 4)",
@@ -802,7 +806,7 @@ program
   .option("--serve-port <port>", "Port for HTTP server in --serve mode", "8080")
   .option(
     "--serve-format <format>",
-    "Image format to serve: epdgz, png, jpg, or bmp",
+    "Image format to serve: epdgz, png, jpg, or bmp (deprecated)",
     "epdgz",
   )
   .option(
@@ -899,6 +903,9 @@ program
   .option("--compress-dynamic-range", "Compress dynamic range to display range")
   .option("--no-compress-dynamic-range", "Disable dynamic range compression")
   .action(async (input, options) => {
+    if (options.format === "bmp" && !options.serve) {
+      console.warn(BMP_DEPRECATION);
+    }
     let outputDir;
     let useTmpDir = false;
 

@@ -11,7 +11,7 @@ import { gunzipSync } from "zlib";
 import { createCanvas, loadImage } from "canvas";
 import fetch from "node-fetch";
 import { SPECTRA6, getDefaultParams } from "@aitjcize/epaper-image-convert";
-import { createImageServer } from "../server.js";
+import { BMP_DEPRECATION, createImageServer } from "../server.js";
 import {
   gradientCanvas,
   solidCanvas,
@@ -74,6 +74,28 @@ describe("createImageServer setup", () => {
     await expect(
       createImageServer(tmpDir, 0, "gif", null, {}, { silent: true }),
     ).rejects.toThrow('Invalid serve format "gif"');
+  });
+
+  test("warns that bmp is deprecated, unless silent", async () => {
+    const dir = makeAlbumDir("bmp-warning", {
+      A: { "a.png": png(gradientCanvas(8, 8)) },
+    });
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const loud = await createImageServer(dir, 0, "bmp", null, {}, {});
+      servers.push(loud);
+      expect(warn).toHaveBeenCalledWith(BMP_DEPRECATION);
+      warn.mockClear();
+      servers.push(await createImageServer(dir, 0, "epdgz", null, {}, {}));
+      servers.push(
+        await createImageServer(dir, 0, "bmp", null, {}, { silent: true }),
+      );
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      log.mockRestore();
+    }
   });
 
   test("rejects an album directory without images", async () => {

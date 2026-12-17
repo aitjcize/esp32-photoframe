@@ -188,6 +188,7 @@ describe("single-file conversion", () => {
       "out-bmp",
     ]);
     expect(r.status).toBe(0);
+    expect(r.stderr).toContain("the bmp format is deprecated");
     const buf = fs.readFileSync(tmp("out-bmp", "photo.bmp"));
     expect(buf.toString("latin1", 0, 2)).toBe("BM");
     expect(buf.readUInt32LE(2)).toBe(54 + 136 * 30);

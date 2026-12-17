@@ -425,7 +425,7 @@ Display a specific image from storage.
 
 ### `POST /api/display-image`
 
-Upload and display an image directly. Supports JPEG, PNG, BMP, and EPDGZ formats.
+Upload and display an image directly. Supports JPEG, PNG, EPDGZ and (legacy) BMP. The body is limited to 5 MB.
 
 **Single file:**
 ```bash
@@ -444,8 +444,8 @@ curl -X POST \
 
 **Processing:**
 - JPEG/PNG: decoded, dithered to e-paper palette, displayed
-- BMP: displayed directly (must be pre-processed)
 - EPDGZ: decompressed and displayed directly (4bpp gzipped raw data)
+- BMP (legacy): 24-bit, displayed directly (must be pre-processed). Deprecated: it is uncompressed, so a full-panel BMP is 16 times the size of the same picture as EPDGZ, and on the 1200x1600 panels (5.6 MB) it is over the upload limit. Send EPDGZ, or a pre-processed PNG, instead
 
 ### `POST /api/rotate`
 
@@ -843,6 +843,12 @@ The server can include these headers on a `200` response:
 | `X-Config-Payload` | JSON blob of config to merge into device state — see [Config Payload Structure](#config-payload-structure) |
 | `X-Image-Id` | Optional. A stable id for the source photo, the same each time that photo is served (1–64 characters of `A-Z a-z 0-9 _ -`; ids differing only in case count as one photo on FAT). With `save_downloaded_images` on, the album copy is named `download_id_<id>`, and a photo the album already holds is shown but not saved again (the first copy stays, with its overlay). Without the header, or if it is unusable, every download is saved under a time-based name. Omit it for content with no stable identity (generated pictures, a URL whose content changes) |
 | `ETag` | Opaque validator cached by the device and echoed back as `If-None-Match` on the next fetch. It is persisted only once the picture is on the panel — after a failed decode or display the previous ETag stays, so the next fetch asks for this image again instead of getting a `304` for one it never showed — and only if a config push in the same response did not change `image_url` (the new URL starts without one). If the server drops the header on a later `200`, the device clears its cached value |
+
+### Response Body
+
+The picture, as JPEG, PNG, EPDGZ or (legacy) BMP; the format is detected from the bytes, with `Content-Type` as the fallback. The device saves the body to its storage before showing it, and keeps the shown picture until the next one is on the panel, so storage must hold both. A body whose `Content-Length` is larger than the free space is refused up front, and one that fills the storage while downloading fails the fetch at that point. Either way `last_fetch_error` says so, the fetch is not retried, and the panel keeps its picture.
+
+Prefer EPDGZ: already processed and compressed (about 350 KB for a 1200x1600 picture). BMP is deprecated: it is uncompressed (5.6 MB for 1200x1600, 1.1 MB for 800x480), slow to save on boards with only internal flash, and two of them don't fit in the internal flash of the 13.3" boards.
 
 ### HTTP 304 Not Modified
 

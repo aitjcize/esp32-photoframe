@@ -29,6 +29,11 @@ const DEFAULT_PARAMS = getDefaultParams();
 const DEFAULT_DISPLAY_WIDTH = 800;
 const DEFAULT_DISPLAY_HEIGHT = 480;
 
+// BMP is uncompressed: 5.6 MB for a 1200x1600 frame, 16x the same EPDGZ
+export const BMP_DEPRECATION =
+  "Warning: the bmp format is deprecated. It is uncompressed (5.6 MB for a " +
+  "1200x1600 frame) and slow for the frame to store; use epdgz instead.";
+
 /**
  * Create and start an HTTP server for serving processed images
  *
@@ -55,6 +60,9 @@ export async function createImageServer(
     throw new Error(
       `Invalid serve format "${serveFormat}". Must be one of: ${validFormats.join(", ")}`,
     );
+  }
+  if (serveFormat === "bmp" && !options.silent) {
+    console.warn(BMP_DEPRECATION);
   }
 
   // The pre-resolved processing params over the library defaults: a caller

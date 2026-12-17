@@ -124,7 +124,7 @@ Processes in temp directory, uploads via HTTP API, auto-cleans up.
 # Serve images over HTTP (no SD card needed)
 photoframe-process --serve ~/Photos/Albums --serve-port 9000 --device-parameters --host photoframe.local
 
-# Different formats: epdgz (default, fastest), png, bmp, jpg
+# Different formats: epdgz (default, fastest), png, jpg, bmp (deprecated)
 photoframe-process --serve ~/Photos --serve-port 9000 --serve-format epdgz
 ```
 
@@ -147,8 +147,8 @@ Options:
   --suffix <suffix>               Suffix to add to output filename (single file
                                   mode only) (default: "")
   -v, --verbose                   Enable verbose logging
-  --format <format>               Output format: epdgz, png, or bmp (default:
-                                  "epdgz")
+  --format <format>               Output format: epdgz, png, or bmp
+                                  (deprecated) (default: "epdgz")
   --grayscale                     Pack output as 16-level grayscale (GC16 /
                                   IT8951 panels)
   --preset <name>                 Processing preset: balanced, dynamic, vivid,
@@ -162,7 +162,7 @@ Options:
   --serve-port <port>             Port for HTTP server in --serve mode
                                   (default: "8080")
   --serve-format <format>         Image format to serve: epdgz, png, jpg, or
-                                  bmp (default: "epdgz")
+                                  bmp (deprecated) (default: "epdgz")
   --host <host>                   Device hostname or IP address (default:
                                   photoframe.local) (default:
                                   "photoframe.local")
