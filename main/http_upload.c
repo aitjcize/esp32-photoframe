@@ -23,6 +23,22 @@ static bool fail(http_upload_error_t *err, http_upload_status_t status, const ch
     return false;
 }
 
+// Removes the parts written so far; their storage filled up
+static bool storage_full(http_upload_error_t *err, FILE *fp, multipart_result_t *result, char *buf)
+{
+    if (fp) {
+        fclose(fp);
+    }
+    if (result->has_image) {
+        unlink(result->image_path);
+    }
+    if (result->has_thumbnail) {
+        unlink(result->thumbnail_path);
+    }
+    free(buf);
+    return fail(err, HTTP_UPLOAD_INTERNAL_ERROR, "Not enough storage for the file");
+}
+
 // The quoted value of a part header parameter (name="..."), or NULL. The
 // parameter must start the headers or follow a ';' or whitespace, so "name"
 // doesn't match the end of "filename" whichever order a client sends them in.
@@ -217,13 +233,17 @@ bool http_upload_parse_multipart(http_upload_recv_fn recv, void *ctx, int conten
                 if (data_len >= 2 && buf[data_len - 2] == '\r' && buf[data_len - 1] == '\n') {
                     data_len -= 2;
                 }
-                if (fp && data_len > 0) {
-                    fwrite(buf, 1, data_len, fp);
+                if (fp && data_len > 0 && fwrite(buf, 1, data_len, fp) != (size_t) data_len) {
+                    return storage_full(err, fp, result, buf);
                 }
 
                 if (fp) {
-                    fclose(fp);
+                    // Buffered bytes only reach storage here
+                    int closed = fclose(fp);
                     fp = NULL;
+                    if (closed != 0) {
+                        return storage_full(err, NULL, result, buf);
+                    }
                 }
 
                 int consumed = (boundary_pos - buf) + full_boundary_len;
@@ -237,15 +257,15 @@ bool http_upload_parse_multipart(http_upload_recv_fn recv, void *ctx, int conten
                 // reads, and the CRLF that would precede it
                 int safe_write = buf_len - (full_boundary_len + 1);
                 if (safe_write > 0 && remaining > 0) {
-                    if (fp) {
-                        fwrite(buf, 1, safe_write, fp);
+                    if (fp && fwrite(buf, 1, safe_write, fp) != (size_t) safe_write) {
+                        return storage_full(err, fp, result, buf);
                     }
                     buf_len -= safe_write;
                     memmove(buf, buf + safe_write, buf_len);
                     buf[buf_len] = '\0';
                 } else if (remaining == 0 && buf_len > 0) {
-                    if (fp) {
-                        fwrite(buf, 1, buf_len, fp);
+                    if (fp && fwrite(buf, 1, buf_len, fp) != (size_t) buf_len) {
+                        return storage_full(err, fp, result, buf);
                     }
                     buf_len = 0;
                 }
@@ -253,8 +273,8 @@ bool http_upload_parse_multipart(http_upload_recv_fn recv, void *ctx, int conten
         }
     }
 
-    if (fp) {
-        fclose(fp);
+    if (fp && fclose(fp) != 0) {
+        return storage_full(err, NULL, result, buf);
     }
     free(buf);
 
@@ -318,12 +338,21 @@ bool http_upload_receive_raw(http_upload_recv_fn recv, void *ctx, size_t content
             return fail(err, HTTP_UPLOAD_INTERNAL_ERROR, "Failed to receive data");
         }
 
-        fwrite(buf, 1, ret, fp);
+        if (fwrite(buf, 1, ret, fp) != (size_t) ret) {
+            free(buf);
+            fclose(fp);
+            unlink(dest_path);
+            return fail(err, HTTP_UPLOAD_INTERNAL_ERROR, "Not enough storage for the file");
+        }
         received += ret;
     }
 
     free(buf);
-    fclose(fp);
+    // Buffered bytes only reach storage here
+    if (fclose(fp) != 0) {
+        unlink(dest_path);
+        return fail(err, HTTP_UPLOAD_INTERNAL_ERROR, "Not enough storage for the file");
+    }
 
     ESP_LOGI(TAG, "Image received successfully");
     return true;

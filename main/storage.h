@@ -2,6 +2,7 @@
 
 #include <esp_err.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,6 +34,11 @@ storage_type_t storage_get_type(void);
 //
 // @return true if persistent storage is available, false otherwise
 bool storage_has_persistent_storage(void);
+
+// Size and free space of the SD card or the internal flash filesystem
+//
+// @return false for MemFS or no storage, leaving both untouched
+bool storage_get_space(uint64_t *total, uint64_t *free_bytes);
 
 // Read WiFi credentials from "wifi.txt" file on root storage (if available)
 //

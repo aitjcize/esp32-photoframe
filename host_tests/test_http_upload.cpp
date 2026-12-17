@@ -3,6 +3,8 @@
 // body receiver, and the name and path checks the image routes apply.
 
 #include <gtest/gtest.h>
+#include <signal.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -112,6 +114,30 @@ std::string Bytes(size_t n, unsigned seed)
     }
     return s;
 }
+
+// Files can't grow past `bytes` while this lives, as on a full storage:
+// writes past it fail (EFBIG) instead of raising SIGXFSZ
+class FileSizeCap
+{
+   public:
+    explicit FileSizeCap(rlim_t bytes)
+    {
+        getrlimit(RLIMIT_FSIZE, &saved_);
+        old_handler_ = signal(SIGXFSZ, SIG_IGN);
+        rlimit cap = saved_;
+        cap.rlim_cur = bytes;
+        setrlimit(RLIMIT_FSIZE, &cap);
+    }
+    ~FileSizeCap()
+    {
+        setrlimit(RLIMIT_FSIZE, &saved_);
+        signal(SIGXFSZ, old_handler_);
+    }
+
+   private:
+    rlimit saved_{};
+    void (*old_handler_)(int) = nullptr;
+};
 
 class HttpUploadTest : public ::testing::Test
 {
@@ -389,6 +415,40 @@ TEST_F(HttpUploadTest, MultipartReceiveFailureRemovesPartialFiles)
     EXPECT_FALSE(Exists(ThumbPath()));
 }
 
+// Storage fills in the image: nothing half-written is left as an album file
+TEST_F(HttpUploadTest, MultipartStorageFullRemovesPartialFiles)
+{
+    Body body;
+    body.data =
+        Multipart({{"thumbnail", "t.jpg", Bytes(3000, 3)}, {"image", "a.png", Bytes(90000, 4)}});
+    body.chunk = 512;
+    bool parsed;
+    {
+        FileSizeCap cap(20000);
+        parsed = Parse(body);
+    }
+    EXPECT_FALSE(parsed);
+    EXPECT_EQ(err_.status, HTTP_UPLOAD_INTERNAL_ERROR);
+    EXPECT_STREQ(err_.message, "Not enough storage for the file");
+    EXPECT_FALSE(Exists(ImagePath()));
+    EXPECT_FALSE(Exists(ThumbPath()));
+}
+
+// The last bytes only reach storage when the part's file is closed
+TEST_F(HttpUploadTest, MultipartStorageFullAtTheLastBytesFails)
+{
+    Body body;
+    body.data = Multipart({{"image", "a.png", Bytes(300, 4)}});
+    bool parsed;
+    {
+        FileSizeCap cap(100);
+        parsed = Parse(body);
+    }
+    EXPECT_FALSE(parsed);
+    EXPECT_STREQ(err_.message, "Not enough storage for the file");
+    EXPECT_FALSE(Exists(ImagePath()));
+}
+
 // Up to UPLOAD_MAX_IDLE_TIMEOUTS - 1 timeouts in a row are waited out; the
 // count starts over after every read that brings data
 TEST_F(HttpUploadTest, MultipartWaitsOutIdleTimeoutsBelowTheLimit)
@@ -511,6 +571,39 @@ TEST_F(HttpUploadTest, RawBodyReceiveFailureRemovesTheFile)
     EXPECT_FALSE(http_upload_receive_raw(BodyRecv, &body, body.data.size(), dest.c_str(), &err_));
     EXPECT_EQ(err_.status, HTTP_UPLOAD_INTERNAL_ERROR);
     EXPECT_STREQ(err_.message, "Failed to receive data");
+    EXPECT_FALSE(Exists(dest));
+}
+
+TEST_F(HttpUploadTest, RawBodyStorageFullRemovesTheFile)
+{
+    Body body;
+    body.data = Bytes(90000, 6);
+    body.chunk = 4096;
+    std::string dest = dir_ + "/raw.tmp";
+    bool received;
+    {
+        FileSizeCap cap(20000);
+        received = http_upload_receive_raw(BodyRecv, &body, body.data.size(), dest.c_str(), &err_);
+    }
+    EXPECT_FALSE(received);
+    EXPECT_EQ(err_.status, HTTP_UPLOAD_INTERNAL_ERROR);
+    EXPECT_STREQ(err_.message, "Not enough storage for the file");
+    EXPECT_FALSE(Exists(dest));
+    EXPECT_LT(body.pos, body.data.size());  // stopped reading once storage was full
+}
+
+TEST_F(HttpUploadTest, RawBodyStorageFullAtTheLastBytesFails)
+{
+    Body body;
+    body.data = Bytes(300, 6);
+    std::string dest = dir_ + "/raw.tmp";
+    bool received;
+    {
+        FileSizeCap cap(100);
+        received = http_upload_receive_raw(BodyRecv, &body, body.data.size(), dest.c_str(), &err_);
+    }
+    EXPECT_FALSE(received);
+    EXPECT_STREQ(err_.message, "Not enough storage for the file");
     EXPECT_FALSE(Exists(dest));
 }
 

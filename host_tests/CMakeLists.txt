@@ -397,6 +397,10 @@ target_include_directories(
 )
 gtest_discover_tests(download_name_test)
 
+# Writing URL downloads to storage, and a full storage
+firmware_test(download_sink_test SOURCES test_download_sink.cpp ../main/download_sink.c
+              stubs/limited_file.c)
+
 # Small pure helpers: remote config keys, same-server URLs, versions, Wi-Fi QR
 add_executable(
   small_helpers_test

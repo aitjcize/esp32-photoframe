@@ -43,6 +43,7 @@ set(SOURCES
     "request_guard.c"
     "album_name.c"
     "download_name.c"
+    "download_sink.c"
     "remote_config.c"
     "tls_error.c"
     "url_util.c"

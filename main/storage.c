@@ -9,6 +9,7 @@
 #include "esp_log.h"
 
 #ifdef CONFIG_HAS_SDCARD
+#include "esp_vfs_fat.h"
 #include "sdcard.h"
 #endif
 
@@ -139,6 +140,33 @@ esp_err_t storage_init(void)
 storage_type_t storage_get_type(void)
 {
     return current_storage_type;
+}
+
+bool storage_get_space(uint64_t *total, uint64_t *free_bytes)
+{
+#ifdef CONFIG_HAS_SDCARD
+    if (current_storage_type == STORAGE_TYPE_SDCARD) {
+        uint64_t t = 0, f = 0;
+        if (esp_vfs_fat_info(FS_MOUNT_POINT, &t, &f) != ESP_OK) {
+            return false;
+        }
+        *total = t;
+        *free_bytes = f;
+        return true;
+    }
+#endif
+#ifdef CONFIG_USE_INTERNAL_FLASH_STORAGE
+    if (current_storage_type == STORAGE_TYPE_LITTLEFS) {
+        size_t t = 0, u = 0;
+        if (esp_littlefs_info(LITTLEFS_PARTITION_LABEL, &t, &u) != ESP_OK) {
+            return false;
+        }
+        *total = t;
+        *free_bytes = t > u ? t - u : 0;
+        return true;
+    }
+#endif
+    return false;
 }
 
 bool storage_has_persistent_storage(void)

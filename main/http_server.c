@@ -26,14 +26,12 @@
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
-#include "esp_littlefs.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_ota_ops.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_vfs.h"
-#include "esp_vfs_fat.h"
 #include "freertos/task.h"
 #include "ha_integration.h"
 #include "http_auth.h"
@@ -1825,18 +1823,9 @@ static esp_err_t system_info_handler(httpd_req_t *req)
     uint64_t storage_total = 0;
     uint64_t storage_used = 0;
 
-    if (sdcard_inserted) {
-        uint64_t t = 0, f = 0;
-        if (esp_vfs_fat_info(FS_MOUNT_POINT, &t, &f) == ESP_OK) {
-            storage_total = t;
-            storage_used = t - f;
-        }
-    } else if (has_flash_storage) {
-        size_t t = 0, u = 0;
-        if (esp_littlefs_info(LITTLEFS_PARTITION_LABEL, &t, &u) == ESP_OK) {
-            storage_total = t;
-            storage_used = u;
-        }
+    uint64_t storage_free = 0;
+    if (storage_get_space(&storage_total, &storage_free)) {
+        storage_used = storage_total - storage_free;
     }
 
 #ifdef CONFIG_HAS_SDCARD

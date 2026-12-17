@@ -18,6 +18,7 @@
 #include "display_flow.h"
 #include "display_manager.h"
 #include "download_name.h"
+#include "download_sink.h"
 #include "esp_app_desc.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
@@ -112,7 +113,8 @@ int utils_get_post_rotate_wait_sec(void)
 }
 
 typedef struct {
-    FILE *file;
+    download_sink_t *sink;
+    long long free_bytes;  // storage free when the download began; -1 unknown
     int total_read;
     char *content_type;
     char *thumbnail_url;     // X-Thumbnail-URL, optional
@@ -151,8 +153,12 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
         }
         break;
     case HTTP_EVENT_ON_DATA:
-        if (ctx->file) {
-            fwrite(evt->data, 1, evt->data_len, ctx->file);
+        if (ctx->sink) {
+            bool was_failed = ctx->sink->failed;
+            if (!download_sink_write(ctx->sink, evt->data, evt->data_len) && !was_failed) {
+                ESP_LOGE(TAG, "Storage full after %zu bytes; discarding the rest",
+                         ctx->sink->written);
+            }
             ctx->total_read += evt->data_len;
             // SD writes busy-poll SPI and can starve the IDLE watchdog on a
             // fast link; yield every 32 KB
@@ -162,7 +168,15 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
         }
         break;
     case HTTP_EVENT_ON_HEADER:
-        if (strcasecmp(evt->header_key, "Content-Type") == 0) {
+        if (strcasecmp(evt->header_key, "Content-Length") == 0) {
+            if (ctx->sink) {
+                download_sink_expect(ctx->sink, atoll(evt->header_value), ctx->free_bytes);
+                if (ctx->sink->too_large) {
+                    ESP_LOGE(TAG, "%s bytes won't fit in %lld free", evt->header_value,
+                             ctx->free_bytes);
+                }
+            }
+        } else if (strcasecmp(evt->header_key, "Content-Type") == 0) {
             snprintf(ctx->content_type, 128, "%s", evt->header_value);
         } else if (strcasecmp(evt->header_key, "X-Thumbnail-URL") == 0) {
             if (ctx->thumbnail_url && strlen(evt->header_value) > 0) {
@@ -260,6 +274,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
     // A config request may replace the pin mid-fetch; the new one must survive
     uint32_t rejected_pin_generation = 0;
     char tls_err_msg[256] = {0};
+    char storage_err_msg[96] = {0};
     trust = had_pin ? TRUST_PIN : TRUST_BUNDLE;
 
     int attempts = 0;
@@ -289,7 +304,13 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
         memset(etag_buffer, 0, HTTP_ETAG_MAX_LEN);
         image_id[0] = '\0';
 
-        download_context_t ctx = {.file = file,
+        download_sink_t sink;
+        download_sink_open(&sink, file);
+        uint64_t space_total = 0, space_free = 0;
+        download_context_t ctx = {.sink = &sink,
+                                  .free_bytes = storage_get_space(&space_total, &space_free)
+                                                    ? (long long) space_free
+                                                    : -1,
                                   .total_read = 0,
                                   .content_type = content_type,
                                   .thumbnail_url = thumbnail_url_buffer,
@@ -316,7 +337,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             if (!pinned_cert && pinned_cert_len > 0) {
                 // Never fall through to an unverified request
                 ESP_LOGE(TAG, "Out of memory copying the pinned certificate");
-                fclose(file);
+                download_sink_close(&sink);
                 continue;
             }
             if (!pinned_cert) {
@@ -335,7 +356,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
         if (!client) {
             ESP_LOGE(TAG, "Failed to initialize HTTP client");
             free(pinned_cert);
-            fclose(file);
+            download_sink_close(&sink);
             continue;
         }
 
@@ -435,7 +456,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
         total_downloaded = ctx.total_read;
         content_type = ctx.content_type;
 
-        fclose(file);
+        bool stored = download_sink_close(&sink);
         esp_http_client_cleanup(client);
         free(pinned_cert);
 
@@ -460,6 +481,21 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             free(config_payload_buffer);
             free(etag_buffer);
             return ESP_OK;
+        }
+
+        // A retry would fill the storage the same way
+        if (!stored && download_sink_storage_failed(&sink, status_code)) {
+            unlink(temp_upload_path);
+            if (sink.too_large) {
+                snprintf(storage_err_msg, sizeof(storage_err_msg),
+                         "Image too large for storage (%d KB, %lld KB free)", content_length / 1024,
+                         ctx.free_bytes / 1024);
+            } else {
+                snprintf(storage_err_msg, sizeof(storage_err_msg),
+                         "Storage full while saving the image");
+            }
+            ESP_LOGE(TAG, "%s", storage_err_msg);
+            break;
         }
 
         if (err == ESP_OK && status_code == 200 && total_downloaded > 0) {
@@ -503,11 +539,13 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             break;
         }
     }
-    if (err != ESP_OK || status_code != 200 || total_downloaded <= 0) {
+    if (err != ESP_OK || status_code != 200 || total_downloaded <= 0 || storage_err_msg[0]) {
         ESP_LOGE(TAG, "Failed to download image after %d attempt(s) in %d ms", attempts,
                  (int) ((esp_timer_get_time() - fetch_start_us) / 1000));
         char err_msg[256];
-        if (tls_err_msg[0] != '\0') {
+        if (storage_err_msg[0] != '\0') {
+            snprintf(err_msg, sizeof(err_msg), "%s", storage_err_msg);
+        } else if (tls_err_msg[0] != '\0') {
             snprintf(err_msg, sizeof(err_msg), "%s", tls_err_msg);
         } else if (err != ESP_OK) {
             const char *err_name = esp_err_to_name(err);
@@ -564,12 +602,17 @@ static bool fetch_download_thumbnail(const char *thumbnail_url)
     }
 
     char thumb_content_type[128] = {0};
-    download_context_t thumb_ctx = {.file = thumb_file,
-                                    .total_read = 0,
-                                    .content_type = thumb_content_type,
-                                    .thumbnail_url = NULL,
-                                    .config_payload = NULL,
-                                    .etag = NULL};
+    download_sink_t thumb_sink;
+    download_sink_open(&thumb_sink, thumb_file);
+    uint64_t space_total = 0, space_free = 0;
+    download_context_t thumb_ctx = {
+        .sink = &thumb_sink,
+        .free_bytes = storage_get_space(&space_total, &space_free) ? (long long) space_free : -1,
+        .total_read = 0,
+        .content_type = thumb_content_type,
+        .thumbnail_url = NULL,
+        .config_payload = NULL,
+        .etag = NULL};
 
     esp_http_client_config_t thumb_config = {
         .url = thumbnail_url,
@@ -589,7 +632,7 @@ static bool fetch_download_thumbnail(const char *thumbnail_url)
         url_same_server(thumbnail_url, image_url)) {
         thumb_pin = config_manager_copy_ca_cert_der(&pin_len, &pin_generation);
         if (!thumb_pin && pin_len > 0) {
-            fclose(thumb_file);
+            download_sink_close(&thumb_sink);
             unlink(temp_jpg_path);
             return false;
         }
@@ -605,7 +648,7 @@ static bool fetch_download_thumbnail(const char *thumbnail_url)
     esp_http_client_handle_t thumb_client = esp_http_client_init(&thumb_config);
     if (!thumb_client) {
         free(thumb_pin);
-        fclose(thumb_file);
+        download_sink_close(&thumb_sink);
         unlink(temp_jpg_path);
         return false;
     }
@@ -626,11 +669,11 @@ static bool fetch_download_thumbnail(const char *thumbnail_url)
     esp_err_t thumb_err = esp_http_client_perform(thumb_client);
     int thumb_status = esp_http_client_get_status_code(thumb_client);
 
-    fclose(thumb_file);
+    bool thumb_stored = download_sink_close(&thumb_sink);
     esp_http_client_cleanup(thumb_client);
     free(thumb_pin);
 
-    if (thumb_err == ESP_OK && thumb_status == 200 && thumb_ctx.total_read > 0) {
+    if (thumb_err == ESP_OK && thumb_status == 200 && thumb_ctx.total_read > 0 && thumb_stored) {
         ESP_LOGI(TAG, "Thumbnail downloaded successfully: %d bytes", thumb_ctx.total_read);
         return true;
     }
