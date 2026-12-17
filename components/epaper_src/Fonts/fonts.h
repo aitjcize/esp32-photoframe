@@ -60,9 +60,19 @@ typedef struct _tFont {
 } sFONT;
 
 // utf-8
+// One UTF-8 character, its 3 bytes with no terminator
+#if defined(__has_attribute)
+#if __has_attribute(nonstring)
+#define FONT_NONSTRING __attribute__((nonstring))
+#endif
+#endif
+#ifndef FONT_NONSTRING
+#define FONT_NONSTRING
+#endif
+
 typedef struct  // 汉字字模数据结构
 {
-    const char index[3];                                          // 汉字内码索引
+    const char index[3] FONT_NONSTRING;                           // 汉字内码索引
     const char matrix[MAX_HEIGHT_FONT * MAX_WIDTH_FONT / 8 + 2];  // 点阵码数据
 } CH_CN;
 
