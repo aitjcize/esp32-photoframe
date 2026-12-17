@@ -93,7 +93,7 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 
 **Auto rotate** (**Settings > Auto Rotate**) shows a new picture on a schedule, in your time zone (set in **Settings > General**):
 
-- **Storage** rotates through photos stored on the frame (SD card or internal flash), randomly or in order.
+- **Storage** rotates through photos stored on the frame (SD card or internal flash), randomly or in order. Random shows every photo in the enabled albums once before any repeats.
 - **URL** fetches a picture from a URL, such as the [image server](https://github.com/aitjcize/esp32-photoframe-server). A failed fetch keeps the current picture and shows the error in the settings. A sleeping frame whose fetches keep failing backs off, from 5 minutes up to 6 hours, rather than spending battery on every scheduled wake; a successful fetch or a button press resets it.
 
 **Low battery badge**: when the battery drops below the threshold in **Settings > Power** (10% by default), a small empty-battery icon appears in the picture's top-right corner. It is never shown on USB power or while charging, and can be turned off.

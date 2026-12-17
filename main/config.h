@@ -86,6 +86,8 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 #define CURRENT_PNG_PATH FS_MOUNT_POINT "/.current.png"
 #define CURRENT_EPD_PATH FS_MOUNT_POINT "/.current.epdgz"
 #define CURRENT_IMAGE_LINK FS_MOUNT_POINT "/.current.lnk"
+// What random rotation showed this cycle (shown_history.h)
+#define SHOWN_HISTORY_PATH FS_MOUNT_POINT "/.shown"
 #define CURRENT_CALIBRATION_PATH FS_MOUNT_POINT "/.calibration.png"
 
 #ifdef DEBUG_DEEP_SLEEP_WAKE

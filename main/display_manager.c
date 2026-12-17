@@ -29,6 +29,7 @@
 #include "image_routes.h"
 #include "nvs.h"
 #include "processing_settings.h"
+#include "random_rotation.h"
 #include "storage.h"
 #include "utils.h"
 #include "zlib.h"
@@ -824,6 +825,28 @@ static void offer_album_images(char **enabled_albums, int album_count, image_pic
     }
 }
 
+typedef struct {
+    char **names;
+    int count;
+} enabled_albums_t;
+
+static void offer_enabled_albums(image_pick_t *pick, void *ctx)
+{
+    enabled_albums_t *albums = ctx;
+    offer_album_images(albums->names, albums->count, pick);
+}
+
+static random_show_result_t show_for_rotation(const char *path, void *ctx)
+{
+    (void) ctx;
+    esp_err_t err = display_manager_show_image(path);
+    if (err == ESP_OK) {
+        return RANDOM_SHOWN;
+    }
+    return (err == ESP_ERR_TIMEOUT || err == DISPLAY_ERR_PANEL) ? RANDOM_PANEL_DOWN
+                                                                : RANDOM_IMAGE_FAILED;
+}
+
 static void rotate_random(char **enabled_albums, int album_count)
 {
     ESP_LOGI(TAG, "Random rotation mode");
@@ -832,53 +855,23 @@ static void rotate_random(char **enabled_albums, int album_count)
         load_last_displayed_image();
     }
 
-    // Picked during the album walk so memory doesn't grow with the album (#165).
-    // On the heap, since this runs on the 6 KB main task too.
-    struct {
-        image_pick_t pick;
-        char failed[IMAGE_PICK_PATH_MAX];
-    } *state = malloc(sizeof(*state));
-    if (!state) {
+    char *shown = malloc(IMAGE_PICK_PATH_MAX);
+    if (!shown) {
         ESP_LOGE(TAG, "Failed to allocate random rotation state");
         return;
     }
-
-    // Avoid repeating the image on the panel unless it is the only one
-    image_pick_init(&state->pick, last_displayed_image, NULL);
-    offer_album_images(enabled_albums, album_count, &state->pick);
-    const char *chosen = image_pick_finish(&state->pick);
-    if (!chosen) {
-        ESP_LOGW(TAG, "No images found in enabled albums");
-        free(state);
-        return;
+    enabled_albums_t albums = {.names = enabled_albums, .count = album_count};
+    random_rotation_t rotation = {
+        .history_path = SHOWN_HISTORY_PATH,
+        .panel_image = last_displayed_image,
+        .offer_all = offer_enabled_albums,
+        .show = show_for_rotation,
+        .ctx = &albums,
+    };
+    if (random_rotation_run(&rotation, shown)) {
+        save_last_displayed_image(shown);
     }
-
-    ESP_LOGI(TAG, "Auto-rotate: Displaying random image, picked from %lu: %s",
-             (unsigned long) state->pick.candidates, chosen);
-    esp_err_t shown = display_manager_show_image(chosen);
-    if (shown == ESP_OK) {
-        save_last_displayed_image(chosen);
-    } else if (shown == ESP_ERR_TIMEOUT || shown == DISPLAY_ERR_PANEL) {
-        ESP_LOGE(TAG, "Display unavailable; giving up this rotation");
-    } else {
-        ESP_LOGW(TAG, "Failed to display %s, trying a different image instead", chosen);
-        // Recover from a transient read glitch with exactly one other image.
-        strncpy(state->failed, chosen, sizeof(state->failed) - 1);
-        state->failed[sizeof(state->failed) - 1] = '\0';
-        image_pick_init(&state->pick, last_displayed_image, state->failed);
-        offer_album_images(enabled_albums, album_count, &state->pick);
-        const char *retry = image_pick_finish(&state->pick);
-        if (!retry || display_manager_show_image(retry) != ESP_OK) {
-            ESP_LOGE(TAG,
-                     "Auto-rotate: replacement image also failed to display; giving up "
-                     "for this rotation");
-        } else {
-            ESP_LOGI(TAG, "Auto-rotate: recovered by displaying %s instead", retry);
-            save_last_displayed_image(retry);
-        }
-    }
-
-    free(state);
+    free(shown);
 }
 
 void display_manager_rotate_from_storage(void)

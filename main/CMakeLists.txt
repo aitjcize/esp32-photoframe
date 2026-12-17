@@ -44,6 +44,8 @@ set(SOURCES
     "album_name.c"
     "download_name.c"
     "download_sink.c"
+    "shown_history.c"
+    "random_rotation.c"
     "remote_config.c"
     "tls_error.c"
     "url_util.c"

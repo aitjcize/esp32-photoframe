@@ -118,11 +118,13 @@ target_include_directories(
   ${CMAKE_CURRENT_SOURCE_DIR}/../main
 )
 
-# Random rotation picks during the album walk instead of listing every path (#165)
+# Random rotation picks during the album walk instead of listing every path
+# (#165), every image once before any repeats (#114)
 add_executable(
   image_pick_test
   test_image_pick.cpp
   ../main/image_pick.c
+  ../main/shown_history.c
 )
 
 target_link_libraries(
@@ -396,6 +398,11 @@ target_include_directories(
   ${CMAKE_CURRENT_SOURCE_DIR}/../main
 )
 gtest_discover_tests(download_name_test)
+
+# One random rotation from storage: no repeats within a cycle (#114), and
+# recovery from images that won't display
+firmware_test(random_rotation_test SOURCES test_random_rotation.cpp ../main/random_rotation.c
+              ../main/image_pick.c ../main/shown_history.c)
 
 # Writing URL downloads to storage, and a full storage
 firmware_test(download_sink_test SOURCES test_download_sink.cpp ../main/download_sink.c

@@ -320,7 +320,7 @@ Get current device configuration.
   active hours in the cron rules, e.g. `0 7-23/2 *`, or split overnight coverage
   into two rules — there is no separate quiet-hours setting.)
 - `rotation_mode`: `"storage"` (local SD/flash) or `"url"` (fetch from URL)
-- `sd_rotation_mode`: `"random"` or `"sequential"`
+- `sd_rotation_mode`: `"random"` (every image in the enabled albums once, in random order, before any repeats) or `"sequential"`
 - `image_url`: URL to fetch images from (max 256 chars)
 - `ca_cert_set`: Whether a custom CA certificate is pinned for HTTPS
 - `last_fetch_error`: Last image fetch error message (empty if no error)
