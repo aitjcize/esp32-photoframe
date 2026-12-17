@@ -96,6 +96,16 @@ function bmp24(width, height) {
   return buf;
 }
 
+// The frame takes at most 5 MB in one push (UPLOAD_MAX_RAW_SIZE); a
+// full-panel BMP of the 13.3" panels is 5.6 MB, so a smaller one is sent
+function bmpThatUploads(width, height) {
+  while (54 + Math.ceil((width * 3) / 4) * 4 * height > 5 * 1024 * 1024) {
+    width = Math.floor(width / 2);
+    height = Math.floor(height / 2);
+  }
+  return bmp24(width, height);
+}
+
 // What the tests change, put back afterwards
 const SETTINGS = ["auto_rotate", "rotation_mode", "image_url", "ha_url", "save_downloaded_images"];
 let original;
@@ -163,7 +173,7 @@ test.describe("the panel on the real frame @device", () => {
       kind: "BMP",
       type: "image/bmp",
       served: true,
-      file: (info) => bmp24(info.width, info.height),
+      file: (info) => bmpThatUploads(info.width, info.height),
     },
     {
       kind: "EPDGZ",
@@ -253,6 +263,8 @@ test.describe("rotation on the real frame @device", () => {
   // process-cli's image server, on this machine, in each format it serves
   for (const format of ["jpg", "png", "bmp", "epdgz"]) {
     test(`from a URL serving ${format}, the fetched picture is shown`, async ({ frame }) => {
+      // A 5.6 MB BMP takes over two minutes to save to internal flash
+      test.setTimeout(360_000);
       test.skip(
         original.config.image_url.startsWith("https://"),
         "the frame's own image URL is HTTPS: its pinned certificate couldn't be put back"
@@ -275,7 +287,7 @@ test.describe("rotation on the real frame @device", () => {
           rotation_mode: "url",
           image_url: `http://${host}:${server.address().port}/image`,
         });
-        const res = await frame.request.post("/api/rotate", { timeout: 120_000 });
+        const res = await frame.request.post("/api/rotate", { timeout: 300_000 });
         // A failed fetch or panel answers 502 with the reason
         expect(await res.json()).toMatchObject({ status: "success" });
         expect(fetched).toBeGreaterThan(0);
@@ -284,6 +296,55 @@ test.describe("rotation on the real frame @device", () => {
       }
     });
   }
+});
+
+// A frame whose storage can't hold the next picture beside the one it shows
+// (a 13.3" board's internal flash and two full-panel BMPs) says so, promptly
+// and without touching the panel, instead of grinding on a full filesystem
+test.describe("storage on the real frame @device", () => {
+  test("a URL picture the storage can't hold is refused", async ({ frame }) => {
+    test.setTimeout(420_000);
+    test.skip(
+      original.config.image_url.startsWith("https://"),
+      "the frame's own image URL is HTTPS: its pinned certificate couldn't be put back"
+    );
+    const info = await frame.get("/api/system-info");
+    const image = bmp24(info.width, info.height);
+    test.skip(
+      !info.has_flash_storage || info.storage_total > 2 * image.length + 1024 * 1024,
+      "the frame's storage holds two of these"
+    );
+    const host = await localAddressFacing(new URL(FRAME_URL).hostname);
+    const showFrom = async (server) => {
+      await frame.patchConfig({
+        rotation_mode: "url",
+        image_url: `http://${host}:${server.port}/image`,
+      });
+      return frame.request.post("/api/rotate", { timeout: 300_000 });
+    };
+    // A small picture first: one large one may already be the current picture
+    const small = await startServer({ image: fixture("photo.jpg") });
+    try {
+      expect(await (await showFrom(small)).json()).toMatchObject({ status: "success" });
+    } finally {
+      await small.close();
+    }
+
+    const server = await startServer({ image });
+    try {
+      // The first fits, and stays as the current picture
+      const first = await showFrom(server);
+      expect(await first.json()).toMatchObject({ status: "success" });
+
+      const started = Date.now();
+      const second = await showFrom(server);
+      expect(second.status()).toBe(502);
+      expect((await second.json()).message).toContain("too large for storage");
+      expect(Date.now() - started).toBeLessThan(60_000);
+    } finally {
+      await server.close();
+    }
+  });
 });
 
 // FIRMWARE_BIN: a firmware file for the frame's board, such as a release's
