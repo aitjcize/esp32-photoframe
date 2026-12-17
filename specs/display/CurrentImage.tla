@@ -3,7 +3,8 @@
    (display_flow_open_current) and what display_manager_show_last draws again
    (a hotspot session's restore), after uploads (display_received_image in
    main/http_server.c, with main/display_flow.c), album rotation, a clear, and
-   power lost at any file operation or during a refresh. Uploads run in the
+   power lost at any file operation or during a refresh, and the boot after
+   it (display_flow_clean_at_boot). Uploads run in the
    HTTP task and rotation in its own, sharing the display mutex. A file holds
    a picture, named by a number; a thumbnail holds the number of the picture
    it shows. *)
@@ -29,9 +30,10 @@ VARIABLES
     lock,      \* display mutex holder: "", "U", "R"
     uq, rq,    \* the upload task's and the rotation task's remaining steps
     ureg, rreg,\* picture a task has read and is drawing
-    uploads, rotations, losses
+    uploads, rotations, losses,
+    booted     \* the last step was a power loss and the boot after it
 
-vars == <<files, link, panel, lock, uq, rq, ureg, rreg, uploads, rotations, losses>>
+vars == <<files, link, panel, lock, uq, rq, ureg, rreg, uploads, rotations, losses, booted>>
 
 Init ==
     /\ files = [p \in Paths |-> CASE p = "alb1" \/ p = "alb1_t" -> 101
@@ -41,6 +43,7 @@ Init ==
     /\ lock = ""
     /\ uq = <<>> /\ rq = <<>> /\ ureg = 0 /\ rreg = 0
     /\ uploads = 0 /\ rotations = 0 /\ losses = 0
+    /\ booted = FALSE
 
 Op(o, p) == [o |-> o, p |-> p]
 Ops(o, ps) == [i \in 1..Len(ps) |-> Op(o, ps[i])]
@@ -131,6 +134,7 @@ UStep ==
             /\ UNCHANGED <<files, link, panel, lock, ureg>>
        ELSE /\ Exec("U", uq, ureg) /\ uq' = Tail(uq)
             /\ UNCHANGED rreg \* (Exec leaves r as ureg)
+    /\ booted' = FALSE
     /\ UNCHANGED <<rq, rreg, uploads, rotations, losses>>
 
 RStep ==
@@ -141,6 +145,7 @@ RStep ==
        THEN /\ rq' = <<Op("lock", "")>> \o ShowLastSteps(link)
             /\ UNCHANGED <<files, link, panel, lock, rreg>>
        ELSE /\ Exec("R", rq, rreg) /\ rq' = Tail(rq)
+    /\ booted' = FALSE
     /\ UNCHANGED <<uq, ureg, uploads, rotations, losses>>
 
 \* POST /api/display_image: the body and thumbnail land in their temp files
@@ -151,6 +156,7 @@ Upload ==
                                    !["thumb_tmp"] = IF thumb THEN uploads + 1 ELSE @]
          /\ uq' = UploadSteps(kind, thumb)
     /\ uploads' = uploads + 1
+    /\ booted' = FALSE
     /\ UNCHANGED <<link, panel, lock, rq, ureg, rreg, rotations, losses>>
 
 \* The rotation task: an album picture, or (a hotspot session ending) the
@@ -160,14 +166,26 @@ Rotate ==
     /\ \/ \E a \in Albums : rq' = ShowFile(a)
        \/ Restores /\ rq' = <<Op("restore", "")>>
     /\ rotations' = rotations + 1
+    /\ booted' = FALSE
     /\ UNCHANGED <<files, link, panel, lock, uq, ureg, rreg, uploads, losses>>
+
+\* What the link needs: its file, and a JPEG's original kept beside .current.jpg
+Needed(l) == {l} \cup (IF l = "cur_jpg" THEN {"cur_src"} ELSE {})
+Leftovers == {"tmp", "thumb_tmp", "cur_png", "cur_bmp", "cur_epd", "cur_src"}
+
+\* display_flow_clean_at_boot, before any task runs: removes the temp files and
+\* the full-size originals the link doesn't need (unlinks: a loss during it
+\* only leaves the next boot more to do)
+BootClean(f, l) == [p \in Paths |-> IF p \in Leftovers \ Needed(l) THEN 0 ELSE f[p]]
 
 PowerLoss ==
     /\ losses < MaxLosses
     /\ uq # <<>> \/ rq # <<>>
     /\ uq' = <<>> /\ rq' = <<>> /\ lock' = ""
     /\ losses' = losses + 1
-    /\ UNCHANGED <<files, link, panel, ureg, rreg, uploads, rotations>>
+    /\ files' = BootClean(files, link)
+    /\ booted' = TRUE
+    /\ UNCHANGED <<link, panel, ureg, rreg, uploads, rotations>>
 
 Next == UStep \/ RStep \/ Upload \/ Rotate \/ PowerLoss
 
@@ -199,5 +217,12 @@ ServesThePanel == Rest => Served \in {0, panel}
 
 \* Putting the picture back draws the panel's picture, or nothing (rotation)
 RedrawsThePanel == Rest => Redrawn \in {0, panel}
+
+\* After a boot nothing is left that no display will use: a download, an
+\* upload or an original the link doesn't need (each can fill a small storage)
+NoLeftoversAfterBoot == booted => \A p \in Leftovers \ Needed(link) : files[p] = 0
+
+\* The boot cleanup removes nothing /api/current_image serves or a restore draws
+BootKeepsTheCurrentImage == [][PowerLoss => Served' = Served /\ Redrawn' = Redrawn]_vars
 
 =============================================================================

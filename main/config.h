@@ -77,6 +77,8 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 // A downloaded thumbnail waits here until its image is on the panel; the
 // direct-display upload stages its thumbnail under the same name.
 #define CURRENT_THUMB_UPLOAD_PATH FS_MOUNT_POINT "/.current_thumb.tmp"
+// A multipart display upload, before it is displayed
+#define CURRENT_MULTIPART_UPLOAD_NAME ".current_upload.tmp"
 #define CURRENT_JPG_PATH FS_MOUNT_POINT "/.current.jpg"
 // A pushed JPEG's original; .current.jpg holds only its thumbnail (SD only)
 #define CURRENT_JPG_SRC_PATH FS_MOUNT_POINT "/.current.src.jpg"

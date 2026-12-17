@@ -508,7 +508,7 @@ static esp_err_t display_image_direct_handler(httpd_req_t *req)
 
     if (strstr(content_type, "multipart/form-data") != NULL) {
         multipart_result_t result;
-        esp_err_t err = parse_multipart_upload(req, FS_MOUNT_POINT, ".current_upload.tmp",
+        esp_err_t err = parse_multipart_upload(req, FS_MOUNT_POINT, CURRENT_MULTIPART_UPLOAD_NAME,
                                                ".current_thumb.tmp", &result, false);
         if (err != ESP_OK) {
             return ESP_FAIL;

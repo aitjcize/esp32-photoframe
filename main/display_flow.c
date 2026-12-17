@@ -144,23 +144,52 @@ void display_flow_drop_stale_current(const char *keep_path, bool keep_thumbnail)
     unlink(CURRENT_JPG_SRC_PATH);
 }
 
+// The path the current-image link names; false without a link
+static bool read_link(char *out, size_t size)
+{
+    FILE *link_fp = fopen(CURRENT_IMAGE_LINK, "r");
+    if (!link_fp) {
+        return false;
+    }
+    bool ok = fgets(out, (int) size, link_fp) != NULL;
+    fclose(link_fp);
+    if (!ok) {
+        return false;
+    }
+    size_t len = strlen(out);
+    if (len > 0 && out[len - 1] == '\n') {
+        out[len - 1] = '\0';
+    }
+    return true;
+}
+
+void display_flow_clean_at_boot(void)
+{
+    unlink(CURRENT_UPLOAD_PATH);
+    unlink(CURRENT_THUMB_UPLOAD_PATH);
+    unlink(FS_MOUNT_POINT "/" CURRENT_MULTIPART_UPLOAD_NAME);
+
+    char linked[512] = {0};
+    if (!read_link(linked, sizeof(linked))) {
+        linked[0] = '\0';
+    }
+    const char *full_size[] = {CURRENT_PNG_PATH, CURRENT_BMP_PATH, CURRENT_EPD_PATH};
+    for (size_t i = 0; i < sizeof(full_size) / sizeof(full_size[0]); i++) {
+        if (strcmp(linked, full_size[i]) != 0) {
+            unlink(full_size[i]);
+        }
+    }
+    // The original of a JPEG the link names as .current.jpg
+    if (strcmp(linked, CURRENT_JPG_PATH) != 0) {
+        unlink(CURRENT_JPG_SRC_PATH);
+    }
+}
+
 FILE *display_flow_open_current(const char **out_content_type)
 {
     char displayed[512] = {0};
-
-    FILE *link_fp = fopen(CURRENT_IMAGE_LINK, "r");
-    if (!link_fp) {
+    if (!read_link(displayed, sizeof(displayed))) {
         return NULL;
-    }
-    if (!fgets(displayed, sizeof(displayed), link_fp)) {
-        fclose(link_fp);
-        return NULL;
-    }
-    fclose(link_fp);
-
-    size_t len = strlen(displayed);
-    if (len > 0 && displayed[len - 1] == '\n') {
-        displayed[len - 1] = '\0';
     }
 
     // Prefer the .jpg thumbnail sibling. Selecting by fopen keeps a concurrent

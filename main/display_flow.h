@@ -87,4 +87,9 @@ const char *display_flow_reprocessable(const char *path, image_format_t *format)
 
 void display_flow_drop_stale_current(const char *keep_path, bool keep_thumbnail);
 
+// At boot, before any display: removes uploads and downloads a restart cut
+// short, and the full-size .current.* files the link doesn't name, left by a
+// display that never finished. Each can hold most of a small storage.
+void display_flow_clean_at_boot(void);
+
 #endif

@@ -69,6 +69,11 @@ pinned `tla2tools.jar` into `specs/.tools/`).
     nothing
   - `RedrawsThePanel`: a restore draws the panel's picture, or nothing
 
+  `CurrentImage_boot.cfg` cuts power mid-display and checks the boot cleanup
+  (`display_flow_clean_at_boot`): it leaves no download, upload or original
+  the link doesn't need (`NoLeftoversAfterBoot`), and removes nothing
+  `/api/current_image` serves or a restore draws (`BootKeepsTheCurrentImage`).
+
   Two windows are known and accepted; the constants open them. Power lost in
   the milliseconds between a refresh and the link or file moves after it
   (`MaxLosses`), and a restore that reads the link while an upload is between

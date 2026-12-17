@@ -572,6 +572,87 @@ TEST_F(DisplayFlowTest, StreamFileReportsUnreadableSources)
 
 // A hotspot session puts the last picture back on the panel (#90): one drawn
 // as it is stored, never an original that was processed for the panel
+// --- boot cleanup -----------------------------------------------------------
+
+// A BMP staged for display, then a restart before the link moved to it: the
+// panel and the link still show the PNG, and the 5.6 MB BMP filled the
+// storage for good
+TEST_F(DisplayFlowTest, BootDropsAFullSizeFileTheLinkDoesNotName)
+{
+    Touch(CURRENT_PNG_PATH, "png original");
+    Touch(CURRENT_JPG_PATH, "png thumbnail");
+    Touch(CURRENT_BMP_PATH, "never displayed");
+    WriteLink(CURRENT_PNG_PATH);
+
+    display_flow_clean_at_boot();
+
+    EXPECT_FALSE(Exists(CURRENT_BMP_PATH));
+    EXPECT_EQ(ReadAll(CURRENT_PNG_PATH), "png original");
+    EXPECT_EQ(ServeCurrent().content, "png thumbnail");
+}
+
+TEST_F(DisplayFlowTest, BootDropsDownloadsAndUploadsCutShort)
+{
+    Touch(CURRENT_BMP_PATH, "bmp");
+    WriteLink(CURRENT_BMP_PATH);
+    Touch(CURRENT_UPLOAD_PATH, "half a download");
+    Touch(CURRENT_THUMB_UPLOAD_PATH, "its thumbnail");
+    Touch(std::string(kStorageDir) + "/" + CURRENT_MULTIPART_UPLOAD_NAME, "half an upload");
+
+    display_flow_clean_at_boot();
+
+    EXPECT_FALSE(Exists(CURRENT_UPLOAD_PATH));
+    EXPECT_FALSE(Exists(CURRENT_THUMB_UPLOAD_PATH));
+    EXPECT_FALSE(Exists(std::string(kStorageDir) + "/" + CURRENT_MULTIPART_UPLOAD_NAME));
+    EXPECT_EQ(ReadAll(CURRENT_BMP_PATH), "bmp");
+}
+
+// A JPEG on the panel is linked as .current.jpg; its original is kept beside
+TEST_F(DisplayFlowTest, BootKeepsTheOriginalOfALinkedJpeg)
+{
+    Touch(CURRENT_JPG_PATH, "thumbnail");
+    Touch(CURRENT_JPG_SRC_PATH, "jpeg original");
+    Touch(CURRENT_EPD_PATH, "stale");
+    WriteLink(CURRENT_JPG_PATH);
+
+    display_flow_clean_at_boot();
+
+    EXPECT_EQ(ReadAll(CURRENT_JPG_SRC_PATH), "jpeg original");
+    EXPECT_EQ(ReadAll(CURRENT_JPG_PATH), "thumbnail");
+    EXPECT_FALSE(Exists(CURRENT_EPD_PATH));
+}
+
+// An album picture on the panel: nothing in .current.* is the panel's
+TEST_F(DisplayFlowTest, BootDropsEveryOriginalWhenTheLinkNamesAnAlbum)
+{
+    std::string album = std::string(kStorageDir) + "/a.epdgz";
+    Touch(album, "album");
+    Touch(CURRENT_PNG_PATH, "png");
+    Touch(CURRENT_BMP_PATH, "bmp");
+    Touch(CURRENT_EPD_PATH, "epd");
+    Touch(CURRENT_JPG_SRC_PATH, "jpg");
+    WriteLink(album);
+
+    display_flow_clean_at_boot();
+
+    EXPECT_FALSE(Exists(CURRENT_PNG_PATH));
+    EXPECT_FALSE(Exists(CURRENT_BMP_PATH));
+    EXPECT_FALSE(Exists(CURRENT_EPD_PATH));
+    EXPECT_FALSE(Exists(CURRENT_JPG_SRC_PATH));
+    EXPECT_EQ(ReadAll(album), "album");
+}
+
+TEST_F(DisplayFlowTest, BootWithoutALinkKeepsNoOriginal)
+{
+    Touch(CURRENT_PNG_PATH, "png");
+    Touch(CURRENT_BMP_PATH, "bmp");
+
+    display_flow_clean_at_boot();
+
+    EXPECT_FALSE(Exists(CURRENT_PNG_PATH));
+    EXPECT_FALSE(Exists(CURRENT_BMP_PATH));
+}
+
 TEST(DisplayFlowReplayableTest, ImagesDrawnAsStoredOnly)
 {
     for (std::string path :

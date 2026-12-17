@@ -12,6 +12,7 @@
 #include "config_manager.h"
 #include "crash_log.h"
 #include "debug_log.h"
+#include "display_flow.h"
 #include "display_manager.h"
 #include "driver/gpio.h"
 #include "esp_app_desc.h"
@@ -698,6 +699,7 @@ void app_main(void)
 
     ESP_LOGI(TAG, "Initializing storage subsystem...");
     ESP_ERROR_CHECK(storage_init());
+    display_flow_clean_at_boot();
 
     // Debug-log capture starts before the RTC init so the log covers the RTC
     // path and the wake decision (#105). None of this needs the RTC or rail delay.
