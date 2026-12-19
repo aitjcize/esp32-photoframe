@@ -459,6 +459,8 @@ static esp_err_t display_received_image(httpd_req_t *req, const char *image_path
         }
     }
 
+    // The picture isn't the image URL's: a 304 for its ETag must not keep this up
+    config_manager_set_image_etag("");
     ha_notify_update();
     return send_display_success(req);
 }
@@ -946,6 +948,7 @@ static esp_err_t display_image_handler(httpd_req_t *req)
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to display image");
         return ESP_FAIL;
     }
+    config_manager_set_image_etag("");
 
     ha_notify_update();
 
@@ -2219,6 +2222,7 @@ static esp_err_t display_calibration_handler(httpd_req_t *req)
     esp_err_t ret = display_manager_show_calibration();
 
     if (ret == ESP_OK) {
+        config_manager_set_image_etag("");
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(
             req, "{\"status\":\"success\",\"message\":\"Calibration pattern displayed\"}");

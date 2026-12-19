@@ -1113,6 +1113,8 @@ esp_err_t trigger_image_rotation(rotation_trigger_t trigger)
         }
     } else {
         display_manager_rotate_from_storage();
+        // A storage picture isn't the URL's: a 304 for its ETag must not keep it up
+        config_manager_set_image_etag("");
         result = ESP_OK;
     }
 

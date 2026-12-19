@@ -381,6 +381,7 @@ static void button_task(void *arg)
                     ESP_LOGI(TAG, "Clear button pressed, clearing display");
                     power_manager_reset_sleep_timer();
                     display_manager_clear();
+                    config_manager_set_image_etag("");
                     ha_notify_update();
                 }
             }
@@ -424,6 +425,7 @@ static void restore_photo_before_sleep(void)
 {
     if (display_manager_is_overdrawn() && display_manager_show_last() != ESP_OK) {
         display_manager_rotate_from_storage();
+        config_manager_set_image_etag("");
     }
     config_manager_set_hotspot_qr_pending(false);
 }
@@ -474,6 +476,7 @@ static void start_standalone_hotspot(void)
         display_manager_lock() == ESP_OK) {
         splash_screen_display_hotspot_complete();
         display_manager_unlock();
+        config_manager_set_image_etag("");
     }
 
     xTaskCreate(button_task, "button_task", 8192, NULL, 5, NULL);
@@ -813,6 +816,7 @@ void app_main(void)
     case WAKEUP_SOURCE_CLEAR_BUTTON:
         ESP_LOGI(TAG, "CLEAR button wakeup detected - clearing display and sleeping");
         display_manager_clear();
+        config_manager_set_image_etag("");
         power_manager_enter_sleep();
         break;
 
