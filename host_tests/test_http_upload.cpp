@@ -750,9 +750,27 @@ TEST(HttpUploadContentType, NamesTheRawUploadFormat)
     EXPECT_EQ(http_upload_format_from_content_type("image/bmp"), IMAGE_FORMAT_BMP);
     EXPECT_EQ(http_upload_format_from_content_type("image/jpeg"), IMAGE_FORMAT_JPG);
     EXPECT_EQ(http_upload_format_from_content_type("image/jpeg; q=1"), IMAGE_FORMAT_JPG);
+    EXPECT_EQ(http_upload_format_from_content_type("application/x-epdgz"), IMAGE_FORMAT_EPD_GZ);
     // Generic types leave it to the file's magic bytes
     EXPECT_EQ(http_upload_format_from_content_type("application/octet-stream"),
               IMAGE_FORMAT_UNKNOWN);
     EXPECT_EQ(http_upload_format_from_content_type("image/jpg"), IMAGE_FORMAT_UNKNOWN);
     EXPECT_EQ(http_upload_format_from_content_type(""), IMAGE_FORMAT_UNKNOWN);
+}
+
+TEST(HttpUploadContentType, TheFrameAcceptsOnlyFormatsItCanShow)
+{
+    std::string accept = FRAME_IMAGE_ACCEPT;
+    size_t start = 0;
+    int types = 0;
+    while (start < accept.size()) {
+        size_t end = accept.find(',', start);
+        std::string type = accept.substr(start, end == std::string::npos ? end : end - start);
+        start = end == std::string::npos ? accept.size() : end + 1;
+        EXPECT_NE(http_upload_format_from_content_type(type.c_str()), IMAGE_FORMAT_UNKNOWN) << type;
+        types++;
+    }
+    EXPECT_EQ(types, 4);
+    // epdgz first, unweighted: the server prefers it
+    EXPECT_EQ(accept.rfind("application/x-epdgz,", 0), 0u);
 }

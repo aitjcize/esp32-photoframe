@@ -101,6 +101,7 @@ Get device system information.
   "width": 800,
   "height": 480,
   "display_type": "spectra6",
+  "image_accept": "application/x-epdgz, image/png;q=0.9, image/jpeg;q=0.8, image/bmp;q=0.5",
   "panel": "7in3_spectra6",
   "panels": [
     {
@@ -140,6 +141,12 @@ that takes several (the XIAO EE03 and EE04) lets the owner choose with
 [`POST /api/panel`](#post-apipanel). `connector` is the connector the panel
 takes on a board with more than one, else `null`. Firmware before panel
 selection omits `panel` and `panels`.
+
+`image_accept` lists the formats [`POST /api/display-image`](#post-apidisplay-image)
+takes, as an `Accept` header would, EPDGZ first: a server pushing pictures to
+the frame picks one from it. It is the `Accept` the frame sends when it
+fetches a picture ([Request Headers](#request-headers)). Firmware before
+v2.26.0 omits it.
 
 `last_crash` is `null` until the frame recovers from a crash, then describes
 the newest one (see [Decoding a crash report](DEV.md#decoding-a-crash-report)):
@@ -499,6 +506,9 @@ curl -X POST -H "Content-Type: image/jpeg" \
   --data-binary @photo.jpg \
   http://photoframe.local/api/display-image
 ```
+
+EPDGZ goes as `Content-Type: application/x-epdgz`. A generic type such as
+`application/octet-stream` is read by the file's first bytes.
 
 **Multipart with thumbnail:**
 ```bash
@@ -878,6 +888,7 @@ Every image-fetch request carries these headers so the server can tailor the res
 | `X-Display-Height` | Native panel height in pixels (e.g., `480`) |
 | `X-Display-Orientation` | `landscape` or `portrait` |
 | `X-Firmware-Version` | Firmware version string |
+| `Accept` | The formats the frame takes, preferred first: `application/x-epdgz, image/png;q=0.9, image/jpeg;q=0.8, image/bmp;q=0.5` (also `image_accept` in [`GET /api/system-info`](#get-apisystem-info)). A schedule's custom header named `Accept` replaces it. Firmware before v2.26.0 sends none, and servers chose the format by `X-Firmware-Version` |
 | `X-Rotation-Trigger` | What asked for this picture: `schedule` (cron rotation, whether the frame woke from deep sleep or was awake), `rotate_button` (the ROTATE button, from deep sleep or while awake) or `api` (`POST /api/rotate`, e.g. the web UI or Home Assistant). New values may be added later; treat unknown ones like `schedule` |
 | `X-Rotation-Schedule` | The `id` of the schedule in `rotate_schedules` whose slot this rotation belongs to: the one that fired for `schedule`, the one in force for the other triggers, the first with `auto_rotate` off. A server can use it to show something different per schedule |
 | `X-Config-Last-Updated` | Unix timestamp of the last local config change (used for remote sync reconciliation) |
@@ -893,7 +904,7 @@ Authentication and custom headers, the schedule's own (`rotate_schedules`):
 | Header | Description |
 |--------|-------------|
 | `Authorization` | `Bearer <access_token>` when `access_token` is non-empty |
-| *custom* | The `http_header_key`/`http_header_value` pair, if both are non-empty. Skipped when the key is `Authorization` and an access token is already set (access token wins) |
+| *custom* | The `http_header_key`/`http_header_value` pair, if both are non-empty. Skipped when the key is `Authorization` and an access token is already set (access token wins). A custom `Accept` replaces the frame's, e.g. `image/png` to ask the server for PNG |
 
 Conditional request (ETag caching):
 
@@ -914,7 +925,7 @@ The server can include these headers on a `200` response:
 
 ### Response Body
 
-The picture, as JPEG, PNG, EPDGZ or (legacy) BMP; the format is detected from the bytes, with `Content-Type` as the fallback. The device saves the body to its storage before showing it, and keeps the shown picture until the next one is on the panel, so storage must hold both. A body whose `Content-Length` is larger than the free space is refused up front, and one that fills the storage while downloading fails the fetch at that point. Either way `last_fetch_error` says so, the fetch is not retried, and the panel keeps its picture.
+The picture, as JPEG, PNG, EPDGZ or (legacy) BMP; the format is detected from the bytes, with `Content-Type` as the fallback (`image/jpeg`, `image/png`, `application/x-epdgz`, `image/bmp`). The device saves the body to its storage before showing it, and keeps the shown picture until the next one is on the panel, so storage must hold both. A body whose `Content-Length` is larger than the free space is refused up front, and one that fills the storage while downloading fails the fetch at that point. Either way `last_fetch_error` says so, the fetch is not retried, and the panel keeps its picture.
 
 Prefer EPDGZ: already processed and compressed (about 350 KB for a 1200x1600 picture). BMP is deprecated: it is uncompressed (5.6 MB for 1200x1600, 1.1 MB for 800x480), slow to save on boards with only internal flash, and two of them don't fit in the internal flash of the 13.3" boards.
 

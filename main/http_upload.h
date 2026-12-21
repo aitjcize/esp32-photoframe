@@ -73,6 +73,11 @@ bool http_upload_path_is_safe(const char *path);
 bool http_upload_album_file_name(const char *original_filename, char *base, size_t base_size,
                                  char *ext, size_t ext_size);
 
+// The image formats the frame takes, as an Accept header: sent with image
+// fetches unless the schedule's header names its own, and reported as
+// image_accept in /api/system-info for pushes
+#define FRAME_IMAGE_ACCEPT "application/x-epdgz, image/png;q=0.9, image/jpeg;q=0.8, image/bmp;q=0.5"
+
 // The image format a raw upload's Content-Type names; IMAGE_FORMAT_UNKNOWN
 // leaves it to the file's magic bytes
 image_format_t http_upload_format_from_content_type(const char *content_type);

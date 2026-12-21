@@ -420,6 +420,8 @@ image_format_t http_upload_format_from_content_type(const char *content_type)
         return IMAGE_FORMAT_BMP;
     } else if (strstr(content_type, "image/jpeg")) {
         return IMAGE_FORMAT_JPG;
+    } else if (strstr(content_type, "application/x-epdgz")) {
+        return IMAGE_FORMAT_EPD_GZ;
     }
     return IMAGE_FORMAT_UNKNOWN;
 }

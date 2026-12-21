@@ -104,7 +104,13 @@ test.describe("HTTPS from the real frame @device", () => {
     request,
     frame,
   }) => {
-    await frame.patchConfig({ rotation_mode: "url", image_url: server.url("/self-signed") });
+    // No custom header: one named Accept would replace the frame's
+    await frame.patchConfig({
+      rotation_mode: "url",
+      image_url: server.url("/self-signed"),
+      http_header_key: "",
+      http_header_value: "",
+    });
     expect((await frame.config()).ca_cert_set).toBe(true);
 
     const { status, body } = await rotate(request);
@@ -114,6 +120,19 @@ test.describe("HTTPS from the real frame @device", () => {
     // what to dither for: it follows the panel the owner picked
     const info = await frame.get("/api/system-info");
     expect(fetched.headers["x-display-type"]).toBe(info.display_type);
+    // the formats it takes, the same it reports for pushes
+    expect(fetched.headers.accept).toBe(info.image_accept);
+    expect(fetched.headers.accept).toMatch(/^application\/x-epdgz,/);
+  });
+
+  test("a schedule's own Accept header replaces the frame's", async ({ request, frame }) => {
+    await frame.patchConfig({ http_header_key: "Accept", http_header_value: "image/png" });
+    const sent = server.requests.length;
+    const { status, body } = await rotate(request);
+    expect(status, JSON.stringify(body)).toBe(200);
+    const fetched = server.requests.slice(sent).find((r) => r.method === "GET");
+    expect(fetched.headers.accept).toBe("image/png");
+    await frame.patchConfig({ http_header_key: "", http_header_value: "" });
   });
 
   test("a new certificate is refused until it is trusted", async ({ request, frame }) => {

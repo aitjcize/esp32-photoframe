@@ -31,6 +31,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "http_auth.h"
+#include "http_upload.h"
 #include "image_processor.h"
 #include "mbedtls/x509.h"
 #include "mdns_service.h"
@@ -365,6 +366,9 @@ static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigge
             download_sink_close(&sink);
             continue;
         }
+
+        // Before the schedule's header, which may name its own Accept
+        esp_http_client_set_header(client, "Accept", FRAME_IMAGE_ACCEPT);
 
         // The schedule's own token and header, for its URL alone
         const char *access_token = sched->access_token;

@@ -269,6 +269,8 @@ export function createState(profileName = "e1002") {
       panels: panelList(panels),
       // As system_info_handler sends it; names the hotspot (#90)
       device_id: "aabbccddeeff",
+      // FRAME_IMAGE_ACCEPT: the formats a push may send
+      image_accept: "application/x-epdgz, image/png;q=0.9, image/jpeg;q=0.8, image/bmp;q=0.5",
       version: "v2.21.0",
       project_name: "esp32-photoframe",
       compile_time: "12:34:56",
