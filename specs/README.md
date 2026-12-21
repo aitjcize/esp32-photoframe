@@ -91,3 +91,27 @@ cd specs/ota   # or specs/wifi, with its .cfg and .tla
 java -cp ../.tools/tla2tools-*.jar tlc2.TLC -metadir ../.tools/states \
     -config OtaUpdate_fix_release.cfg OtaUpdate.tla
 ```
+
+## rotation/
+
+- `RotationStore.tla`: what NVS holds for the rotation schedules (#180), the
+  pinned certificates and the image ETag (`main/config_manager.c`:
+  `schedules_persist`, `pins_save_locked`, `config_manager_set_image_etag`, the
+  boot in `config_manager_init` with `load_schedules`, `adopt_legacy_pin`,
+  `drop_unused_pins` and `pins_reread_locked`,
+  `config_manager_note_reset_boot`; a save in `main/config_apply.c`; the fetch
+  in `main/utils.c`), with power lost between any two writes, `ca_pins`
+  failing to read at a boot, and a rollback to firmware before schedules (its
+  fetches, its moves to another self-signed server, its dropped pins) and the
+  return from it. The config and fetch tasks' writes interleave. Checked:
+  - `PinsKept`: every server a schedule uses and the owner trusts has its own
+    certificate pinned once the firmware has finished writing
+  - `NoWrong304`: a 304 only ever keeps the picture it was asked for
+
+  `RotationStore_pins.cfg` lets `ca_pins` fail to read and to be stored (NVS
+  full: the change is refused and the pins put back); `_etag` doesn't, with
+  an operation more; `_deep` has two power losses. The older firmware's own
+  writes are taken whole: a power loss in the middle of one leaves its
+  settings half-changed for itself too, and the return can't tell that apart
+  from a deliberate edit.
+

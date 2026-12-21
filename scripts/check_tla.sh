@@ -57,3 +57,4 @@ check ota OtaWake
 check wifi WifiSetup
 check wifi WifiLink
 check display CurrentImage
+check rotation RotationStore
