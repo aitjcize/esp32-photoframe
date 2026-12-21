@@ -17,6 +17,7 @@
 extern "C" {
 #include "cJSON.h"
 #include "cert_pin.h"
+#include "chime_policy.h"
 #include "config.h"
 #include "config_manager.h"
 #include "debug_log.h"
@@ -1138,3 +1139,23 @@ TEST(ConfigErrorSlots, ConsumeReturnsTheLastMessageOnce)
 }
 
 }  // namespace
+
+TEST_F(ConfigApplyTest, ChimeVolumeIsSavedAndRangeChecked)
+{
+    config_manager_set_chime_volume(CHIME_VOLUME_DEFAULT);
+
+    EXPECT_EQ(Apply(R"({"chime_volume":30})"), ESP_OK);
+    EXPECT_EQ(config_manager_get_chime_volume(), 30);
+    EXPECT_EQ(Apply(R"({"chime_volume":0})"), ESP_OK);  // 0 turns it off
+    EXPECT_EQ(config_manager_get_chime_volume(), 0);
+
+    EXPECT_EQ(Apply(R"({"chime_volume":101})"), ESP_FAIL);
+    EXPECT_EQ(Apply(R"({"chime_volume":-1})"), ESP_FAIL);
+    EXPECT_EQ(Apply(R"({"chime_volume":"50"})"), ESP_OK);  // wrong type: ignored
+    EXPECT_EQ(config_manager_get_chime_volume(), 0);
+
+    // Kept across a restart
+    EXPECT_EQ(Apply(R"({"chime_volume":55})"), ESP_OK);
+    ASSERT_EQ(config_manager_init(), ESP_OK);
+    EXPECT_EQ(config_manager_get_chime_volume(), 55);
+}

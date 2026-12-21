@@ -100,6 +100,8 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 
 **Low battery badge**: when the battery drops below the threshold in **Settings > Power** (10% by default), a small empty-battery icon appears in the picture's top-right corner. It is never shown on USB power or while charging, and can be turned off.
 
+**Chime** (Waveshare PhotoPainter, with its speaker plugged in): a server can ask the frame to play a chime once a new picture has finished drawing (`X-Photoframe-Chime`, see [API.md](docs/API.md#response-headers)); the Home Assistant integration does it while its Chime sensor is on. Put a `chime.wav` (16-bit PCM, up to 3 seconds) on the SD card to replace the built-in tone; `chime_volume` (0–100, default 70) sets the loudness and 0 turns it off.
+
 **Firmware updates**: the frame checks GitHub for a new release once a day; install it from the **Firmware Update** card at the bottom of the web interface. With **Update firmware automatically** on (off by default), a sleeping frame installs a release on a scheduled wake after showing the next picture, but waits for a later day if the battery is below 3.6 V. Firmware that keeps crashing after an update is rolled back, and the frame won't install that version on its own again.
 
 ## AI Image Generation 🤖

@@ -13,6 +13,7 @@ menu "Board Configuration"
             select SENSOR_DRIVER_SHTC3
             select RTC_DRIVER_PCF85063
             select EP_DRIVER_ED2208_GCA
+            select HAS_AUDIO
             help
                 Driver for WaveShare PhotoPainter 7.3in (Spectra 6) board.
                 Includes AXP2101 PMIC initialization and SHTC3 sensor sleep management.

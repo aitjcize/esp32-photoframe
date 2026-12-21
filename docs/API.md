@@ -323,7 +323,8 @@ Get current device configuration.
   "google_api_key": "",
   "deep_sleep_enabled": true,
   "low_battery_indicator": true,
-  "low_battery_threshold": 10
+  "low_battery_threshold": 10,
+  "chime_volume": 70
 }
 ```
 
@@ -418,6 +419,7 @@ Get current device configuration.
 - `openai_api_key`/`google_api_key`: AI API keys for client-side generation
 - `deep_sleep_enabled`: Enable deep sleep between rotations
 - `low_battery_indicator`: Draw an empty-battery icon on the picture when the battery is at or below `low_battery_threshold` (5-50 %). Not drawn on USB power, while charging, or when the frame has no battery reading
+- `chime_volume`: Loudness of the chime a server asks for with `X-Photoframe-Chime` (see [Response Headers](#response-headers)), 0–100, default 70; 0 turns it off. Only boards with a speaker play it; values outside 0–100 are rejected with `400`
 
 ### `POST /api/config`
 
@@ -937,6 +939,7 @@ The server can include these headers on a `200` response:
 | `X-Thumbnail-URL` | URL the device fetches next to store a companion thumbnail (30s timeout, no retries, no custom headers) |
 | `X-Config-Payload` | JSON blob of config to merge into device state — see [Config Payload Structure](#config-payload-structure) |
 | `X-Image-Id` | Optional. A stable id for the source photo, the same each time that photo is served (1–64 characters of `A-Z a-z 0-9 _ -`; ids differing only in case count as one photo on FAT). With `save_downloaded_images` on, the album copy is named `download_id_<id>`, and a photo the album already holds is shown but not saved again (the first copy stays, with its overlay). Without the header, or if it is unusable, every download is saved under a time-based name. Omit it for content with no stable identity (generated pictures, a URL whose content changes) |
+| `X-Photoframe-Chime` | Optional. `1` (or `true`, `yes`, `on`) asks a frame with a speaker (the Waveshare PhotoPainter) to play its chime once this picture is on the panel and the refresh has finished: `chime.wav` from the storage root (16-bit PCM WAV, mono or stereo, 8–48 kHz, the first 3 s) or a built-in tone. Only a picture that reached the panel chimes: never a `304`, a failed decode, or a `200` without the header. `chime_volume` 0 silences it. Quiet hours are the server's to decide: it just doesn't send the header. Leave it out of the ETag |
 | `ETag` | Opaque validator cached by the device and echoed back as `If-None-Match` on the next fetch. It is persisted only once the picture is on the panel — after a failed decode or display the previous ETag stays, so the next fetch asks for this image again instead of getting a `304` for one it never showed — and only if a config push in the same response did not change the schedule's URL (the new URL starts without one). The device keeps one ETag, with the URL it came from; anything else drawn forgets it. If the server drops the header on a later `200`, the device clears its cached value |
 
 ### Response Body

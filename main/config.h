@@ -235,6 +235,9 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 // Firmware updates
 #define NVS_AUTO_UPDATE_KEY "auto_update"
 
+// Chime after a new picture the server asks it for (X-Photoframe-Chime)
+#define NVS_CHIME_VOLUME_KEY "chime_vol"
+
 // Debugging
 #define NVS_DEBUG_LOG_KEY "debug_log"
 #define NVS_LAST_CRASH_KEY "last_crash"

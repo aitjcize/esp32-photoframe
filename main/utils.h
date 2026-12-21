@@ -44,6 +44,10 @@ const char *utils_get_last_fetch_error(void);
 // X-Post-Rotate-Wait-Sec response header) so it can pull our config. 0 if none.
 int utils_get_post_rotate_wait_sec(void);
 
+// Whether the last URL fetch showed a new picture whose response carried
+// X-Photoframe-Chime; clears the request.
+bool utils_take_chime_request(void);
+
 // Last cert pin error (transient). set: stash a message after a failed pin.
 // consume: read and clear; returns "" if empty. Used by the config HTTP handler
 // to surface why apply_config_from_json returned ESP_FAIL.

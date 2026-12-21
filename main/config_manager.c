@@ -7,6 +7,7 @@
 
 #include "board_hal.h"
 #include "cJSON.h"
+#include "chime_policy.h"
 #include "config.h"
 #include "download_name.h"
 #include "esp_log.h"
@@ -114,7 +115,8 @@ static bool low_battery_indicator = true;  // Badge on the picture when the batt
 static int low_battery_threshold = LOW_BATTERY_THRESHOLD_DEFAULT;
 
 // Firmware updates
-static bool auto_update = false;  // Install releases found by the daily check
+static bool auto_update = false;                 // Install releases found by the daily check
+static int chime_volume = CHIME_VOLUME_DEFAULT;  // 0 = no chime
 
 // Debugging
 static bool debug_log_enabled = false;
@@ -776,6 +778,12 @@ esp_err_t config_manager_init(void)
             auto_update = (stored_auto_update != 0);
         }
         ESP_LOGI(TAG, "Automatic firmware updates: %s", auto_update ? "on" : "off");
+
+        uint8_t stored_chime_volume = CHIME_VOLUME_DEFAULT;
+        if (nvs_get_u8(nvs_handle, NVS_CHIME_VOLUME_KEY, &stored_chime_volume) == ESP_OK &&
+            stored_chime_volume <= CHIME_VOLUME_MAX) {
+            chime_volume = stored_chime_volume;
+        }
 
         // Debugging
         uint8_t debug_log_val = 0;
@@ -2231,6 +2239,30 @@ void config_manager_set_auto_update(bool enabled)
 bool config_manager_get_auto_update(void)
 {
     return auto_update;
+}
+
+// ============================================================================
+// Chime
+// ============================================================================
+
+void config_manager_set_chime_volume(int volume)
+{
+    if (volume < 0 || volume > CHIME_VOLUME_MAX) {
+        return;
+    }
+    chime_volume = volume;
+
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        nvs_set_u8(nvs_handle, NVS_CHIME_VOLUME_KEY, (uint8_t) volume);
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+    }
+}
+
+int config_manager_get_chime_volume(void)
+{
+    return chime_volume;
 }
 
 // ============================================================================
