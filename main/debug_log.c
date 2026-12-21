@@ -7,6 +7,7 @@
 
 #include "config.h"
 #include "config_manager.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -225,7 +226,10 @@ static esp_err_t capture_start(void)
         return ESP_ERR_INVALID_STATE;
     }
 
-    s_ring = malloc(RING_SIZE);
+    // In PSRAM where there is any: internal RAM is scarce, and running out of
+    // it aborts Wi-Fi (#186). The writer task's stack stays internal, as it
+    // writes to flash on boards with LittleFS storage.
+    s_ring = heap_caps_malloc_prefer(RING_SIZE, 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT);
     if (!s_ring) {
         return ESP_ERR_NO_MEM;
     }
