@@ -84,7 +84,7 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 | Seeed Studio XIAO ESP32-C5 | D0 button (optional) | — | — |
 
 - **Wake**: wakes the frame and keeps it awake with the web interface running
-- **Rotate**: shows the next image (from deep sleep: wakes, rotates, sleeps again)
+- **Rotate**: shows the next image (from deep sleep: wakes, rotates, sleeps again). With Home Assistant set up, holding it for 1.5–5 seconds instead tells Home Assistant (the frame's KEY event entity fires a `long_press`, for your automations) without changing the picture: the green LED lights once the hold counts, blinks twice when Home Assistant has it, and the red LED blinks once if it couldn't be reached. Without Home Assistant a hold under 3 seconds rotates, as before
 - **Clear**: clears the display to white (from deep sleep: wakes, clears, sleeps again)
 
 **Setting up WiFi again**: for a new network or a changed password, hold the Wake button for 5 seconds while the frame is awake (press it once first if the frame is sleeping). The frame forgets only its WiFi network and password (and leaves hotspot mode), keeps every other setting, and restarts into the setup hotspot from [step 2](#2-connect-it-to-wifi). On a frame in hotspot mode this is also how another phone gets in: setting it up again as a hotspot keeps the new QR code's password.

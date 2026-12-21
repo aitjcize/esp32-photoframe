@@ -636,3 +636,9 @@ add_executable(
 target_link_libraries(heap_report_test GTest::gtest_main)
 target_include_directories(heap_report_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../main)
 gtest_discover_tests(heap_report_test)
+
+# KEY button: short press rotates, long press tells Home Assistant
+firmware_test(
+  key_policy_test
+  SOURCES test_key_policy.cpp ../main/key_policy.c
+)
