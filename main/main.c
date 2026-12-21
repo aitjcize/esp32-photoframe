@@ -175,7 +175,7 @@ static bool display_wifi_rejected_screen(void)
     splash_screen_display_wifi_rejected();
     display_manager_unlock();
     set_wifi_rejected_screen_shown(true);
-    config_manager_set_image_etag("");
+    config_manager_clear_image_etag();
     return true;
 }
 
@@ -254,7 +254,7 @@ static void startup_online_work(void)
         ESP_LOGI(TAG, "First boot after provisioning — showing setup complete screen");
         splash_screen_display_setup_complete(hostname);
         // The photo is off the panel: a 304 for its ETag must not keep this up
-        config_manager_set_image_etag("");
+        config_manager_clear_image_etag();
     }
 
     // No rotation gate on this path; an install queued in HA is honored
@@ -381,7 +381,7 @@ static void button_task(void *arg)
                     ESP_LOGI(TAG, "Clear button pressed, clearing display");
                     power_manager_reset_sleep_timer();
                     display_manager_clear();
-                    config_manager_set_image_etag("");
+                    config_manager_clear_image_etag();
                     ha_notify_update();
                 }
             }
@@ -424,8 +424,10 @@ static void log_wall_clock(const char *label)
 static void restore_photo_before_sleep(void)
 {
     if (display_manager_is_overdrawn() && display_manager_show_last() != ESP_OK) {
-        display_manager_rotate_from_storage();
-        config_manager_set_image_etag("");
+        // The join QR was up either way, not the URL's picture
+        display_manager_rotate_from_storage(
+            config_manager_get_schedule_sequential(config_manager_get_schedule_at(time(NULL))));
+        config_manager_clear_image_etag();
     }
     config_manager_set_hotspot_qr_pending(false);
 }
@@ -476,7 +478,7 @@ static void start_standalone_hotspot(void)
         display_manager_lock() == ESP_OK) {
         splash_screen_display_hotspot_complete();
         display_manager_unlock();
-        config_manager_set_image_etag("");
+        config_manager_clear_image_etag();
     }
 
     xTaskCreate(button_task, "button_task", 8192, NULL, 5, NULL);
@@ -491,7 +493,11 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
     // An automatic update waits until after the rotation; one installed during this
     // wake takes effect with its deep sleep
     ota_defer_to_wake();
-    rotation_mode_t rotation_mode = config_manager_get_rotation_mode();
+    // The schedule slot's own source (#180): a storage slot needs no WiFi
+    // Decided once, so WiFi and the rotation agree across a slot boundary
+    // A timer wake's slot, which a drifting clock may read past
+    const time_t wake_time = power_manager_get_rotation_time();
+    rotation_mode_t rotation_mode = config_manager_get_rotation_mode_at(wake_time, NULL);
     bool ha_configured = ha_is_configured();
     bool wifi_connected = false;
 
@@ -501,6 +507,10 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
     if (!is_button_wake && early_seconds > EARLY_WAKE_TOLERANCE_SEC) {
         ESP_LOGI(TAG, "Woke %d seconds before scheduled rotation, going back to sleep",
                  early_seconds);
+        power_manager_enter_sleep();
+    }
+    if (rotation_mode == ROTATION_MODE_URL && power_manager_url_slot_held(wake_time)) {
+        ESP_LOGI(TAG, "URL slot still held by the network backoff, going back to sleep");
         power_manager_enter_sleep();
     }
 
@@ -584,10 +594,13 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
         }
     }
 
-    // A veto is a valid answer and clears the backoff; not reaching HA arms it
+    // A veto is a valid answer and clears the backoff; not reaching HA arms it.
+    // Only for a URL slot: storage slots aren't held back by it (#180)
     if (!is_button_wake && !should_rotate) {
         ESP_LOGI(TAG, "Rotation skipped by Home Assistant, going back to sleep");
-        power_manager_record_network_wake(!ha_unreachable);
+        if (rotation_mode == ROTATION_MODE_URL) {
+            power_manager_record_network_wake(!ha_unreachable);
+        }
         if (!ha_unreachable) {
             // Everything but the picture got done: proof enough, or a frame HA keeps
             // vetoing would stay on trial, which refuses every install
@@ -601,14 +614,16 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
         power_manager_enter_sleep();
     }
 
-    // In URL mode the result is whether the fetch succeeded (a 304 counts). Local
-    // rotation always counts as success, even without WiFi for HA: the backoff would
-    // otherwise skip pictures the frame can show from storage. A ROTATE press isn't
-    // counted.
+    // In URL mode the result is whether the fetch succeeded (a 304 counts). A storage
+    // slot says nothing about the URL and isn't held back by the backoff, so it leaves
+    // it alone. A ROTATE press isn't counted.
     power_manager_reset_sleep_timer();
     rotation_trigger_t trigger =
         is_button_wake ? ROTATION_TRIGGER_ROTATE_BUTTON : ROTATION_TRIGGER_SCHEDULE;
-    power_manager_record_network_wake(trigger_image_rotation(trigger) == ESP_OK);
+    esp_err_t rotated = trigger_image_rotation_at(trigger, wake_time);
+    if (rotation_mode == ROTATION_MODE_URL) {
+        power_manager_record_network_wake(rotated == ESP_OK);
+    }
     // Only crashes count against a firmware on trial, so getting through the rotation
     // proves it
     ota_mark_healthy();
@@ -811,12 +826,16 @@ void app_main(void)
 
     wakeup_source_t wakeup_src = power_manager_get_wakeup_source();
     ESP_LOGI(TAG, "Wake-up source: %d", wakeup_src);
+    // Older firmware may have run since a reset, never since a deep sleep
+    if (wakeup_src == WAKEUP_SOURCE_NONE) {
+        config_manager_note_reset_boot();
+    }
 
     switch (wakeup_src) {
     case WAKEUP_SOURCE_CLEAR_BUTTON:
         ESP_LOGI(TAG, "CLEAR button wakeup detected - clearing display and sleeping");
         display_manager_clear();
-        config_manager_set_image_etag("");
+        config_manager_clear_image_etag();
         power_manager_enter_sleep();
         break;
 

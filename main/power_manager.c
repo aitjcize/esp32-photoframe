@@ -390,11 +390,15 @@ void power_manager_enter_sleep(void)
         time_t now;
         time(&now);
 
-        // Network backoff (#121) only ever lengthens the wait
-        cron_rule_t rules[MAX_CRON_RULES];
-        int n = config_manager_get_compiled_cron_rules(rules, MAX_CRON_RULES);
-        wake_seconds = wake_policy_sleep_seconds(now, wake_seconds, network_failures,
-                                                 &network_retry_after, rules, n);
+        // Network backoff (#121) only ever lengthens the wait, and only for the
+        // slots that fetch from the URL
+        cron_rule_t url_rules[MAX_CRON_RULES];
+        cron_rule_t storage_rules[MAX_CRON_RULES];
+        int n_url, n_storage;
+        config_manager_get_rules_by_source(url_rules, &n_url, storage_rules, &n_storage);
+        wake_seconds =
+            wake_policy_sleep_seconds(now, wake_seconds, network_failures, &network_retry_after,
+                                      url_rules, n_url, storage_rules, n_storage);
 
         ESP_LOGI(TAG, "Auto-rotate enabled, setting timer wake-up for %d seconds (%s)",
                  wake_seconds, "cron");
@@ -484,6 +488,16 @@ int power_manager_get_seconds_until_wake_target(void)
     time_t now;
     time(&now);
     return wake_policy_seconds_until_target(wakeup_source, wake_target_boundary, now);
+}
+
+bool power_manager_url_slot_held(time_t at)
+{
+    return wake_policy_url_slot_held(wakeup_source, network_retry_after, at);
+}
+
+time_t power_manager_get_rotation_time(void)
+{
+    return wake_policy_rotation_time(wakeup_source, wake_target_boundary, time(NULL));
 }
 
 wakeup_source_t power_manager_get_wakeup_source(void)

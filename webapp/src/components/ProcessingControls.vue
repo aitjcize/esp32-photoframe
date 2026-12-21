@@ -36,8 +36,8 @@ const colorMethodOptions = [
 ];
 
 const scaleModeOptions = [
-  { title: "Cover (crop to fill)", value: "cover" },
-  { title: "Fit (letterbox)", value: "fit" },
+  { title: "Cover (fill, may crop)", value: "cover" },
+  { title: "Fit (show entire photo)", value: "fit" },
 ];
 
 const backgroundColorOptions = [
@@ -70,6 +70,7 @@ function updateParam(key, value) {
               mandatory
               color="primary"
               variant="outlined"
+              class="wrap-toggle"
               @update:model-value="onPresetChange"
             >
               <v-btn v-for="p in presetOptions" :key="p.value" :value="p.value">
@@ -150,6 +151,7 @@ function updateParam(key, value) {
           label="Exposure"
           thumb-label
           color="primary"
+          class="proc-slider"
           @update:model-value="updateParam('exposure', $event)"
         >
           <template #append>
@@ -168,6 +170,7 @@ function updateParam(key, value) {
           label="Saturation"
           thumb-label
           color="primary"
+          class="proc-slider"
           @update:model-value="updateParam('saturation', $event)"
         >
           <template #append>
@@ -184,6 +187,7 @@ function updateParam(key, value) {
           hint="Map brightness to display's actual white point"
           persistent-hint
           color="primary"
+          density="compact"
           @update:model-value="updateParam('compressDynamicRange', $event)"
         />
       </v-col>
@@ -214,6 +218,7 @@ function updateParam(key, value) {
           label="Contrast"
           thumb-label
           color="primary"
+          class="proc-slider"
           @update:model-value="updateParam('contrast', $event)"
         >
           <template #append>
@@ -302,3 +307,18 @@ function updateParam(key, value) {
     </v-expand-transition>
   </div>
 </template>
+
+<style scoped>
+/* Button groups wrap onto more rows on a narrow screen, each row full height */
+.wrap-toggle {
+  flex-wrap: wrap;
+  height: auto !important;
+}
+.wrap-toggle :deep(.v-btn) {
+  height: 48px !important;
+}
+/* One label width, so the sliders' tracks line up */
+.proc-slider :deep(.v-input__prepend) {
+  min-width: 84px;
+}
+</style>

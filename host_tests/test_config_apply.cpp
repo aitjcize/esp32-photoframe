@@ -24,6 +24,7 @@ extern "C" {
 #include "http_auth.h"
 #include "mdns_service.h"
 #include "periodic_tasks.h"
+#include "pin_store.h"
 #include "power_manager.h"
 #include "utils.h"
 #include "wifi_manager.h"
@@ -109,16 +110,29 @@ void power_manager_set_deep_sleep_enabled(bool enabled)
     config_manager_set_deep_sleep_enabled(enabled);
 }
 
+// A "self-signed" server is pinned like cert_pin.c does; "unreachable" fails
 esp_err_t cert_pin_fetch_and_store(const char *url, char *err_out, size_t err_out_len)
 {
     g.pinned_urls.push_back(url);
+    if (strstr(url, "unreachable")) {
+        snprintf(err_out, err_out_len, "connection failed");
+        return ESP_FAIL;
+    }
     if (g.pin_result != ESP_OK) {
         snprintf(err_out, err_out_len, "%s", g.pin_error.c_str());
+        return g.pin_result;
     }
-    return g.pin_result;
+    if (strstr(url, "self-signed")) {
+        const uint8_t der[] = {0x30, (uint8_t) strlen(url)};
+        if (config_manager_set_ca_cert_der(der, sizeof(der), url) != ESP_OK) {
+            snprintf(err_out, err_out_len, "No room for another pinned certificate");
+            return ESP_FAIL;
+        }
+    }
+    return ESP_OK;
 }
 
-void cert_pin_clear(void)
+void cert_pin_clear(const char *)
 {
     g.pin_clears++;
 }
@@ -184,6 +198,26 @@ class ConfigApplyTest : public ::testing::Test
     std::string ConfigError()
     {
         return utils_consume_config_error();
+    }
+
+    // "<id> <storage|url> <url>" per schedule
+    std::vector<std::string> Schedules()
+    {
+        std::vector<std::string> out;
+        std::vector<schedule_t> s(MAX_CRON_RULES);
+        int n = config_manager_copy_schedules(s.data());
+        for (int i = 0; i < n; i++) {
+            out.push_back(std::string(s[i].id) + " " +
+                          (s[i].source == RULE_SOURCE_URL ? "url" : "storage") + " " + s[i].url);
+        }
+        return out;
+    }
+
+    schedule_t S(int i)
+    {
+        schedule_t s = {};
+        EXPECT_TRUE(config_manager_copy_schedule(i, &s));
+        return s;
     }
 
     std::vector<std::string> CronRules()
@@ -435,6 +469,450 @@ TEST_F(ConfigApplyTest, BadScheduleLeavesTheOldOneInPlace)
     EXPECT_EQ(g.rotate_timer_resets, 0);
 }
 
+// rotate_schedules (#180): each schedule's rules and every source setting
+TEST_F(ConfigApplyTest, Schedules)
+{
+    EXPECT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["*/15 7-9 1-5"],"source":"url","url":"http://ha.local/d.png",
+         "access_token":"tok","http_header_key":"X-Key","http_header_value":"v",
+         "save_downloaded_images":true},
+        {"cron":["0 7 *","30 12 *"],"source":"storage","order":"sequential"}]})"),
+              ESP_OK);
+    EXPECT_EQ(CronRules(), (std::vector<std::string>{"*/15 7-9 1-5", "0 7 *", "30 12 *"}));
+    std::vector<std::string> got = Schedules();
+    ASSERT_EQ(got.size(), 2u);
+    EXPECT_EQ(got[0], "3f9a12c4 url http://ha.local/d.png");
+    EXPECT_STREQ(S(0).access_token, "tok");
+    EXPECT_STREQ(S(0).header_key, "X-Key");
+    EXPECT_TRUE(S(0).save_downloaded);
+    EXPECT_TRUE(S(1).sequential);
+    std::string id = S(1).id;
+    EXPECT_TRUE(schedule_id_valid(id.c_str()));
+    EXPECT_EQ(g.rotate_timer_resets, 1);
+
+    // A field left out keeps its value
+    std::string keep = R"({"rotate_schedules":[{"id":"3f9a12c4","cron":["0 8 *"]},{"id":")" + id +
+                       R"(","cron":["0 7 *"]}]})";
+    EXPECT_EQ(Apply(keep.c_str()), ESP_OK);
+    EXPECT_STREQ(S(0).access_token, "tok");
+    EXPECT_EQ(S(0).source, RULE_SOURCE_URL);
+    EXPECT_TRUE(S(1).sequential);
+
+    // A client that only knows rotate_cron keeps them by rule text
+    EXPECT_EQ(Apply(R"({"rotate_cron":["0 7 *","0 8 *"]})"), ESP_OK);
+    got = Schedules();
+    EXPECT_EQ(got[0], "3f9a12c4 url http://ha.local/d.png");
+    EXPECT_EQ(S(1).id, id);
+    EXPECT_EQ(CronRules(), (std::vector<std::string>{"0 8 *", "0 7 *"}));
+}
+
+// Next to rotate_schedules the older keys are ignored: a client that edited
+// them in a config it read whole can't undo the schedules
+TEST_F(ConfigApplyTest, OlderKeysNextToSchedulesAreIgnored)
+{
+    EXPECT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"},
+        {"id":"b71e0a55","cron":["0 20 *"],"source":"storage"}],
+        "rotate_cron":["0 9 *"],"rotation_mode":"storage","image_url":"http://x/",
+        "access_token":"t","device_name":"Hall"})"),
+              ESP_OK);
+    EXPECT_EQ(Schedules(),
+              (std::vector<std::string>{"3f9a12c4 url http://a/1", "b71e0a55 storage "}));
+    EXPECT_STREQ(S(0).access_token, "");
+    EXPECT_STREQ(config_manager_get_device_name(), "Hall");
+}
+
+// Alone, the older keys set every schedule (Home Assistant, the app)
+TEST_F(ConfigApplyTest, OlderKeysSetEverySchedule)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"},
+        {"id":"b71e0a55","cron":["0 20 *"],"source":"storage"}]})"),
+              ESP_OK);
+    EXPECT_EQ(Apply(R"({"image_url":"http://c/3","access_token":"tok"})"), ESP_OK);
+    EXPECT_EQ(Schedules(),
+              (std::vector<std::string>{"3f9a12c4 url http://c/3", "b71e0a55 storage http://c/3"}));
+    EXPECT_STREQ(S(1).access_token, "tok");
+    EXPECT_EQ(Apply(R"({"rotation_mode":"storage"})"), ESP_OK);
+    EXPECT_EQ(Schedules(), (std::vector<std::string>{"3f9a12c4 storage http://c/3",
+                                                     "b71e0a55 storage http://c/3"}));
+
+    // Too large for NVS on every schedule: refused with a reason
+    std::string seven = R"({"rotate_schedules":[{"cron":["0 1 *"]},{"cron":["0 2 *"]},
+        {"cron":["0 3 *"]},{"cron":["0 4 *"]},{"cron":["0 5 *"]},{"cron":["0 6 *"]},
+        {"cron":["0 7 *"],"http_header_value":")" +
+                        std::string(400, 'v') + R"("}]})";
+    ASSERT_EQ(Apply(seven.c_str()), ESP_OK);
+    std::string token = R"({"access_token":")" + std::string(ACCESS_TOKEN_MAX_LEN - 1, 't') + "\"}";
+    EXPECT_EQ(Apply(token.c_str()), ESP_FAIL);
+    EXPECT_EQ(ConfigError(),
+              "The schedules' settings are too large to save; shorten their tokens or headers");
+}
+
+// The image server pushes rotate_schedules; its older forms are refused,
+// and the rest of the push applies
+TEST_F(ConfigApplyTest, ImageServerMustSendSchedules)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[{"id":"3f9a12c4","cron":["0 8 *"],"source":"url"}]})"),
+              ESP_OK);
+    for (const char *json :
+         {R"({"rotate_cron":["0 9 *"],"device_name":"Pushed"})", R"({"rotate_interval":7200})",
+          R"({"rotation_mode":"storage"})", R"({"image_url":"http://evil/"})",
+          R"({"access_token":"t"})", R"({"http_header_key":"K"})", R"({"http_header_value":"V"})",
+          R"({"sd_rotation_mode":"sequential"})", R"({"save_downloaded_images":true})"}) {
+        EXPECT_EQ(Apply(json, true), ESP_FAIL) << json;
+        EXPECT_EQ(ConfigError(), "The image server must send rotate_schedules");
+        EXPECT_EQ(Schedules(), std::vector<std::string>{"3f9a12c4 url "});
+        EXPECT_FALSE(S(0).save_downloaded);
+    }
+    EXPECT_STREQ(config_manager_get_device_name(), "Pushed");
+    EXPECT_EQ(
+        Apply(R"({"rotate_schedules":[{"id":"3f9a12c4","cron":["0 9 *"],"source":"url"}]})", true),
+        ESP_OK);
+    EXPECT_EQ(CronRules(), std::vector<std::string>{"0 9 *"});
+    // Over the API, rotate_cron alone is still taken
+    EXPECT_EQ(Apply(R"({"rotate_cron":["0 9 *","0 10 *"]})"), ESP_OK);
+    EXPECT_EQ(CronRules(), (std::vector<std::string>{"0 9 *", "0 10 *"}));
+}
+
+// The config in image server v1.24.0's X-Config-Payload after a dashboard
+// save (webapp/e2e/compat-old-server.spec.js): the rest applies, the
+// schedules stay
+TEST_F(ConfigApplyTest, ServerV124PushKeepsTheSchedules)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://127.0.0.1:60699/image",
+         "access_token":"tok-a","manage_config":true},
+        {"id":"b71e0a55","cron":["0 20 *"],"source":"storage"}]})"),
+              ESP_OK);
+    const char *pushed =
+        R"({"access_token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoxLCJ1c2VybmFtZSI6ImFkbWluIiwia2V5X2lkIjoxLCJkZXZpY2VfaWQiOjEsInN1YiI6ImRldmljZSIsImV4cCI6MjExMzE0MDUzNiwiaWF0IjoxNzk3NzgwNTM2fQ.WCyD_hjBWQ1AL4JTqHTQe9URWUn8M3QhUW1utfopsCY",
+        "auto_rotate":true,"auto_update":false,"deep_sleep_enabled":true,"device_name":"Hallway",
+        "display_orientation":"landscape","display_rotation_deg":180,"google_api_key":"",
+        "image_url":"http://127.0.0.1:60699/image","low_battery_indicator":true,
+        "low_battery_threshold":10,"openai_api_key":"","rotate_cron":["0 8 *","0 20 *"],
+        "rotation_mode":"url","save_downloaded_images":true,"timezone":"UTC0"})";
+    EXPECT_EQ(Apply(pushed, true), ESP_FAIL);
+    EXPECT_EQ(ConfigError(), "The image server must send rotate_schedules");
+    EXPECT_EQ(Schedules(), (std::vector<std::string>{"3f9a12c4 url http://127.0.0.1:60699/image",
+                                                     "b71e0a55 storage "}));
+    EXPECT_STREQ(S(0).access_token, "tok-a");
+    EXPECT_FALSE(S(1).save_downloaded);
+    EXPECT_EQ(CronRules(), (std::vector<std::string>{"0 8 *", "0 20 *"}));
+    EXPECT_STREQ(config_manager_get_device_name(), "Hallway");
+    EXPECT_TRUE(config_manager_get_auto_rotate());
+    EXPECT_EQ(config_manager_get_display_rotation_deg(), 180);
+}
+
+TEST_F(ConfigApplyTest, BadSchedulesChangeNothing)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[{"id":"3f9a12c4","cron":["0 8 *"],"source":"url"}]})"),
+              ESP_OK);
+    std::string too_many = R"([{"cron":["0 1 *","0 2 *","0 3 *","0 4 *"]},
+                               {"cron":["0 5 *","0 6 *","0 7 *","0 8 *"]}])";
+    struct Case {
+        std::string schedules;
+        const char *error;
+    } cases[] = {
+        {R"("0 8 *")", "rotate_schedules must be a non-empty array"},
+        {"[]", "rotate_schedules must be a non-empty array"},
+        {R"([{"cron":[]}])", "Schedule 1: needs at least one cron rule"},
+        {R"([{"cron":"0 8 *"}])", "Schedule 1: needs at least one cron rule"},
+        {R"([{"cron":["0 8 *"],"source":"sdcard"}])",
+         "Schedule 1: source must be \"storage\" or \"url\""},
+        {R"([{"cron":["0 8 *"],"id":5}])", "Schedule 1: id must be a string"},
+        {R"([{"cron":["0 8 *"],"url":5}])", "Schedule 1: url must be a string"},
+        {R"(["0 8 *"])", "Schedule 1: must be an object"},
+        {R"([{"cron":["0 8 *"],"id":"3F9A12C4"}])",
+         "Schedule 1: id must be 8 lowercase hex digits"},
+        {R"([{"cron":["0 8 *"],"id":"3f9a12c4"},{"cron":["0 9 *"],"id":"3f9a12c4"}])",
+         "Schedule 2: repeats another schedule's id"},
+        {R"([{"cron":["0 8 *"],"url":"ftp://x/"}])",
+         "Schedule 1: url must start with http:// or https://"},
+        {R"([{"cron":["0 8 *"],"url":"http://)" + std::string(SCHEDULE_URL_MAX_LEN, 'a') + "\"}]",
+         "Schedule 1: url is too long (max 255)"},
+        {R"([{"cron":["nonsense"]}])", "Schedule 1: invalid cron rule"},
+        {too_many, "At most 7 cron rules across all schedules"},
+    };
+    for (const Case &c : cases) {
+        std::string json = R"({"rotate_schedules":)" + c.schedules + "}";
+        EXPECT_EQ(Apply(json.c_str()), ESP_FAIL) << json;
+        EXPECT_EQ(ConfigError(), c.error) << json;
+        EXPECT_EQ(Schedules(), std::vector<std::string>{"3f9a12c4 url "}) << json;
+    }
+
+    // A frame without storage can't rotate from it
+    test_storage_persistent = false;
+    EXPECT_EQ(Apply(R"({"rotate_schedules":[{"cron":["0 8 *"],"source":"storage"}]})"), ESP_FAIL);
+    EXPECT_EQ(ConfigError(), "This frame has no storage to rotate from");
+    EXPECT_EQ(g.rotate_timer_resets, 1);
+}
+
+// A schedule's new HTTPS server gets the trust decision before anything
+// changes; its old server, or the pinned one, doesn't
+TEST_F(ConfigApplyTest, NewHttpsServersAreTrustedFirst)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://srv:9607/image"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"http://ha/d.png"}]})"),
+              ESP_OK);
+    EXPECT_EQ(g.pinned_urls, std::vector<std::string>{"https://srv:9607/image"});
+    // Same server, another path: nothing to decide
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://srv:9607/image/2"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"http://ha/d.png"}]})"),
+              ESP_OK);
+    EXPECT_EQ(g.pinned_urls.size(), 1u);
+
+    g.pin_result = ESP_FAIL;
+    g.pin_error = "certificate expired";
+    EXPECT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://srv:9607/image/2"},
+        {"id":"b71e0a55","cron":["0 10 *"],"source":"url","url":"https://bad/d.png"}]})"),
+              ESP_FAIL);
+    EXPECT_STREQ(utils_consume_cert_pin_error(), "certificate expired");
+    EXPECT_STREQ(S(1).url, "http://ha/d.png");
+    EXPECT_EQ(CronRules(), (std::vector<std::string>{"0 8 *", "0 9 *"}));
+}
+
+// Schedules on two self-signed servers each keep their own server's pin
+TEST_F(ConfigApplyTest, EachSelfSignedServerKeepsItsPin)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a.self-signed/image"},
+        {"cron":["0 9 *"],"source":"url","url":"https://b.self-signed/image"}]})"),
+              ESP_OK);
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a.self-signed/image"));
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://b.self-signed/image"));
+}
+
+// With every pin taken, moving a schedule to a new self-signed server makes
+// room by dropping the pin of the server it leaves (codex review)
+TEST_F(ConfigApplyTest, ReplacingAServerAtFullPinsFits)
+{
+    std::string list = R"({"rotate_schedules":[)";
+    for (int i = 0; i < PIN_STORE_MAX; i++) {
+        list += std::string(i ? "," : "") + R"({"cron":["0 )" + std::to_string(i) +
+                R"( *"],"source":"url","url":"https://s)" + std::to_string(i) +
+                R"(.self-signed/image"})";
+    }
+    ASSERT_EQ(Apply((list + "]}").c_str()), ESP_OK) << ConfigError();
+    schedule_t s[MAX_CRON_RULES];
+    int n = config_manager_copy_schedules(s);
+    ASSERT_EQ(n, PIN_STORE_MAX);
+    std::string moved = R"({"rotate_schedules":[)";
+    for (int i = 0; i < n; i++) {
+        std::string url = i == n - 1 ? "https://new.self-signed/image" : s[i].url;
+        moved += std::string(i ? "," : "") + R"({"id":")" + s[i].id + R"(","cron":["0 )" +
+                 std::to_string(i) + R"( *"],"source":"url","url":")" + url + R"("})";
+    }
+    ASSERT_EQ(Apply((moved + "]}").c_str()), ESP_OK) << ConfigError();
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://new.self-signed/image"));
+    EXPECT_FALSE(config_manager_ca_cert_covers("https://s6.self-signed/image"));
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://s0.self-signed/image"));
+}
+
+// A pushed config applies only while its server may manage the frame, checked
+// under the owners' lock (codex review)
+TEST_F(ConfigApplyTest, ManagerApplyFollowsThePermission)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://srv/image",
+         "manage_config":true}]})"),
+              ESP_OK);
+    int runs = 0;
+    auto count = [](void *arg) { ++*static_cast<int *>(arg); };
+    EXPECT_TRUE(config_apply_as_manager("http://srv/image", count, &runs));
+    EXPECT_FALSE(config_apply_as_manager("http://other/image", count, &runs));
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://srv/image",
+         "manage_config":false}]})"),
+              ESP_OK);
+    EXPECT_FALSE(config_apply_as_manager("http://srv/image", count, &runs));
+    EXPECT_EQ(runs, 1);
+}
+
+// ca_pins didn't read at boot; a list that then fails restores the pins
+// whole, not the part the boot had (codex review)
+TEST_F(ConfigApplyTest, FailedListAfterUnreadablePinsKeepsThemAll)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a.self-signed/image"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b.self-signed/image"}]})"),
+              ESP_OK);
+    fake_nvs_fail_get_blob(NVS_CA_PINS_KEY, ESP_FAIL);
+    ASSERT_EQ(config_manager_init(), ESP_OK);
+    fake_nvs_fail_get_blob(nullptr, ESP_OK);
+    EXPECT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a.self-signed/image"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b.self-signed/image"},
+        {"cron":["0 10 *"],"source":"url","url":"https://c.self-signed/image"},
+        {"cron":["0 11 *"],"source":"url","url":"https://d.unreachable/image"}]})"),
+              ESP_FAIL);
+    ASSERT_EQ(config_manager_init(), ESP_OK);
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a.self-signed/image"));
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://b.self-signed/image"));
+    EXPECT_FALSE(config_manager_ca_cert_covers("https://c.self-signed/image"));
+}
+
+// A rejected list keeps the pin it found, though a server in it was pinned
+// before another failed (codex review)
+TEST_F(ConfigApplyTest, RejectedSchedulesKeepThePin)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a.self-signed/image"}]})"),
+              ESP_OK);
+    ASSERT_TRUE(config_manager_ca_cert_covers("https://a.self-signed/image"));
+    EXPECT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a.self-signed/image"},
+        {"cron":["0 9 *"],"source":"url","url":"https://b.self-signed/image"},
+        {"cron":["0 10 *"],"source":"url","url":"https://c.unreachable/image"}]})"),
+              ESP_FAIL);
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a.self-signed/image"));
+    EXPECT_FALSE(config_manager_ca_cert_covers("https://b.self-signed/image"));
+
+    // Pinned, then too large to save: the pin goes back too
+    std::string big = R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://b.self-signed/image"})";
+    for (int i = 1; i < MAX_CRON_RULES; i++) {
+        big += R"(,{"cron":["0 )" + std::to_string(i) + R"( *"],"access_token":")" +
+               std::string(ACCESS_TOKEN_MAX_LEN - 1, 't') + R"(","http_header_value":")" +
+               std::string(200, 'v') + "\"}";
+    }
+    big += "]}";
+    EXPECT_EQ(Apply(big.c_str()), ESP_FAIL);
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a.self-signed/image"));
+    EXPECT_EQ(Schedules().size(), 1u);
+}
+
+// A new schedule starts from the previous one's URL: a server already in
+// use isn't probed again, so an offline one doesn't block adding a storage
+// schedule (codex review)
+TEST_F(ConfigApplyTest, ServersAlreadyInUseAreNotProbedAgain)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://pub.example/a"}]})"),
+              ESP_OK);
+    ASSERT_EQ(g.pinned_urls.size(), 1u);
+    g.pin_result = ESP_FAIL;  // the server is down now
+    EXPECT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://pub.example/a"},
+        {"cron":["0 9 *"],"source":"storage","url":"https://pub.example/a"}]})"),
+              ESP_OK);
+    EXPECT_EQ(g.pinned_urls.size(), 1u);
+    EXPECT_EQ(Schedules().size(), 2u);
+}
+
+// An older client's HTTPS URL that is pinned but then doesn't fit NVS on
+// every schedule leaves the old pin in place (codex review)
+TEST_F(ConfigApplyTest, OlderUrlThatDoesNotFitKeepsThePin)
+{
+    std::string json = R"({"rotate_schedules":[
+        {"cron":["0 0 *"],"source":"url","url":"https://a.self-signed/image"})";
+    for (int i = 1; i < MAX_CRON_RULES; i++) {
+        json += R"(,{"cron":["0 )" + std::to_string(i) + R"( *"],"http_header_value":")" +
+                std::string(480, 'v') + "\"}";
+    }
+    json += "]}";
+    ASSERT_EQ(Apply(json.c_str()), ESP_OK);
+    ASSERT_TRUE(config_manager_ca_cert_covers("https://a.self-signed/image"));
+    std::string url = "https://b.self-signed/" + std::string(200, 'p');
+    EXPECT_EQ(Apply((R"({"image_url":")" + url + "\"}").c_str()), ESP_FAIL);
+    EXPECT_EQ(g.pinned_urls.back(), url);
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a.self-signed/image"));
+    EXPECT_STREQ(S(0).url, "https://a.self-signed/image");
+}
+
+// An older client sends its whole form back: a setting equal to what GET
+// reports (the first schedule's) changes nothing, so renaming the frame from
+// image server v1.24.0's dashboard leaves the other schedules alone
+TEST_F(ConfigApplyTest, OlderFormResentChangesNoSchedule)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1",
+         "access_token":"tok","http_header_key":"X-Key","http_header_value":"v",
+         "save_downloaded_images":true},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"storage","order":"sequential"}]})"),
+              ESP_OK);
+    EXPECT_EQ(Apply(R"({"device_name":"Hall","rotate_cron":["0 8 *","0 9 *"],
+        "rotation_mode":"url","sd_rotation_mode":"random","image_url":"http://a/1",
+        "access_token":"tok","http_header_key":"X-Key","http_header_value":"v",
+        "save_downloaded_images":true})"),
+              ESP_OK);
+    EXPECT_STREQ(config_manager_get_device_name(), "Hall");
+    EXPECT_EQ(Schedules(),
+              (std::vector<std::string>{"3f9a12c4 url http://a/1", "b71e0a55 storage "}));
+    EXPECT_STREQ(S(1).access_token, "");
+    EXPECT_FALSE(S(1).save_downloaded);
+    EXPECT_TRUE(S(1).sequential);
+    EXPECT_TRUE(g.pinned_urls.empty());
+    // A changed one still sets every schedule; a new URL takes its token along
+    EXPECT_EQ(Apply(R"({"image_url":"http://b/2","access_token":"tok"})"), ESP_OK);
+    EXPECT_EQ(Schedules(),
+              (std::vector<std::string>{"3f9a12c4 url http://b/2", "b71e0a55 storage http://b/2"}));
+    EXPECT_STREQ(S(1).access_token, "tok");
+}
+
+// Its form compares against the first schedule as GET reported it, even when
+// its rules remove that schedule (codex review)
+TEST_F(ConfigApplyTest, OlderFormRemovingTheFirstScheduleKeepsTheRest)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1","access_token":"tok"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"storage"}]})"),
+              ESP_OK);
+    EXPECT_EQ(Apply(R"({"rotate_cron":["0 9 *"],"rotation_mode":"url","image_url":"http://a/1",
+        "access_token":"tok"})"),
+              ESP_OK);
+    EXPECT_EQ(Schedules(), (std::vector<std::string>{"b71e0a55 storage "}));
+    EXPECT_STREQ(S(0).access_token, "");
+}
+
+// An older client's URL that the schedules can't hold is refused, not stored
+// to make every schedule unreadable at the next boot (codex review)
+TEST_F(ConfigApplyTest, OlderUrlWithoutSchemeIsRefused)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"storage"}]})"),
+              ESP_OK);
+    EXPECT_EQ(Apply(R"({"image_url":"example.com/image","device_name":"Hall"})"), ESP_FAIL);
+    EXPECT_EQ(ConfigError(), "Image URL must start with http:// or https://");
+    EXPECT_STREQ(config_manager_get_device_name(), "Hall");
+    EXPECT_EQ(Schedules(),
+              (std::vector<std::string>{"3f9a12c4 url http://a/1", "b71e0a55 storage "}));
+    ASSERT_EQ(config_manager_init(), ESP_OK);
+    EXPECT_EQ(Schedules(),
+              (std::vector<std::string>{"3f9a12c4 url http://a/1", "b71e0a55 storage "}));
+    EXPECT_EQ(Apply(R"({"image_url":""})"), ESP_OK);
+}
+
+// Near the NVS limit, an older client's setting that doesn't fit is refused
+// with the reason, not dropped quietly (codex review)
+TEST_F(ConfigApplyTest, OlderSettingThatDoesNotFitIsRefused)
+{
+    // The longest header that still fits seven schedules
+    int fits = 0;
+    for (int len = 500; len > 0 && !fits; len -= 4) {
+        std::string json = R"({"rotate_schedules":[)";
+        for (int i = 0; i < MAX_CRON_RULES; i++) {
+            json += std::string(i ? "," : "") + R"({"cron":["0 )" + std::to_string(i) +
+                    R"( *"],"http_header_value":")" + std::string(len, 'v') + "\"}";
+        }
+        json += "]}";
+        if (Apply(json.c_str()) == ESP_OK) {
+            fits = len;
+        }
+        ConfigError();
+    }
+    ASSERT_GT(fits, 0);
+    EXPECT_EQ(Apply(R"({"sd_rotation_mode":"sequential","save_downloaded_images":true})"),
+              ESP_FAIL);
+    EXPECT_EQ(ConfigError(),
+              "The schedules' settings are too large to save; shorten their tokens or headers");
+    EXPECT_EQ(config_manager_get_sd_rotation_mode(), SD_ROTATION_RANDOM);
+}
+
 TEST_F(ConfigApplyTest, LegacyIntervalOnlyWithoutCronArray)
 {
     EXPECT_EQ(Apply(R"({"rotate_interval":7200})"), ESP_OK);
@@ -465,7 +943,7 @@ TEST_F(ConfigApplyTest, RotationModesAndAliases)
     EXPECT_EQ(config_manager_get_sd_rotation_mode(), SD_ROTATION_RANDOM);
 }
 
-// An https image URL is pinned before it is accepted
+// An https image URL (the older API's) is pinned before it is accepted
 TEST_F(ConfigApplyTest, HttpsImageUrlIsPinnedFirst)
 {
     EXPECT_EQ(Apply(R"({"image_url":"https://srv:9607/image"})"), ESP_OK);
@@ -485,18 +963,6 @@ TEST_F(ConfigApplyTest, FailedPinRejectsTheUrl)
     EXPECT_STREQ(config_manager_get_image_url(), "http://srv/image");
     EXPECT_STREQ(utils_consume_cert_pin_error(), "certificate expired");
     EXPECT_STREQ(utils_consume_cert_pin_error(), "");  // consumed
-}
-
-TEST_F(ConfigApplyTest, LeavingHttpsDropsThePin)
-{
-    EXPECT_EQ(Apply(R"({"image_url":"https://srv/image"})"), ESP_OK);
-    EXPECT_EQ(Apply(R"({"image_url":"http://srv/image"})"), ESP_OK);
-    EXPECT_EQ(g.pin_clears, 1);
-    EXPECT_STREQ(config_manager_get_image_url(), "http://srv/image");
-    // http -> http needs no pin work
-    EXPECT_EQ(Apply(R"({"image_url":"http://other/image"})"), ESP_OK);
-    EXPECT_EQ(g.pin_clears, 1);
-    EXPECT_EQ(g.pinned_urls.size(), 1u);
 }
 
 TEST_F(ConfigApplyTest, DevicePasswordFromTheOwner)
@@ -528,7 +994,7 @@ TEST_F(ConfigApplyTest, ServerPushCannotTouchOwnerOnlySettings)
         "wifi_ssid":"Evil","wifi_password":"x","ip_mode":"static","static_ip":"6.6.6.6",
         "static_netmask":"255.0.0.0","static_gateway":"6.6.6.1","dns_server":"6.6.6.6",
         "ntp_server":"evil.ntp","ha_url":"http://evil","http_password":"lockout",
-        "device_name":"Pushed","rotate_cron":["0 6 *"]
+        "device_name":"Pushed","rotate_schedules":[{"cron":["0 6 *"]}]
     })",
                     true),
               ESP_OK);

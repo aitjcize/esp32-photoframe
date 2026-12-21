@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import {
   getPreset,
   getPresetOptions,
@@ -7,7 +7,14 @@ import {
   getDefaultParams,
 } from "@aitjcize/epaper-image-convert";
 import { validateTimezone } from "../utils/timezone";
+import { SCHEDULE_SETTINGS } from "../utils/cron";
 import { useAppStore } from "./app";
+
+// The pinned servers; firmware before per-server pins reports its one
+export function pinnedServers(data) {
+  if (Array.isArray(data.ca_cert_servers)) return data.ca_cert_servers;
+  return data.ca_cert_set && data.ca_cert_server ? [data.ca_cert_server] : [];
+}
 
 export const useSettingsStore = defineStore("settings", () => {
   const API_BASE = "";
@@ -41,13 +48,17 @@ export const useSettingsStore = defineStore("settings", () => {
     wifiMode: "sta",
     // Auto Rotate
     autoRotate: true,
-    rotateCron: ["0 */12 *"],
+    // Each schedule (#180): { id, cron: [rules], ...SCHEDULE_SETTINGS }; a
+    // frame with them keeps every source setting there
+    rotateSchedules: [{ id: "", cron: ["0 */12 *"], ...SCHEDULE_SETTINGS }],
     rotationMode: "storage",
     // Auto Rotate - SDCARD
     sdRotationMode: "random",
     // Auto Rotate - URL
     imageUrl: "",
     caCertSet: false,
+    caCertServer: "", // a URL on the first pinned server
+    caCertServers: [], // a URL on each pinned server
     lastFetchError: "",
     accessToken: "",
     // Write-only: the device reports only whether a password is set, never the
@@ -77,6 +88,8 @@ export const useSettingsStore = defineStore("settings", () => {
 
   // Original config from server (for change detection)
   const originalConfig = ref({});
+  // Whether the frame reports rotate_schedules (#180), or only rotate_cron
+  const frameSchedules = ref(true);
 
   // The time zone rule as the device last reported or accepted it, so the UI
   // can tell a rule the user edited from one it merely loaded.
@@ -195,15 +208,28 @@ export const useSettingsStore = defineStore("settings", () => {
       // Parse config into UI-friendly format
       deviceSettings.value.autoRotate = data.auto_rotate || false;
 
-      // Rotation schedule: array of cron rules (fall back to the default).
-      deviceSettings.value.rotateCron =
+      // Rotation schedules, else a schedule per rule of rotate_cron, else the default
+      const rules =
         Array.isArray(data.rotate_cron) && data.rotate_cron.length
           ? data.rotate_cron
           : ["0 */12 *"];
+      deviceSettings.value.rotateSchedules =
+        Array.isArray(data.rotate_schedules) && data.rotate_schedules.length
+          ? JSON.parse(JSON.stringify(data.rotate_schedules))
+          : rules.map((r) => ({ id: "", cron: [r], ...SCHEDULE_SETTINGS }));
+      // An older firmware without them: unchanged schedules aren't sent
+      frameSchedules.value = Array.isArray(data.rotate_schedules);
+      if (!frameSchedules.value) {
+        originalConfig.value.rotate_schedules = JSON.parse(
+          JSON.stringify(deviceSettings.value.rotateSchedules)
+        );
+      }
 
       deviceSettings.value.displayRotationDeg = data.display_rotation_deg ?? 180;
       deviceSettings.value.imageUrl = data.image_url || "";
       deviceSettings.value.caCertSet = data.ca_cert_set || false;
+      deviceSettings.value.caCertServer = data.ca_cert_server || "";
+      deviceSettings.value.caCertServers = pinnedServers(data);
       deviceSettings.value.lastFetchError = data.last_fetch_error || "";
       deviceSettings.value.deepSleepEnabled = data.deep_sleep_enabled !== false;
       deviceSettings.value.lowBatteryIndicator = data.low_battery_indicator !== false;
@@ -282,11 +308,31 @@ export const useSettingsStore = defineStore("settings", () => {
     return { value: httpPassword };
   }
 
+  // The device-wide source settings of a frame before #180; a frame with
+  // schedules keeps them per schedule
+  const LEGACY_SOURCE_KEYS = [
+    "rotation_mode",
+    "sd_rotation_mode",
+    "image_url",
+    "save_downloaded_images",
+    "access_token",
+    "http_header_key",
+    "http_header_value",
+  ];
+
   // The form's fields as /api/config names them
   function formConfig() {
+    const config = formFields();
+    if (frameSchedules.value) {
+      for (const key of LEGACY_SOURCE_KEYS) delete config[key];
+    }
+    return config;
+  }
+
+  function formFields() {
     return {
       auto_rotate: deviceSettings.value.autoRotate,
-      rotate_cron: deviceSettings.value.rotateCron,
+      rotate_schedules: deviceSettings.value.rotateSchedules,
       display_rotation_deg: deviceSettings.value.displayRotationDeg,
       rotation_mode: deviceSettings.value.rotationMode,
       sd_rotation_mode: deviceSettings.value.sdRotationMode,
@@ -329,7 +375,7 @@ export const useSettingsStore = defineStore("settings", () => {
     }
 
     // Compare with original config and only send changed fields.
-    // Arrays (rotate_cron) need a value comparison, not reference equality.
+    // Arrays (rotate_schedules) need a value comparison, not reference equality.
     const changedFields = {};
     for (const key in currentConfig) {
       const cur = currentConfig[key];
@@ -341,6 +387,10 @@ export const useSettingsStore = defineStore("settings", () => {
       if (differs) {
         changedFields[key] = cur;
       }
+    }
+    // An older firmware knows only rotate_cron
+    if (changedFields.rotate_schedules && !frameSchedules.value) {
+      changedFields.rotate_cron = changedFields.rotate_schedules.flatMap((s) => s.cron);
     }
     // Static mode checks the stored netmask, which may only be the form's
     // default on a frame that never had one
@@ -642,8 +692,15 @@ export const useSettingsStore = defineStore("settings", () => {
     }
   }
 
+  // The schedule URLs the frame has saved, which it may be asked to trust
+  const savedScheduleUrls = computed(() =>
+    (originalConfig.value.rotate_schedules || []).map((s) => s.url).filter(Boolean)
+  );
+
   return {
     activeSettingsTab,
+    frameSchedules,
+    savedScheduleUrls,
     params,
     deviceSettings,
     savedTimezone,

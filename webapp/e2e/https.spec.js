@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, FRAME_URL, test } from "./support/fixtures.js";
+import { expect, FRAME_URL, pinAtRisk, test } from "./support/fixtures.js";
 import { startDns, TEST_DOMAIN } from "./support/dns.mjs";
 import {
   FRAME_SERIAL,
@@ -31,7 +31,14 @@ test.describe("HTTPS from the real frame @device", () => {
   let keepAlive;
   let heartbeat;
   // What the suite changes, and puts back
-  const SETTINGS = ["image_url", "ha_url", "rotation_mode", "save_downloaded_images"];
+  // rotate_schedules holds each schedule's own source settings (#180)
+  const SETTINGS = [
+    "image_url",
+    "ha_url",
+    "rotation_mode",
+    "save_downloaded_images",
+    "rotate_schedules",
+  ];
 
   // Waits out a cold boot's update check, which starts up to 15 s after the
   // frame answers (the saved status can't tell). False if it never ends.
@@ -57,8 +64,8 @@ test.describe("HTTPS from the real frame @device", () => {
     const res = await request.get("/api/config");
     original = await res.json();
     test.skip(
-      original.image_url.startsWith("https://"),
-      "the frame's own image URL is HTTPS: its pinned certificate couldn't be put back"
+      pinAtRisk(original),
+      "the frame has an HTTPS source or a pin: its certificate couldn't be put back"
     );
     // Auto-sleep would take the frame away between tests. Its own request
     // context: the one beforeAll gets is gone when it returns.

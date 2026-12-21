@@ -184,7 +184,7 @@ export function defaultPalette() {
   };
 }
 
-export function defaultConfig() {
+export function defaultConfig(hasStorage = true) {
   return {
     device_name: "PhotoFrame",
     device_id: "aabbccddeeff",
@@ -202,10 +202,29 @@ export function defaultConfig() {
     auto_update: false,
     auto_rotate: true,
     rotate_cron: ["0 */12 *"],
+    // The built-in schedule's fixed id (config_manager.c); the keys below it
+    // are the first schedule's
+    rotate_schedules: [
+      {
+        id: "00000000",
+        cron: ["0 */12 *"],
+        // Without storage a fresh frame fetches its URL
+        source: hasStorage ? "storage" : "url",
+        order: "random",
+        url: "",
+        access_token: "",
+        http_header_key: "",
+        http_header_value: "",
+        save_downloaded_images: true,
+        manage_config: false,
+      },
+    ],
     rotation_mode: "storage",
     sd_rotation_mode: "random",
     image_url: "",
     ca_cert_set: false,
+    ca_cert_server: "",
+    ca_cert_servers: [],
     last_fetch_error: "",
     access_token: "",
     http_header_key: "",
@@ -266,7 +285,7 @@ export function createState(profileName = "e1002") {
       usb_connected: false,
       battery_connected: true,
     },
-    config: defaultConfig(),
+    config: defaultConfig(hasStorage),
     // Write-only: GET /api/config reports only http_auth_enabled
     httpPassword: "",
     processing: defaultProcessing(profile.display_type),

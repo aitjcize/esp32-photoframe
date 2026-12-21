@@ -6,12 +6,17 @@
 #include <time.h>
 
 #include "board_hal.h"
+#include "cJSON.h"
 #include "config.h"
+#include "download_name.h"
 #include "esp_log.h"
+#include "esp_random.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "nvs.h"
+#include "pin_store.h"
 #include "storage.h"
+#include "url_util.h"
 
 static const char *TAG = "config_manager";
 
@@ -49,28 +54,52 @@ static char http_password[HTTP_PASSWORD_MAX_LEN] = {0};
 
 // Auto Rotate
 static bool auto_rotate_enabled = false;
+// The schedules (#180), allocated once at init so a pointer from
+// config_manager_get_schedules() stays valid
+static schedule_t *scheds = NULL;
+static int sched_count = 0;
+static SemaphoreHandle_t sched_lock;
+static SemaphoreHandle_t write_lock;
+// Their rules in order: rotate_cron
 static char cron_rules_store[MAX_CRON_RULES][CRON_RULE_MAX_LEN] = {{0}};
 static int cron_rule_count = 0;
+_Static_assert(SCHEDULE_MAX_RULES == MAX_CRON_RULES, "the rule budget is the schedules'");
+_Static_assert(SCHEDULE_RULE_MAX_LEN == CRON_RULE_MAX_LEN, "a schedule's rule is a cron rule");
+_Static_assert(SCHEDULE_URL_MAX_LEN == IMAGE_URL_MAX_LEN, "a schedule URL is an image URL");
+_Static_assert(SCHEDULE_TOKEN_MAX_LEN == ACCESS_TOKEN_MAX_LEN, "a schedule token is a token");
+_Static_assert(SCHEDULE_HEADER_KEY_MAX_LEN == HTTP_HEADER_KEY_MAX_LEN, "same header key");
+_Static_assert(SCHEDULE_HEADER_VALUE_MAX_LEN == HTTP_HEADER_VALUE_MAX_LEN, "same header value");
 
-static rotation_mode_t rotation_mode = ROTATION_MODE_STORAGE;  // Resolved during init
+// The schedule of a frame that never saved one, or came from firmware before
+// schedules; unsaved, so its id must not change across boots
+#define DEFAULT_SCHEDULE_ID "00000000"
 
 // Auto Rotate - storage
-static sd_rotation_mode_t sd_rotation_mode = SD_ROTATION_RANDOM;
 static int32_t last_index = -1;
 
 // Auto Rotate - URL
-static char image_url[IMAGE_URL_MAX_LEN] = {0};
 // The rotation task reads the pinned cert while the HTTP task may replace it,
 // so these three move together under the lock; the buffer never leaves this file.
 static SemaphoreHandle_t ca_cert_lock;
-static uint8_t *ca_cert_der = NULL;  // DER, heap-allocated
-static size_t ca_cert_der_len = 0;
+static pin_store_t pins;  // one pinned certificate per server
+static bool pins_unreadable;
+// The pin an older firmware dropped, found while ca_pins didn't read: gone
+// from the pins once they read again
+static char
+    pins_deferred_drop[IMAGE_URL_MAX_LEN];  // ca_pins is stored but couldn't be read this boot
+// The servers a save in progress keeps (keep_n -1: none): only their pins
+// count against the limits; the rest go once its schedules are stored
+static char keep_urls[MAX_CRON_RULES][IMAGE_URL_MAX_LEN];
+static const char *keep_ptrs[MAX_CRON_RULES];
+static int keep_n = -1;
 static uint32_t ca_cert_generation = 0;  // Bumped by every change, see config_manager.h
-static char access_token[ACCESS_TOKEN_MAX_LEN] = {0};
-static char http_header_key[HTTP_HEADER_KEY_MAX_LEN] = {0};
-static char http_header_value[HTTP_HEADER_VALUE_MAX_LEN] = {0};
-static bool save_downloaded_images = false;
+// The server whose pin ca_cert holds for firmware before schedules
+static char ca_cert_mirror[IMAGE_URL_MAX_LEN] = {0};
+static char legacy_download_scope[DOWNLOAD_SCOPE_LEN + 1];
+static uint32_t ca_cert_mirror_sum;  // its certificate's checksum
+static bool ca_cert_mirror_stale;    // a write to it was cut short
 static char image_etag[HTTP_ETAG_MAX_LEN] = {0};
+static char etag_url[IMAGE_URL_MAX_LEN] = {0};  // the URL image_etag came from
 
 // Home Assistant
 static char ha_url[HA_URL_MAX_LEN] = {0};
@@ -93,56 +122,6 @@ static bool debug_log_enabled = false;
 // Config sync
 static int64_t config_last_updated = 0;
 
-// Fill cron_rules_store from a '\n'-joined string, skipping empty and
-// over-long entries.
-static void cron_load_from_joined(const char *joined)
-{
-    cron_rule_count = 0;
-    if (!joined) {
-        return;
-    }
-    const char *p = joined;
-    while (*p && cron_rule_count < MAX_CRON_RULES) {
-        const char *nl = strchr(p, '\n');
-        size_t len = nl ? (size_t) (nl - p) : strlen(p);
-        if (len > 0 && len < CRON_RULE_MAX_LEN) {
-            memcpy(cron_rules_store[cron_rule_count], p, len);
-            cron_rules_store[cron_rule_count][len] = '\0';
-            cron_rule_count++;
-        }
-        if (!nl) {
-            break;
-        }
-        p = nl + 1;
-    }
-}
-
-static void cron_persist(void)
-{
-    char joined[MAX_CRON_RULES * CRON_RULE_MAX_LEN];
-    joined[0] = '\0';
-    size_t off = 0;
-    for (int i = 0; i < cron_rule_count; i++) {
-        int n = snprintf(joined + off, sizeof(joined) - off, "%s%s", i ? "\n" : "",
-                         cron_rules_store[i]);
-        if (n < 0 || (size_t) n >= sizeof(joined) - off) {
-            break;
-        }
-        off += n;
-    }
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        if (cron_rule_count > 0) {
-            nvs_set_str(nvs_handle, NVS_ROTATE_CRON_KEY, joined);
-        } else {
-            nvs_erase_key(nvs_handle, NVS_ROTATE_CRON_KEY);
-        }
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-}
-
 // Best-effort cron rule for a legacy rotation interval (seconds)
 static void cron_from_legacy_interval(int seconds, char *out, size_t out_len)
 {
@@ -163,29 +142,375 @@ static void cron_from_legacy_interval(int seconds, char *out, size_t out_len)
     }
 }
 
+// Splits a '\n'-joined rotate_cron into normalized rules, skipping empty and
+// over-long ones
+static int split_rules(const char *joined, char (*out)[CRON_RULE_MAX_LEN], int max)
+{
+    int n = 0;
+    const char *p = joined;
+    while (p && *p && n < max) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t) (nl - p) : strlen(p);
+        char rule[CRON_RULE_MAX_LEN];
+        if (len > 0 && len < CRON_RULE_MAX_LEN) {
+            memcpy(rule, p, len);
+            rule[len] = '\0';
+            if (schedule_rule_normalize(rule, out[n], CRON_RULE_MAX_LEN) && out[n][0] != '\0') {
+                n++;
+            }
+        }
+        p = nl ? nl + 1 : NULL;
+    }
+    return n;
+}
+
+static void flatten_rules(void)
+{
+    cron_rule_count = 0;
+    for (int i = 0; i < sched_count; i++) {
+        for (int r = 0; r < scheds[i].n_rules && cron_rule_count < MAX_CRON_RULES; r++) {
+            memcpy(cron_rules_store[cron_rule_count++], scheds[i].rules[r], CRON_RULE_MAX_LEN);
+        }
+    }
+}
+
+// The NVS form of the schedules (cJSON-allocated), or NULL when it is too big
+// for NVS or out of memory
+static char *schedules_store_json(const schedule_t *s, int n, esp_err_t *err)
+{
+    cJSON *arr = schedules_to_json(s, n, false);
+    char *json = arr ? cJSON_PrintUnformatted(arr) : NULL;
+    cJSON_Delete(arr);
+    *err = json ? ESP_OK : ESP_ERR_NO_MEM;
+    if (json && strlen(json) >= SCHEDULE_STORE_MAX_LEN) {
+        ESP_LOGW(TAG, "Schedules need %zu bytes, more than NVS takes", strlen(json));
+        cJSON_free(json);
+        *err = ESP_ERR_INVALID_SIZE;
+        return NULL;
+    }
+    return json;
+}
+
+static uint32_t schedule_rand32(void)
+{
+    return esp_random();
+}
+
+// Saves the schedules, and the first one's settings and every rule under
+// the keys of firmware before schedules, so a rollback runs them
+static esp_err_t mirror_etag(nvs_handle_t h, const char *first_url);
+static uint32_t cert_sum(const uint8_t *der, size_t len);
+static void adopt_legacy_pin(const uint8_t *der, size_t len, bool erased, const char *srv,
+                             const char *legacy_url, bool have_pins, bool replaced);
+static esp_err_t pins_save_locked(const char *first_url, bool pins_first);
+static void drop_unused_pins(const schedule_t *s, int n);
+
+static esp_err_t schedules_persist(const schedule_t *s, int n)
+{
+    esp_err_t json_err;
+    char *json = schedules_store_json(s, n, &json_err);
+    if (!json) {
+        return json_err;
+    }
+    char joined[MAX_CRON_RULES * CRON_RULE_MAX_LEN];
+    joined[0] = '\0';
+    size_t off = 0;
+    for (int i = 0; i < n; i++) {
+        for (int r = 0; r < s[i].n_rules; r++) {
+            int w = snprintf(joined + off, sizeof(joined) - off, "%s%s", off ? "\n" : "",
+                             s[i].rules[r]);
+            if (w > 0 && (size_t) w < sizeof(joined) - off) {
+                off += w;
+            }
+        }
+    }
+    const schedule_t *first = &s[0];
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        // The schedules first, marked as ahead of the older keys until those
+        // are written too, so a power cut in between isn't taken for an older
+        // firmware's edits at the next boot
+        err = nvs_set_u32(h, NVS_ROTATE_MIRROR_PENDING_KEY,
+                          cert_sum((const uint8_t *) json, strlen(json) + 1));
+        if (err == ESP_OK) {
+            err = nvs_set_str(h, NVS_ROTATE_SCHEDULES_KEY, json);
+        }
+        if (err == ESP_OK) {
+            err = nvs_commit(h);
+        }
+        if (err == ESP_OK) {
+            esp_err_t m = nvs_set_str(h, NVS_ROTATE_CRON_KEY, joined);
+            if (m == ESP_OK) {
+                m = nvs_set_u8(
+                    h, NVS_ROTATION_MODE_KEY,
+                    first->source == RULE_SOURCE_URL ? ROTATION_MODE_URL : ROTATION_MODE_STORAGE);
+            }
+            if (m == ESP_OK) {
+                m = nvs_set_u8(h, NVS_SD_ROTATION_MODE_KEY,
+                               first->sequential ? SD_ROTATION_SEQUENTIAL : SD_ROTATION_RANDOM);
+            }
+            if (m == ESP_OK) {
+                m = first->url[0] != '\0' ? nvs_set_str(h, NVS_IMAGE_URL_KEY, first->url)
+                                          : nvs_erase_key(h, NVS_IMAGE_URL_KEY);
+                m = m == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : m;
+            }
+            if (m == ESP_OK) {
+                m = nvs_set_str(h, NVS_ACCESS_TOKEN_KEY, first->access_token);
+            }
+            if (m == ESP_OK) {
+                m = nvs_set_str(h, NVS_HTTP_HEADER_KEY_KEY, first->header_key);
+            }
+            if (m == ESP_OK) {
+                m = nvs_set_str(h, NVS_HTTP_HEADER_VALUE_KEY, first->header_value);
+            }
+            if (m == ESP_OK) {
+                m = nvs_set_u8(h, NVS_SAVE_DOWNLOADED_KEY, first->save_downloaded ? 1 : 0);
+            }
+            if (m == ESP_OK) {
+                m = mirror_etag(h, first->url);
+            }
+            // Left marked when they didn't all land: the next boot rewrites them
+            if (m == ESP_OK) {
+                nvs_erase_key(h, NVS_ROTATE_MIRROR_PENDING_KEY);
+            } else {
+                ESP_LOGW(TAG, "Older keys not all saved; they are rewritten at boot");
+            }
+            nvs_commit(h);
+        }
+        nvs_close(h);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to save the schedules: %s", esp_err_to_name(err));
+    }
+    cJSON_free(json);
+    return err;
+}
+
+// What firmware before schedules stored, read to migrate it, or to take what
+// such a firmware changed after a rollback
+typedef struct {
+    bool has_cron, has_mode, has_sd, has_url, has_token, has_hk, has_hv, has_save;
+    bool url_known;  // has_url, or erased: not a key that failed to read
+    char cron[MAX_CRON_RULES * CRON_RULE_MAX_LEN];
+    uint8_t mode, sd, save;
+    char url[IMAGE_URL_MAX_LEN];
+    char token[ACCESS_TOKEN_MAX_LEN];
+    char hk[HTTP_HEADER_KEY_MAX_LEN];
+    char hv[HTTP_HEADER_VALUE_MAX_LEN];
+} legacy_settings_t;
+
+static bool get_str(nvs_handle_t h, const char *key, char *out, size_t size)
+{
+    size_t len = size;
+    if (nvs_get_str(h, key, out, &len) == ESP_OK) {
+        return true;
+    }
+    out[0] = '\0';
+    return false;
+}
+
+static void legacy_read(nvs_handle_t h, legacy_settings_t *l)
+{
+    l->has_cron = get_str(h, NVS_ROTATE_CRON_KEY, l->cron, sizeof(l->cron));
+    l->has_mode = nvs_get_u8(h, NVS_ROTATION_MODE_KEY, &l->mode) == ESP_OK;
+    l->has_sd = nvs_get_u8(h, NVS_SD_ROTATION_MODE_KEY, &l->sd) == ESP_OK;
+    l->has_url = get_str(h, NVS_IMAGE_URL_KEY, l->url, sizeof(l->url));
+    size_t probe = 0;
+    l->url_known =
+        l->has_url || nvs_get_str(h, NVS_IMAGE_URL_KEY, NULL, &probe) == ESP_ERR_NVS_NOT_FOUND;
+    l->has_token = get_str(h, NVS_ACCESS_TOKEN_KEY, l->token, sizeof(l->token));
+    l->has_hk = get_str(h, NVS_HTTP_HEADER_KEY_KEY, l->hk, sizeof(l->hk));
+    l->has_hv = get_str(h, NVS_HTTP_HEADER_VALUE_KEY, l->hv, sizeof(l->hv));
+    l->has_save = nvs_get_u8(h, NVS_SAVE_DOWNLOADED_KEY, &l->save) == ESP_OK;
+}
+
+// A stored setting that isn't the first schedule's was written by a firmware
+// without schedules: it goes to every schedule, like an old client's write.
+// Returns 1 when anything changed, 0 when not, -1 when out of memory (the
+// rules unchanged).
+static int legacy_apply(const legacy_settings_t *l, schedule_t *s, int *n)
+{
+    // Compared with the first schedule as it was: changed rules may drop it
+    schedule_t *first = malloc(sizeof(*first));
+    if (!first) {
+        return -1;
+    }
+    *first = s[0];
+    bool changed = false;
+    if (l->has_cron) {
+        char rules[MAX_CRON_RULES][CRON_RULE_MAX_LEN];
+        int nr = split_rules(l->cron, rules, MAX_CRON_RULES);
+        bool same = nr == schedules_rule_count(s, *n);
+        for (int i = 0, k = 0; same && i < *n; i++) {
+            for (int r = 0; same && r < s[i].n_rules; r++, k++) {
+                same = strcmp(s[i].rules[r], rules[k]) == 0;
+            }
+        }
+        if (nr > 0 && !same) {
+            const char *ptrs[MAX_CRON_RULES];
+            for (int i = 0; i < nr; i++) {
+                ptrs[i] = rules[i];
+            }
+            int kept = schedules_carry_rules(s, *n, ptrs, nr);
+            if (kept < 0) {
+                // Not saved over: the next boot tries again
+                free(first);
+                return -1;
+            }
+            *n = kept;
+            changed = true;
+        }
+    }
+#define LEGACY_SET(cond, field, value)       \
+    if ((cond) && first->field != (value)) { \
+        for (int i = 0; i < *n; i++) {       \
+            s[i].field = (value);            \
+        }                                    \
+        changed = true;                      \
+    }
+#define LEGACY_SET_STR(cond, field, value)                           \
+    if ((cond) && strcmp(first->field, (value)) != 0) {              \
+        for (int i = 0; i < *n; i++) {                               \
+            snprintf(s[i].field, sizeof(s[i].field), "%s", (value)); \
+        }                                                            \
+        changed = true;                                              \
+    }
+    LEGACY_SET(l->has_mode, source,
+               l->mode == ROTATION_MODE_URL ? RULE_SOURCE_URL : RULE_SOURCE_STORAGE);
+    LEGACY_SET(l->has_sd, sequential, l->sd == SD_ROTATION_SEQUENTIAL);
+    // An older firmware clears the URL by erasing its key; one that failed to
+    // read changes nothing (codex review)
+    LEGACY_SET_STR(l->url_known, url, l->url);
+    LEGACY_SET_STR(l->has_token, access_token, l->token);
+    LEGACY_SET_STR(l->has_hk, header_key, l->hk);
+    LEGACY_SET_STR(l->has_hv, header_value, l->hv);
+    LEGACY_SET(l->has_save, save_downloaded, l->save != 0);
+#undef LEGACY_SET
+#undef LEGACY_SET_STR
+    free(first);
+    return changed ? 1 : 0;
+}
+
+// Whether the stored schedules couldn't be read at boot: the fallback holds
+// only the first schedule's settings, so nothing else may be dropped for it
+static bool scheds_partial;
+
+// Builds the schedules at boot: the stored ones, else (a frame updated from
+// firmware before them, or a fresh one) one holding the older settings
+static void load_schedules(const legacy_settings_t *l, const char *stored, bool unreadable,
+                           bool mirror_pending, bool from_interval, int32_t interval)
+{
+    int n = -1;
+    if (stored) {
+        cJSON *arr = cJSON_Parse(stored);
+        char err[96];
+        n = schedules_from_json(arr, NULL, 0, scheds, MAX_CRON_RULES, err, sizeof(err));
+        cJSON_Delete(arr);
+        if (n < 0) {
+            // Bad, or no memory to parse it: kept for a later boot either way
+            ESP_LOGW(TAG, "Stored schedules unreadable (%s); taking the older settings", err);
+            unreadable = true;
+        }
+    }
+    bool save;
+    if (n > 0 && mirror_pending) {
+        // The older keys lag a save that was cut short: rewritten, not taken
+        save = true;
+    } else if (n > 0) {
+        // Out of memory: nothing taken, nothing saved over
+        save = legacy_apply(l, scheds, &n) > 0;
+    } else {
+        memset(scheds, 0, sizeof(*scheds));
+        n = 1;
+        schedule_t *s = &scheds[0];
+        strcpy(s->id, DEFAULT_SCHEDULE_ID);
+        s->source = storage_has_persistent_storage() ? RULE_SOURCE_STORAGE : RULE_SOURCE_URL;
+        // The old image server pushed config; settings that can't be read
+        // aren't a migration, so their server gets no say
+        s->manage_config = !unreadable && l->has_url && l->url[0] != '\0';
+        // Downloads copies saved so far came from that URL's server
+        if (!unreadable && !stored && l->url[0] != '\0') {
+            download_scope_of(l->url, legacy_download_scope);
+            nvs_handle_t h;
+            if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
+                nvs_set_str(h, NVS_DOWNLOAD_SCOPE0_KEY, legacy_download_scope);
+                nvs_commit(h);
+                nvs_close(h);
+            }
+        }
+        if (from_interval) {
+            cron_from_legacy_interval((int) interval, s->rules[0], CRON_RULE_MAX_LEN);
+            s->n_rules = 1;
+            ESP_LOGI(TAG, "Migrated legacy interval %d s -> cron \"%s\"", (int) interval,
+                     s->rules[0]);
+        } else if (l->has_cron) {
+            s->n_rules = split_rules(l->cron, s->rules, MAX_CRON_RULES);
+        }
+        if (s->n_rules == 0) {
+            // Kept in memory only; saved with the first change
+            s->n_rules = split_rules(DEFAULT_ROTATE_CRON, s->rules, MAX_CRON_RULES);
+        }
+        legacy_apply(l, scheds, &n);
+        // Not over stored schedules this boot couldn't read: the next may
+        save = !unreadable && (l->has_cron || from_interval || stored);
+        if (unreadable) {
+            ESP_LOGW(TAG, "Stored schedules unreadable; running on the older settings");
+        }
+    }
+    scheds_partial = unreadable;
+    sched_count = n;
+    save = schedules_assign_ids(scheds, n, schedule_rand32) || save;
+    flatten_rules();
+    if (save) {
+        schedules_persist(scheds, n);
+    }
+    ESP_LOGI(TAG, "%d schedule(s), %d cron rule(s)", sched_count, cron_rule_count);
+}
+
 esp_err_t config_manager_init(void)
 {
     ESP_LOGI(TAG, "Initializing config manager");
     ca_cert_lock = xSemaphoreCreateMutex();
-    if (!ca_cert_lock) {
+    sched_lock = xSemaphoreCreateMutex();
+    write_lock = xSemaphoreCreateMutex();
+    if (!ca_cert_lock || !sched_lock || !write_lock) {
         return ESP_ERR_NO_MEM;
     }
+    // What the pins are is read below, from nothing
+    pin_store_clear(&pins);
+    pins_unreadable = false;
+    pins_deferred_drop[0] = '\0';
+    keep_n = -1;
 
-    // The schedule is resolved after the read-only handle closes, since
-    // migration or seeding needs a read-write one.
-    char cron_buf[MAX_CRON_RULES * CRON_RULE_MAX_LEN] = {0};
+    // The schedules are built after the read-only handle closes, since
+    // migration needs a read-write one.
+    if (!scheds) {
+        scheds = calloc(MAX_CRON_RULES, sizeof(*scheds));
+    }
+    legacy_settings_t *legacy = calloc(1, sizeof(*legacy));
+    if (!scheds || !legacy) {
+        free(legacy);
+        return ESP_ERR_NO_MEM;
+    }
+    char *stored_scheds = NULL;
+    char legacy_etag[HTTP_ETAG_MAX_LEN] = "";
+    bool stored_unreadable = false;
+    bool cert_replaced = false;      // ca_cert isn't the one this firmware saved
+    bool have_pins = false;          // ca_pins was stored: not a migration
+    uint8_t *legacy_der = NULL;      // ca_cert, which older firmware reads and writes
+    bool legacy_der_erased = false;  // not there at all: not a failed read
+    size_t legacy_der_len = 0;
+    char legacy_srv[IMAGE_URL_MAX_LEN] = "";
+    bool mirror_pending = false;
+    bool pending_stale = false;  // a checksum of schedules never stored
     int32_t legacy_interval = 0;
     bool migrate_legacy_interval = false;
-    bool seed_default_cron = true;
 
     wifi_op_mode = WIFI_OP_MODE_STA;
     hotspot_password[0] = '\0';
     setup_password[0] = '\0';
     hotspot_qr_pending = false;
-
-    // Default when unsaved: storage mode can't be selected without persistent
-    // storage
-    rotation_mode = storage_has_persistent_storage() ? ROTATION_MODE_STORAGE : ROTATION_MODE_URL;
 
     nvs_handle_t nvs_handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs_handle) == ESP_OK) {
@@ -307,35 +632,38 @@ esp_err_t config_manager_init(void)
                      auto_rotate_enabled ? "yes" : "no");
         }
 
-        // Without cron rules, migrate a legacy interval or seed the default
-        size_t cron_len = sizeof(cron_buf);
-        if (nvs_get_str(nvs_handle, NVS_ROTATE_CRON_KEY, cron_buf, &cron_len) == ESP_OK) {
-            cron_load_from_joined(cron_buf);
-            seed_default_cron = false;
-            ESP_LOGI(TAG, "Loaded %d cron rule(s) from NVS", cron_rule_count);
-        } else if (nvs_get_i32(nvs_handle, NVS_ROTATE_INTERVAL_KEY, &legacy_interval) == ESP_OK) {
+        // Schedules, and the settings of firmware before them
+        legacy_read(nvs_handle, legacy);
+        get_str(nvs_handle, NVS_DOWNLOAD_SCOPE0_KEY, legacy_download_scope,
+                sizeof(legacy_download_scope));
+        uint32_t pending = 0;
+        bool has_pending =
+            nvs_get_u32(nvs_handle, NVS_ROTATE_MIRROR_PENDING_KEY, &pending) == ESP_OK;
+        if (!legacy->has_cron &&
+            nvs_get_i32(nvs_handle, NVS_ROTATE_INTERVAL_KEY, &legacy_interval) == ESP_OK) {
             migrate_legacy_interval = true;
-            seed_default_cron = false;
         }
-
-        uint8_t stored_mode = ROTATION_MODE_URL;
-        if (nvs_get_u8(nvs_handle, NVS_ROTATION_MODE_KEY, &stored_mode) == ESP_OK) {
-            rotation_mode = (rotation_mode_t) stored_mode;
-            ESP_LOGI(TAG, "Loaded rotation mode from NVS: %s",
-                     rotation_mode == ROTATION_MODE_URL ? "url" : "storage");
-        } else if (storage_has_persistent_storage()) {
-            ESP_LOGI(TAG, "No rotation mode in NVS, using default for persistent storage: storage");
-        } else {
-            ESP_LOGI(TAG, "No rotation mode in NVS, using default for no-storage: url");
+        // Missing only when NVS says so: one it couldn't read is left as it is
+        size_t sched_len = 0;
+        esp_err_t sched_err = nvs_get_str(nvs_handle, NVS_ROTATE_SCHEDULES_KEY, NULL, &sched_len);
+        if (sched_err == ESP_OK) {
+            stored_scheds = malloc(sched_len);
+            sched_err = stored_scheds ? nvs_get_str(nvs_handle, NVS_ROTATE_SCHEDULES_KEY,
+                                                    stored_scheds, &sched_len)
+                                      : ESP_ERR_NO_MEM;
+            if (sched_err != ESP_OK) {
+                free(stored_scheds);
+                stored_scheds = NULL;
+            }
         }
-
-        // Auto Rotate - storage
-        uint8_t stored_sd_mode = SD_ROTATION_RANDOM;
-        if (nvs_get_u8(nvs_handle, NVS_SD_ROTATION_MODE_KEY, &stored_sd_mode) == ESP_OK) {
-            sd_rotation_mode = (sd_rotation_mode_t) stored_sd_mode;
-            ESP_LOGI(TAG, "Loaded SD rotation mode from NVS: %s",
-                     sd_rotation_mode == SD_ROTATION_SEQUENTIAL ? "sequential" : "random");
-        }
+        stored_unreadable = sched_err != ESP_OK && sched_err != ESP_ERR_NVS_NOT_FOUND;
+        // Pending only for the schedules stored: a save cut short before them
+        // left the older keys as they were (and maybe an older firmware's
+        // edits, still to take; TLA+)
+        mirror_pending =
+            has_pending && stored_scheds &&
+            pending == cert_sum((const uint8_t *) stored_scheds, strlen(stored_scheds) + 1);
+        pending_stale = has_pending && !mirror_pending && !stored_unreadable;
 
         int32_t stored_last_index = -1;
         if (nvs_get_i32(nvs_handle, NVS_LAST_INDEX_KEY, &stored_last_index) == ESP_OK) {
@@ -343,56 +671,57 @@ esp_err_t config_manager_init(void)
             ESP_LOGI(TAG, "Loaded last index from NVS: %ld", (long) last_index);
         }
 
-        // Auto Rotate - URL
-        size_t url_len = IMAGE_URL_MAX_LEN;
-        if (nvs_get_str(nvs_handle, NVS_IMAGE_URL_KEY, image_url, &url_len) == ESP_OK) {
-            ESP_LOGI(TAG, "Loaded image URL from NVS: %s", image_url);
-        }
-
-        // CA certificate DER blob
+        // The pins, and ca_cert: the first schedule's server's pin as older
+        // firmware sees it
         size_t blob_len = 0;
-        if (nvs_get_blob(nvs_handle, NVS_CA_CERT_KEY, NULL, &blob_len) == ESP_OK && blob_len > 0) {
-            ca_cert_der = malloc(blob_len);
-            if (ca_cert_der &&
-                nvs_get_blob(nvs_handle, NVS_CA_CERT_KEY, ca_cert_der, &blob_len) == ESP_OK) {
-                ca_cert_der_len = blob_len;
-                ESP_LOGI(TAG, "Loaded CA certificate from NVS (%zu bytes)", ca_cert_der_len);
+        esp_err_t pins_err = nvs_get_blob(nvs_handle, NVS_CA_PINS_KEY, NULL, &blob_len);
+        if (pins_err == ESP_OK && blob_len > 0) {
+            uint8_t *blob = malloc(blob_len);
+            have_pins = blob &&
+                        nvs_get_blob(nvs_handle, NVS_CA_PINS_KEY, blob, &blob_len) == ESP_OK &&
+                        pin_store_parse(&pins, blob, blob_len);
+            free(blob);
+            ESP_LOGI(TAG, "Loaded %d pinned certificate(s)", pins.count);
+        }
+        // Stored but not read: kept for a later boot, never saved over
+        pins_unreadable = pins_err != ESP_ERR_NVS_NOT_FOUND && !have_pins;
+        blob_len = 0;
+        esp_err_t cert_err = nvs_get_blob(nvs_handle, NVS_CA_CERT_KEY, NULL, &blob_len);
+        legacy_der_erased = cert_err == ESP_ERR_NVS_NOT_FOUND;
+        if (cert_err == ESP_OK && blob_len > 0) {
+            legacy_der = malloc(blob_len);
+            if (legacy_der &&
+                nvs_get_blob(nvs_handle, NVS_CA_CERT_KEY, legacy_der, &blob_len) == ESP_OK) {
+                legacy_der_len = blob_len;
             } else {
-                free(ca_cert_der);
-                ca_cert_der = NULL;
-                ca_cert_der_len = 0;
+                free(legacy_der);
+                legacy_der = NULL;
             }
         }
 
-        size_t access_token_len = ACCESS_TOKEN_MAX_LEN;
-        if (nvs_get_str(nvs_handle, NVS_ACCESS_TOKEN_KEY, access_token, &access_token_len) ==
-            ESP_OK) {
-            ESP_LOGI(TAG, "Loaded access token from NVS (length: %zu)", access_token_len);
+        // The ETag is "<url>\n<etag>" under etag_url; image_etag, which older
+        // firmware reads, holds it only while it is the first schedule's URL's
+        get_str(nvs_handle, NVS_IMAGE_ETAG_KEY, legacy_etag, sizeof(legacy_etag));
+        image_etag[0] = '\0';
+        etag_url[0] = '\0';
+        char owner[IMAGE_URL_MAX_LEN + HTTP_ETAG_MAX_LEN + 1];
+        if (get_str(nvs_handle, NVS_ETAG_URL_KEY, owner, sizeof(owner))) {
+            char *nl = strchr(owner, '\n');
+            size_t url_len = nl ? (size_t) (nl - owner) : 0;
+            if (nl && url_len < sizeof(etag_url) && strlen(nl + 1) < sizeof(image_etag)) {
+                memcpy(etag_url, owner, url_len);
+                etag_url[url_len] = '\0';
+                snprintf(image_etag, sizeof(image_etag), "%s", nl + 1);
+            }
         }
-
-        size_t http_header_key_len = HTTP_HEADER_KEY_MAX_LEN;
-        if (nvs_get_str(nvs_handle, NVS_HTTP_HEADER_KEY_KEY, http_header_key,
-                        &http_header_key_len) == ESP_OK) {
-            ESP_LOGI(TAG, "Loaded HTTP header key from NVS: %s", http_header_key);
-        }
-
-        size_t http_header_value_len = HTTP_HEADER_VALUE_MAX_LEN;
-        if (nvs_get_str(nvs_handle, NVS_HTTP_HEADER_VALUE_KEY, http_header_value,
-                        &http_header_value_len) == ESP_OK) {
-            ESP_LOGI(TAG, "Loaded HTTP header value from NVS (length: %zu)", http_header_value_len);
-        }
-
-        uint8_t stored_save_dl = 0;
-        if (nvs_get_u8(nvs_handle, NVS_SAVE_DOWNLOADED_KEY, &stored_save_dl) == ESP_OK) {
-            save_downloaded_images = (stored_save_dl != 0);
-            ESP_LOGI(TAG, "Loaded save_downloaded_images from NVS: %s",
-                     save_downloaded_images ? "yes" : "no");
-        }
-
-        size_t etag_len = HTTP_ETAG_MAX_LEN;
-        if (nvs_get_str(nvs_handle, NVS_IMAGE_ETAG_KEY, image_etag, &etag_len) == ESP_OK) {
-            ESP_LOGI(TAG, "Loaded image ETag from NVS (length: %zu)", etag_len);
-        }
+        get_str(nvs_handle, NVS_CA_CERT_SERVER_KEY, legacy_srv, sizeof(legacy_srv));
+        snprintf(ca_cert_mirror, sizeof(ca_cert_mirror), "%s", legacy_der ? legacy_srv : "");
+        ca_cert_mirror_sum = legacy_der ? cert_sum(legacy_der, legacy_der_len) : 0;
+        ca_cert_mirror_stale = (legacy_der != NULL) != (legacy_srv[0] != '\0');
+        uint32_t sum = 0;
+        cert_replaced =
+            legacy_der && (nvs_get_u32(nvs_handle, NVS_CA_CERT_SUM_KEY, &sum) != ESP_OK ||
+                           sum != cert_sum(legacy_der, legacy_der_len));
 
         // Home Assistant
         size_t ha_url_len = HA_URL_MAX_LEN;
@@ -461,17 +790,25 @@ esp_err_t config_manager_init(void)
         nvs_close(nvs_handle);
     }
 
-    if (migrate_legacy_interval) {
-        char rule[CRON_RULE_MAX_LEN];
-        cron_from_legacy_interval((int) legacy_interval, rule, sizeof(rule));
-        const char *one[1] = {rule};
-        config_manager_set_cron_rules(one, 1);
-        ESP_LOGI(TAG, "Migrated legacy interval %d s -> cron \"%s\"", (int) legacy_interval, rule);
-    } else if (seed_default_cron) {
-        // Kept in memory only; persisted on the first user save
-        cron_load_from_joined(DEFAULT_ROTATE_CRON);
-        ESP_LOGI(TAG, "No rotation schedule in NVS, using default: %s", DEFAULT_ROTATE_CRON);
+    load_schedules(legacy, stored_scheds, stored_unreadable, mirror_pending,
+                   migrate_legacy_interval, legacy_interval);
+    // The older key other than what this firmware left there: firmware
+    // before schedules (or a rollback to one) wrote it, for its image URL
+    // Not while the older keys lag a save cut short: they're stale, not edits
+    const char *mirrored = strcmp(etag_url, legacy->url) == 0 ? image_etag : "";
+    // Which picture it validates is unknown (such firmware kept it past
+    // other pictures), so it goes rather than send a wrong 304 (TLA+)
+    if (!mirror_pending && strcmp(legacy_etag, mirrored) != 0) {
+        config_manager_set_image_etag("", NULL);
     }
+    adopt_legacy_pin(legacy_der, legacy_der_len, legacy_der_erased, legacy_srv, legacy->url,
+                     have_pins, cert_replaced);
+    free(legacy_der);
+    if (!scheds_partial && !pins_unreadable) {
+        drop_unused_pins(scheds, sched_count);
+    }
+    free(stored_scheds);
+    free(legacy);
 
     // Drop the legacy quiet-hours keys; cron rules carry their own hours now
     {
@@ -482,11 +819,16 @@ esp_err_t config_manager_init(void)
                 NVS_SLEEP_SCHEDULE_ENABLED_KEY,
                 NVS_SLEEP_SCHEDULE_START_KEY,
                 NVS_SLEEP_SCHEDULE_END_KEY,
+                NVS_ROTATE_MIRROR_OLD_KEY,
             };
             for (size_t i = 0; i < sizeof(legacy_keys) / sizeof(legacy_keys[0]); i++) {
                 if (nvs_erase_key(erase_handle, legacy_keys[i]) == ESP_OK) {
                     erased = true;
                 }
+            }
+            if (pending_stale &&
+                nvs_erase_key(erase_handle, NVS_ROTATE_MIRROR_PENDING_KEY) == ESP_OK) {
+                erased = true;
             }
             if (erased) {
                 nvs_commit(erase_handle);
@@ -921,6 +1263,11 @@ bool config_manager_get_auto_rotate(void)
     return auto_rotate_enabled;
 }
 
+// The HTTP task replaces the schedules while the rotation and sleep tasks
+// read them: both under this lock
+#define SCHEDS_LOCK() xSemaphoreTake(sched_lock, portMAX_DELAY)
+#define SCHEDS_UNLOCK() xSemaphoreGive(sched_lock)
+
 int config_manager_get_cron_rule_count(void)
 {
     return cron_rule_count;
@@ -934,90 +1281,292 @@ const char *config_manager_get_cron_rule(int index)
     return cron_rules_store[index];
 }
 
-void config_manager_set_cron_rules(const char *const *rules, int count)
+int config_manager_copy_schedules(schedule_t *out)
 {
-    if (count < 0) {
-        count = 0;
-    }
-    cron_rule_count = 0;
-    for (int i = 0; i < count && cron_rule_count < MAX_CRON_RULES; i++) {
-        if (!rules[i] || rules[i][0] == '\0' || strlen(rules[i]) >= CRON_RULE_MAX_LEN) {
-            continue;
-        }
-        strncpy(cron_rules_store[cron_rule_count], rules[i], CRON_RULE_MAX_LEN - 1);
-        cron_rules_store[cron_rule_count][CRON_RULE_MAX_LEN - 1] = '\0';
-        cron_rule_count++;
-    }
-
-    cron_persist();
-    ESP_LOGI(TAG, "Rotation schedule set to %d cron rule(s)", cron_rule_count);
+    SCHEDS_LOCK();
+    int n = sched_count;
+    memcpy(out, scheds, sizeof(*out) * n);
+    SCHEDS_UNLOCK();
+    return n;
 }
 
-void config_manager_set_cron_rules_from_interval(int seconds)
+bool config_manager_may_manage(const char *url)
+{
+    SCHEDS_LOCK();
+    bool may = schedules_may_manage(scheds, sched_count, url);
+    SCHEDS_UNLOCK();
+    return may;
+}
+
+// A copy of the schedules with `apply` run on each, saved if it fits NVS
+static esp_err_t update_all(void (*apply)(schedule_t *, const void *), const void *arg)
+{
+    schedule_t *copy = malloc(sizeof(*copy) * MAX_CRON_RULES);
+    if (!copy) {
+        return ESP_ERR_NO_MEM;
+    }
+    int n = config_manager_copy_schedules(copy);
+    for (int i = 0; i < n; i++) {
+        apply(&copy[i], arg);
+    }
+    esp_err_t err = config_manager_set_schedules(copy, n);
+    free(copy);
+    return err;
+}
+
+esp_err_t config_manager_set_cron_rules(const char *const *rules, int count)
+{
+    char norm[MAX_CRON_RULES][CRON_RULE_MAX_LEN];
+    const char *ptrs[MAX_CRON_RULES];
+    int n = 0;
+    for (int i = 0; i < count && n < MAX_CRON_RULES; i++) {
+        if (rules[i] && schedule_rule_normalize(rules[i], norm[n], CRON_RULE_MAX_LEN) &&
+            norm[n][0] != '\0') {
+            ptrs[n] = norm[n];
+            n++;
+        }
+    }
+    if (n == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    schedule_t *copy = malloc(sizeof(*copy) * MAX_CRON_RULES);
+    if (!copy) {
+        return ESP_ERR_NO_MEM;
+    }
+    int kept = schedules_carry_rules(copy, config_manager_copy_schedules(copy), ptrs, n);
+    esp_err_t err = kept < 0 ? ESP_ERR_NO_MEM : config_manager_set_schedules(copy, kept);
+    free(copy);
+    return err;
+}
+
+esp_err_t config_manager_set_cron_rules_from_interval(int seconds)
 {
     char rule[CRON_RULE_MAX_LEN];
     cron_from_legacy_interval(seconds, rule, sizeof(rule));
     const char *one[1] = {rule};
-    config_manager_set_cron_rules(one, 1);
+    return config_manager_set_cron_rules(one, 1);
+}
+
+// Pins no schedule's URL uses any more go; ca_cert follows the first schedule
+static void drop_unused_pins(const schedule_t *s, int n)
+{
+    const char *urls[MAX_CRON_RULES];
+    for (int i = 0; i < n; i++) {
+        urls[i] = s[i].url;
+    }
+    xSemaphoreTake(ca_cert_lock, portMAX_DELAY);
+    keep_n = -1;
+    int dropped = pin_store_keep_used(&pins, urls, n);
+    int first = pin_store_find(&pins, s[0].url);
+    const char *mirror = first >= 0 ? pins.pins[first].server : "";
+    if (dropped > 0 || strcmp(mirror, ca_cert_mirror) != 0 || ca_cert_mirror_stale) {
+        ca_cert_generation++;
+        pins_save_locked(s[0].url, false);
+    }
+    xSemaphoreGive(ca_cert_lock);
+    if (dropped > 0) {
+        ESP_LOGI(TAG, "Dropped %d pin(s) no schedule uses any more", dropped);
+    }
+}
+
+esp_err_t config_manager_set_schedules(const schedule_t *s, int n)
+{
+    if (n < 1 || n > MAX_CRON_RULES || schedules_rule_count(s, n) > MAX_CRON_RULES) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (int i = 0; i < n; i++) {
+        if (s[i].n_rules < 1) {
+            return ESP_ERR_INVALID_ARG;
+        }
+    }
+    schedule_t *copy = malloc(sizeof(*copy) * n);
+    if (!copy) {
+        return ESP_ERR_NO_MEM;
+    }
+    memcpy(copy, s, sizeof(*copy) * n);
+    schedules_assign_ids(copy, n, schedule_rand32);
+    esp_err_t json_err;
+    char *json = schedules_store_json(copy, n, &json_err);
+    if (!json) {
+        free(copy);
+        return json_err;
+    }
+    cJSON_free(json);
+    // Saved before it is used: settings that would be gone after a reboot
+    // are refused now
+    esp_err_t err = schedules_persist(copy, n);
+    if (err != ESP_OK) {
+        free(copy);
+        return err;
+    }
+    SCHEDS_LOCK();
+    memcpy(scheds, copy, sizeof(*copy) * n);
+    sched_count = n;
+    flatten_rules();
+    SCHEDS_UNLOCK();
+    drop_unused_pins(copy, n);
+    free(copy);
+    ESP_LOGI(TAG, "%d schedule(s), %d cron rule(s)", n, cron_rule_count);
+    return ESP_OK;
+}
+
+void config_manager_lock_writes(void)
+{
+    xSemaphoreTake(write_lock, portMAX_DELAY);
+}
+
+void config_manager_unlock_writes(void)
+{
+    xSemaphoreGive(write_lock);
+}
+
+int config_manager_get_schedule_count(void)
+{
+    return sched_count;
+}
+
+bool config_manager_copy_schedule(int index, schedule_t *out)
+{
+    SCHEDS_LOCK();
+    bool ok = index >= 0 && index < sched_count;
+    if (ok) {
+        *out = scheds[index];
+    }
+    SCHEDS_UNLOCK();
+    return ok;
+}
+
+bool config_manager_get_schedule_sequential(int index)
+{
+    SCHEDS_LOCK();
+    bool sequential = index >= 0 && index < sched_count && scheds[index].sequential;
+    SCHEDS_UNLOCK();
+    return sequential;
 }
 
 int config_manager_get_compiled_cron_rules(cron_rule_t *out, int max)
 {
     int n = 0;
+    SCHEDS_LOCK();
     for (int i = 0; i < cron_rule_count && n < max; i++) {
         if (cron_parse(cron_rules_store[i], &out[n])) {
             n++;
         }
     }
+    SCHEDS_UNLOCK();
     return n;
 }
 
-void config_manager_set_rotation_mode(rotation_mode_t mode)
+// What a schedule's slots run: storage needs a frame with storage
+static rotation_mode_t source_mode(rule_source_t source)
+{
+    rotation_mode_t mode = source == RULE_SOURCE_STORAGE && storage_has_persistent_storage()
+                               ? ROTATION_MODE_STORAGE
+                               : ROTATION_MODE_URL;
+    return wifi_mode_rotation(mode, wifi_op_mode);
+}
+
+static rotation_mode_t schedule_mode(int i)
+{
+    SCHEDS_LOCK();
+    rule_source_t source = scheds[i < sched_count ? i : 0].source;
+    SCHEDS_UNLOCK();
+    return source_mode(source);
+}
+
+static void set_source(schedule_t *s, const void *arg)
+{
+    s->source = *(const rule_source_t *) arg;
+}
+
+esp_err_t config_manager_set_rotation_mode(rotation_mode_t mode)
 {
     if (!storage_has_persistent_storage() && mode == ROTATION_MODE_STORAGE) {
         ESP_LOGE(TAG, "Cannot set rotation mode to STORAGE: Local storage not supported");
-        return;
+        return ESP_ERR_NOT_SUPPORTED;
     }
-
-    rotation_mode = mode;
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_u8(nvs_handle, NVS_ROTATION_MODE_KEY, (uint8_t) mode);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    ESP_LOGI(TAG, "Rotation mode set to: %s", mode == ROTATION_MODE_URL ? "url" : "sdcard");
+    rule_source_t source = mode == ROTATION_MODE_URL ? RULE_SOURCE_URL : RULE_SOURCE_STORAGE;
+    return update_all(set_source, &source);
 }
 
 rotation_mode_t config_manager_get_rotation_mode(void)
 {
-    return wifi_mode_rotation(rotation_mode, wifi_op_mode);
+    return schedule_mode(0);
+}
+
+void config_manager_get_rules_by_source(cron_rule_t *url, int *n_url, cron_rule_t *storage,
+                                        int *n_storage)
+{
+    *n_url = 0;
+    *n_storage = 0;
+    SCHEDS_LOCK();
+    for (int i = 0; i < sched_count; i++) {
+        bool is_url = source_mode(scheds[i].source) == ROTATION_MODE_URL;
+        for (int r = 0; r < scheds[i].n_rules && *n_url + *n_storage < MAX_CRON_RULES; r++) {
+            cron_rule_t rule;
+            if (!cron_parse(scheds[i].rules[r], &rule)) {
+                continue;
+            }
+            if (is_url) {
+                url[(*n_url)++] = rule;
+            } else {
+                storage[(*n_storage)++] = rule;
+            }
+        }
+    }
+    SCHEDS_UNLOCK();
+}
+
+int config_manager_get_schedule_at(time_t now)
+{
+    if (!auto_rotate_enabled) {
+        return 0;
+    }
+    SCHEDS_LOCK();
+    int i =
+        sched_count > 1 ? schedules_latest(scheds, sched_count, now + EARLY_WAKE_TOLERANCE_SEC) : 0;
+    SCHEDS_UNLOCK();
+    return i >= 0 ? i : 0;
+}
+
+rotation_mode_t config_manager_copy_schedule_at(time_t now, schedule_t *out)
+{
+    SCHEDS_LOCK();
+    int i = auto_rotate_enabled && sched_count > 1
+                ? schedules_latest(scheds, sched_count, now + EARLY_WAKE_TOLERANCE_SEC)
+                : 0;
+    *out = scheds[i >= 0 ? i : 0];
+    SCHEDS_UNLOCK();
+    return source_mode(out->source);
+}
+
+rotation_mode_t config_manager_get_rotation_mode_at(time_t now, int *schedule)
+{
+    int i = config_manager_get_schedule_at(now);
+    if (schedule) {
+        *schedule = i;
+    }
+    return schedule_mode(i);
 }
 
 // ============================================================================
 // Auto Rotate - storage
 // ============================================================================
 
-void config_manager_set_sd_rotation_mode(sd_rotation_mode_t mode)
+static void set_order(schedule_t *s, const void *arg)
 {
-    sd_rotation_mode = mode;
+    s->sequential = *(const bool *) arg;
+}
 
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_u8(nvs_handle, NVS_SD_ROTATION_MODE_KEY, (uint8_t) mode);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    ESP_LOGI(TAG, "SD rotation mode set to: %s",
-             mode == SD_ROTATION_SEQUENTIAL ? "sequential" : "random");
+esp_err_t config_manager_set_sd_rotation_mode(sd_rotation_mode_t mode)
+{
+    bool sequential = mode == SD_ROTATION_SEQUENTIAL;
+    return update_all(set_order, &sequential);
 }
 
 sd_rotation_mode_t config_manager_get_sd_rotation_mode(void)
 {
-    return sd_rotation_mode;
+    return config_manager_get_schedule_sequential(0) ? SD_ROTATION_SEQUENTIAL : SD_ROTATION_RANDOM;
 }
 
 void config_manager_set_last_index(int32_t index)
@@ -1041,224 +1590,480 @@ int32_t config_manager_get_last_index(void)
 // Auto Rotate - URL
 // ============================================================================
 
-void config_manager_set_image_url(const char *url)
+static void set_url(schedule_t *s, const void *arg)
 {
-    const char *new_url = url ? url : "";
-    bool url_changed = strcmp(image_url, new_url) != 0;
-
-    strncpy(image_url, new_url, IMAGE_URL_MAX_LEN - 1);
-    image_url[IMAGE_URL_MAX_LEN - 1] = '\0';
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        if (image_url[0] != '\0') {
-            nvs_set_str(nvs_handle, NVS_IMAGE_URL_KEY, image_url);
-        } else {
-            nvs_erase_key(nvs_handle, NVS_IMAGE_URL_KEY);
-        }
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    if (url_changed) {
-        config_manager_set_image_etag("");
-    }
-
-    ESP_LOGI(TAG, "Image URL set to: %s", image_url[0] ? image_url : "(empty)");
+    snprintf(s->url, sizeof(s->url), "%s", (const char *) arg);
 }
+
+esp_err_t config_manager_set_image_url(const char *url)
+{
+    return update_all(set_url, url ? url : "");
+}
+
 const char *config_manager_get_image_url(void)
 {
-    return image_url;
+    return scheds[0].url;
 }
 
-static void set_ca_cert_locked(const uint8_t *der, size_t len)
+// FNV-1a: tells this firmware's pin from one older firmware wrote over it
+static uint32_t cert_sum(const uint8_t *der, size_t len)
 {
-    ca_cert_generation++;
-    free(ca_cert_der);
-    ca_cert_der = NULL;
-    ca_cert_der_len = 0;
-
-    if (der && len > 0) {
-        ca_cert_der = malloc(len);
-        if (ca_cert_der) {
-            memcpy(ca_cert_der, der, len);
-            ca_cert_der_len = len;
-        }
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < len; i++) {
+        h = (h ^ der[i]) * 16777619u;
     }
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        if (ca_cert_der) {
-            nvs_set_blob(nvs_handle, NVS_CA_CERT_KEY, ca_cert_der, ca_cert_der_len);
-        } else {
-            nvs_erase_key(nvs_handle, NVS_CA_CERT_KEY);
-        }
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    ESP_LOGI(TAG, "CA certificate %s (%zu bytes)", ca_cert_der ? "set" : "cleared",
-             ca_cert_der_len);
+    return h;
 }
 
-void config_manager_set_ca_cert_der(const uint8_t *der, size_t len)
+// The first schedule's URL, whose server's pin is ca_cert
+static void first_schedule_url(char *out, size_t size)
 {
+    SCHEDS_LOCK();
+    snprintf(out, size, "%s", sched_count > 0 ? scheds[0].url : "");
+    SCHEDS_UNLOCK();
+}
+
+// ca_cert as the first schedule's server's pin (with its server and
+// checksum), for firmware before schedules: server erased first, checksum
+// written first, so a reset midway never looks like an older firmware's edit
+static esp_err_t mirror_save_locked(nvs_handle_t h, const char *first_url)
+{
+    int i = pin_store_find(&pins, first_url);
+    uint32_t sum = i >= 0 ? cert_sum(pins.pins[i].der, pins.pins[i].len) : 0;
+    bool same = ca_cert_mirror_stale ? false
+                : i >= 0
+                    ? strcmp(ca_cert_mirror, pins.pins[i].server) == 0 && ca_cert_mirror_sum == sum
+                    : ca_cert_mirror[0] == '\0';
+    if (same) {
+        return ESP_OK;
+    }
+    esp_err_t err = ESP_OK;
+    const char *const erase[] = {NVS_CA_CERT_SERVER_KEY, NVS_CA_CERT_KEY, NVS_CA_CERT_SUM_KEY};
+    for (int k = 0; k < 3 && err == ESP_OK; k++) {
+        err = nvs_erase_key(h, erase[k]);
+        err = err == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : err;
+    }
+    if (i >= 0 && err == ESP_OK) {
+        err = nvs_set_u32(h, NVS_CA_CERT_SUM_KEY, sum);
+    }
+    if (i >= 0 && err == ESP_OK) {
+        err = nvs_set_blob(h, NVS_CA_CERT_KEY, pins.pins[i].der, pins.pins[i].len);
+    }
+    if (i >= 0 && err == ESP_OK) {
+        err = nvs_set_str(h, NVS_CA_CERT_SERVER_KEY, pins.pins[i].server);
+    }
+    snprintf(ca_cert_mirror, sizeof(ca_cert_mirror), "%s", i >= 0 ? pins.pins[i].server : "");
+    ca_cert_mirror_sum = sum;
+    // Half written: rewritten whole next time
+    ca_cert_mirror_stale = err != ESP_OK;
+    return err;
+}
+
+// Saves the pins and ca_cert, never over pins that didn't read. What ca_cert
+// held of an older firmware's (pins_first) is stored before ca_cert loses it;
+// otherwise ca_cert goes first, so an older firmware's edit still in it isn't
+// read again over the pins stored after it (TLA+).
+static esp_err_t pins_save_locked(const char *first_url, bool pins_first)
+{
+    if (pins_unreadable) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (!pins_first) {
+        err = mirror_save_locked(h, first_url);
+    }
+    if (err == ESP_OK && pins.count == 0) {
+        err = nvs_erase_key(h, NVS_CA_PINS_KEY);
+        err = err == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : err;
+    } else if (err == ESP_OK) {
+        size_t len = 0;
+        uint8_t *blob = pin_store_serialize(&pins, &len);
+        err = blob ? nvs_set_blob(h, NVS_CA_PINS_KEY, blob, len) : ESP_ERR_NO_MEM;
+        free(blob);
+    }
+    if (err == ESP_OK && pins_first) {
+        err = mirror_save_locked(h, first_url);
+    }
+    esp_err_t c = nvs_commit(h);
+    nvs_close(h);
+    return err != ESP_OK ? err : c;
+}
+
+// At boot: ca_cert as firmware before schedules left it. Without stored pins
+// it is the one pin (a migration); otherwise a different one, or one for a
+// changed URL, is what an older firmware pinned for its image URL, and one
+// it erased was its URL's pin dropped
+static void adopt_legacy_pin(const uint8_t *der, size_t len, bool erased, const char *srv,
+                             const char *legacy_url, bool have_pins, bool replaced)
+{
+    bool save = false;
+    // ca_cert matching its checksum is this firmware's copy, ca_cert_srv's (or
+    // a copy cut short, nobody's); otherwise older firmware wrote it, for its
+    // image URL (TLA+)
+    const char *server = !replaced ? srv : legacy_url;
+    if (pins_unreadable) {
+        // In memory only, until ca_pins reads again
+        if (der && server[0] != '\0') {
+            pin_store_put(&pins, server, der, len, NULL, 0);
+        } else if (erased && srv[0] != '\0') {
+            snprintf(pins_deferred_drop, sizeof(pins_deferred_drop), "%s", legacy_url);
+        }
+        return;
+    }
+    if (!have_pins) {
+        save =
+            der && server[0] != '\0' && pin_store_put(&pins, server, der, len, NULL, 0) == ESP_OK;
+    } else if (der && replaced && legacy_url[0] != '\0') {
+        save = pin_store_put(&pins, legacy_url, der, len, NULL, 0) == ESP_OK;
+    } else if (erased && srv[0] != '\0') {
+        // Older firmware pins only for its image URL, and leaves ca_cert_srv
+        // as it was: the pin it dropped is that URL's server's (TLA+)
+        save = pin_store_remove(&pins, legacy_url);
+    }
+    if (save) {
+        char first[IMAGE_URL_MAX_LEN];
+        first_schedule_url(first, sizeof(first));
+        xSemaphoreTake(ca_cert_lock, portMAX_DELAY);
+        ca_cert_generation++;
+        pins_save_locked(first, true);
+        xSemaphoreGive(ca_cert_lock);
+    }
+}
+
+// ca_pins read again after it didn't at boot; false while it still doesn't.
+// What the boot took from ca_cert meanwhile stays over it (TLA+).
+static bool pins_reread_locked(const char *first_url)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
+        return false;
+    }
+    size_t len = 0;
+    bool ok = false;
+    if (nvs_get_blob(h, NVS_CA_PINS_KEY, NULL, &len) == ESP_OK && len > 0) {
+        uint8_t *blob = malloc(len);
+        // A pin store is ~4 KB: off the task stack (codex review)
+        pin_store_t *fresh = malloc(sizeof(*fresh));
+        if (blob && fresh && nvs_get_blob(h, NVS_CA_PINS_KEY, blob, &len) == ESP_OK &&
+            pin_store_parse(fresh, blob, len)) {
+            ok = true;
+            for (int i = 0; ok && i < pins.count; i++) {
+                ok = pin_store_put(fresh, pins.pins[i].server, pins.pins[i].der, pins.pins[i].len,
+                                   NULL, 0) == ESP_OK;
+            }
+            if (ok) {
+                if (pins_deferred_drop[0] != '\0') {
+                    pin_store_remove(fresh, pins_deferred_drop);
+                    pins_deferred_drop[0] = '\0';
+                }
+                pin_store_clear(&pins);
+                pins = *fresh;
+                pins_unreadable = false;
+                // What the boot took from ca_cert is stored now, and ca_cert
+                // rewritten, before a change moves the image URL it was for
+                pins_save_locked(first_url, true);
+            } else {
+                pin_store_clear(fresh);
+            }
+        }
+        free(fresh);
+        free(blob);
+    }
+    nvs_close(h);
+    return ok;
+}
+
+esp_err_t config_manager_set_ca_cert_der(const uint8_t *der, size_t len, const char *server)
+{
+    char first[IMAGE_URL_MAX_LEN];
+    first_schedule_url(first, sizeof(first));
     xSemaphoreTake(ca_cert_lock, portMAX_DELAY);
-    set_ca_cert_locked(der, len);
+    // A change over pins that didn't read would lose the others'
+    if (pins_unreadable && !pins_reread_locked(first)) {
+        xSemaphoreGive(ca_cert_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    // Put back if it can't be stored: pinned only in memory, it would be gone
+    // at the next boot while the schedules needing it stay (codex review)
+    pin_store_t *before = malloc(sizeof(*before));
+    if (!before || !pin_store_copy(before, &pins)) {
+        free(before);
+        xSemaphoreGive(ca_cert_lock);
+        return ESP_ERR_NO_MEM;
+    }
+    esp_err_t err = ESP_OK;
+    if (der && len > 0) {
+        err = pin_store_put(&pins, server, der, len, keep_n >= 0 ? keep_ptrs : NULL, keep_n);
+    } else if (server) {
+        pin_store_remove(&pins, server);
+    } else {
+        pin_store_clear(&pins);
+    }
+    if (err == ESP_OK) {
+        ca_cert_generation++;
+        err = pins_save_locked(first, false);
+        if (err != ESP_OK) {
+            pin_store_clear(&pins);
+            pins = *before;
+            memset(before, 0, sizeof(*before));
+            // ca_cert may hold the refused pin already: put it back too
+            // (codex review)
+            nvs_handle_t h;
+            ca_cert_mirror_stale = true;
+            if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
+                if (mirror_save_locked(h, first) == ESP_OK) {
+                    nvs_commit(h);
+                }
+                nvs_close(h);
+            }
+        }
+    }
+    pin_store_clear(before);
+    free(before);
     xSemaphoreGive(ca_cert_lock);
+    ESP_LOGI(TAG, "Pinned certificates: %d (%s)", pins.count, esp_err_to_name(err));
+    return err;
 }
 
 bool config_manager_has_ca_cert(void)
 {
     xSemaphoreTake(ca_cert_lock, portMAX_DELAY);
-    bool set = ca_cert_der_len > 0;
+    bool set = pins.count > 0;
     xSemaphoreGive(ca_cert_lock);
     return set;
 }
 
-uint8_t *config_manager_copy_ca_cert_der(size_t *out_len, uint32_t *generation)
+bool config_manager_ca_cert_covers(const char *url)
 {
     xSemaphoreTake(ca_cert_lock, portMAX_DELAY);
-    *out_len = ca_cert_der_len;
+    bool covers = pin_store_find(&pins, url) >= 0;
+    xSemaphoreGive(ca_cert_lock);
+    return covers;
+}
+
+int config_manager_get_ca_cert_servers(char (*out)[IMAGE_URL_MAX_LEN], int max)
+{
+    xSemaphoreTake(ca_cert_lock, portMAX_DELAY);
+    int n = pins.count < max ? pins.count : max;
+    for (int i = 0; i < n; i++) {
+        snprintf(out[i], IMAGE_URL_MAX_LEN, "%s", pins.pins[i].server);
+    }
+    xSemaphoreGive(ca_cert_lock);
+    return n;
+}
+
+uint8_t *config_manager_copy_ca_cert_der(const char *url, size_t *out_len, uint32_t *generation)
+{
+    xSemaphoreTake(ca_cert_lock, portMAX_DELAY);
+    int i = pin_store_find(&pins, url);
+    *out_len = i >= 0 ? pins.pins[i].len : 0;
     *generation = ca_cert_generation;
     uint8_t *copy = NULL;
-    if (ca_cert_der_len > 0) {
-        copy = malloc(ca_cert_der_len);
+    if (i >= 0) {
+        copy = malloc(pins.pins[i].len);
         if (copy) {
-            memcpy(copy, ca_cert_der, ca_cert_der_len);
+            memcpy(copy, pins.pins[i].der, pins.pins[i].len);
         }
     }
     xSemaphoreGive(ca_cert_lock);
     return copy;
 }
 
-bool config_manager_clear_ca_cert_der_if_unchanged(uint32_t generation)
+bool config_manager_clear_ca_cert_der_if_unchanged(const char *url, uint32_t generation)
 {
+    char first[IMAGE_URL_MAX_LEN];
+    first_schedule_url(first, sizeof(first));
     xSemaphoreTake(ca_cert_lock, portMAX_DELAY);
     bool unchanged = generation == ca_cert_generation;
-    if (unchanged) {
-        set_ca_cert_locked(NULL, 0);
+    if (unchanged && pin_store_remove(&pins, url)) {
+        ca_cert_generation++;
+        pins_save_locked(first, false);
     }
     xSemaphoreGive(ca_cert_lock);
     return unchanged;
 }
 
-void config_manager_set_access_token(const char *token)
+void config_manager_keep_pins_for(const char *const *urls, int n)
 {
-    if (token == NULL) {
+    xSemaphoreTake(ca_cert_lock, portMAX_DELAY);
+    keep_n = n < MAX_CRON_RULES ? n : MAX_CRON_RULES;
+    for (int i = 0; i < keep_n; i++) {
+        snprintf(keep_urls[i], sizeof(keep_urls[i]), "%s", urls[i] ? urls[i] : "");
+        keep_ptrs[i] = keep_urls[i];
+    }
+    xSemaphoreGive(ca_cert_lock);
+}
+
+void *config_manager_pins_snapshot(uint32_t *generation)
+{
+    char first[IMAGE_URL_MAX_LEN];
+    first_schedule_url(first, sizeof(first));
+    pin_store_t *copy = malloc(sizeof(*copy));
+    xSemaphoreTake(ca_cert_lock, portMAX_DELAY);
+    // Whole, if the pins read now: restoring a part over them would lose the
+    // rest (codex review)
+    if (pins_unreadable) {
+        pins_reread_locked(first);
+    }
+    *generation = ca_cert_generation;
+    if (copy && !pin_store_copy(copy, &pins)) {
+        free(copy);
+        copy = NULL;
+    }
+    xSemaphoreGive(ca_cert_lock);
+    return copy;
+}
+
+void config_manager_pins_settle(void *snapshot, uint32_t generation, bool restore)
+{
+    pin_store_t *snap = snapshot;
+    if (!snap) {
         return;
     }
-
-    strncpy(access_token, token, ACCESS_TOKEN_MAX_LEN - 1);
-    access_token[ACCESS_TOKEN_MAX_LEN - 1] = '\0';
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_str(nvs_handle, NVS_ACCESS_TOKEN_KEY, access_token);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
+    char first[IMAGE_URL_MAX_LEN];
+    first_schedule_url(first, sizeof(first));
+    xSemaphoreTake(ca_cert_lock, portMAX_DELAY);
+    keep_n = -1;
+    if (restore && generation != ca_cert_generation) {
+        pin_store_clear(&pins);
+        pins = *snap;
+        memset(snap, 0, sizeof(*snap));
+        ca_cert_generation++;
+        pins_save_locked(first, false);
     }
-
-    ESP_LOGI(TAG, "Access token set (length: %zu)", strlen(access_token));
+    xSemaphoreGive(ca_cert_lock);
+    pin_store_clear(snap);
+    free(snap);
 }
+
+static void set_token(schedule_t *s, const void *arg)
+{
+    snprintf(s->access_token, sizeof(s->access_token), "%s", (const char *) arg);
+}
+
+esp_err_t config_manager_set_access_token(const char *token)
+{
+    return token ? update_all(set_token, token) : ESP_OK;
+}
+
 const char *config_manager_get_access_token(void)
 {
-    return access_token;
+    return scheds[0].access_token;
 }
 
-void config_manager_set_http_header_key(const char *key)
+static void set_header_key(schedule_t *s, const void *arg)
 {
-    if (key == NULL) {
-        return;
-    }
-
-    strncpy(http_header_key, key, HTTP_HEADER_KEY_MAX_LEN - 1);
-    http_header_key[HTTP_HEADER_KEY_MAX_LEN - 1] = '\0';
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_str(nvs_handle, NVS_HTTP_HEADER_KEY_KEY, http_header_key);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    ESP_LOGI(TAG, "HTTP header key set to: %s", http_header_key);
+    snprintf(s->header_key, sizeof(s->header_key), "%s", (const char *) arg);
 }
+
+esp_err_t config_manager_set_http_header_key(const char *key)
+{
+    return key ? update_all(set_header_key, key) : ESP_OK;
+}
+
 const char *config_manager_get_http_header_key(void)
 {
-    return http_header_key;
+    return scheds[0].header_key;
 }
 
-void config_manager_set_http_header_value(const char *value)
+static void set_header_value(schedule_t *s, const void *arg)
 {
-    if (value == NULL) {
-        return;
-    }
-
-    strncpy(http_header_value, value, HTTP_HEADER_VALUE_MAX_LEN - 1);
-    http_header_value[HTTP_HEADER_VALUE_MAX_LEN - 1] = '\0';
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_str(nvs_handle, NVS_HTTP_HEADER_VALUE_KEY, http_header_value);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    ESP_LOGI(TAG, "HTTP header value set (length: %zu)", strlen(http_header_value));
+    snprintf(s->header_value, sizeof(s->header_value), "%s", (const char *) arg);
 }
+
+esp_err_t config_manager_set_http_header_value(const char *value)
+{
+    return value ? update_all(set_header_value, value) : ESP_OK;
+}
+
 const char *config_manager_get_http_header_value(void)
 {
-    return http_header_value;
+    return scheds[0].header_value;
 }
 
-void config_manager_set_save_downloaded_images(bool enabled)
+static void set_save(schedule_t *s, const void *arg)
 {
-    save_downloaded_images = enabled;
+    s->save_downloaded = *(const bool *) arg;
+}
 
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_u8(nvs_handle, NVS_SAVE_DOWNLOADED_KEY, enabled ? 1 : 0);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    ESP_LOGI(TAG, "Save downloaded images %s", enabled ? "enabled" : "disabled");
+esp_err_t config_manager_set_save_downloaded_images(bool enabled)
+{
+    return update_all(set_save, &enabled);
 }
 
 bool config_manager_get_save_downloaded_images(void)
 {
-    return save_downloaded_images;
+    return scheds[0].save_downloaded;
 }
 
-void config_manager_set_image_etag(const char *etag)
+// The older key keeps the ETag only for the first schedule's URL, which is
+// what firmware before schedules fetches
+static esp_err_t mirror_etag(nvs_handle_t h, const char *first_url)
+{
+    if (image_etag[0] != '\0' && strcmp(etag_url, first_url) == 0) {
+        return nvs_set_str(h, NVS_IMAGE_ETAG_KEY, image_etag);
+    }
+    esp_err_t err = nvs_erase_key(h, NVS_IMAGE_ETAG_KEY);
+    return err == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : err;
+}
+
+void config_manager_set_image_etag(const char *etag, const char *url)
 {
     const char *new_etag = etag ? etag : "";
+    const char *new_url = new_etag[0] && url ? url : "";
 
     // Skip unchanged values (including no ETag at all) to avoid NVS wear on every 200
-    if (strncmp(image_etag, new_etag, HTTP_ETAG_MAX_LEN) == 0) {
+    if (strcmp(image_etag, new_etag) == 0 && strcmp(etag_url, new_url) == 0) {
         return;
     }
+    snprintf(image_etag, sizeof(image_etag), "%s", new_etag);
+    snprintf(etag_url, sizeof(etag_url), "%s", new_url);
 
-    strncpy(image_etag, new_etag, HTTP_ETAG_MAX_LEN - 1);
-    image_etag[HTTP_ETAG_MAX_LEN - 1] = '\0';
-
+    char first_url[IMAGE_URL_MAX_LEN];
+    SCHEDS_LOCK();
+    snprintf(first_url, sizeof(first_url), "%s", sched_count ? scheds[0].url : "");
+    SCHEDS_UNLOCK();
     nvs_handle_t nvs_handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
         if (image_etag[0] != '\0') {
-            nvs_set_str(nvs_handle, NVS_IMAGE_ETAG_KEY, image_etag);
+            char owner[IMAGE_URL_MAX_LEN + HTTP_ETAG_MAX_LEN + 1];
+            snprintf(owner, sizeof(owner), "%s\n%s", etag_url, image_etag);
+            nvs_set_str(nvs_handle, NVS_ETAG_URL_KEY, owner);
         } else {
-            nvs_erase_key(nvs_handle, NVS_IMAGE_ETAG_KEY);
+            nvs_erase_key(nvs_handle, NVS_ETAG_URL_KEY);
         }
+        mirror_etag(nvs_handle, first_url);
         nvs_commit(nvs_handle);
         nvs_close(nvs_handle);
     }
 }
 
-const char *config_manager_get_image_etag(void)
+void config_manager_note_reset_boot(void)
 {
-    return image_etag;
+    // A reset may have cut in between a picture drawn and its ETag stored, or
+    // older firmware may have run: the ETag can't be trusted (TLA+)
+    config_manager_clear_image_etag();
 }
+
+const char *config_manager_get_legacy_download_scope(void)
+{
+    return legacy_download_scope;
+}
+
+void config_manager_clear_image_etag(void)
+{
+    config_manager_set_image_etag("", NULL);
+}
+
+const char *config_manager_get_image_etag(const char *url)
+{
+    return url && etag_url[0] != '\0' && strcmp(url, etag_url) == 0 ? image_etag : "";
+}
+
 // ============================================================================
 // Home Assistant
 // ============================================================================

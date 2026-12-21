@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { useSettingsStore, useAppStore } from "../stores";
+import { pinnedServers } from "../stores/settings";
 import PaletteCalibration from "./PaletteCalibration.vue";
 import GrayscaleCalibration from "./GrayscaleCalibration.vue";
 import ProcessingControls from "./ProcessingControls.vue";
@@ -30,7 +31,7 @@ const appStore = useAppStore();
 // The device rejects the entire config request when any schedule rule is
 // invalid, empty or over the 7-rule budget — gate saving on the same checks.
 const scheduleValid = computed(() => {
-  const rules = settingsStore.deviceSettings.rotateCron || [];
+  const rules = (settingsStore.deviceSettings.rotateSchedules || []).flatMap((s) => s.cron);
   return rules.length >= 1 && rules.length <= 7 && rules.every((r) => isValidCron(r));
 });
 
@@ -42,24 +43,48 @@ const showAdvancedTz = ref(false);
 const trustingCert = ref(false);
 const trustCertResult = ref(null); // { ok, text }
 
-// Re-runs the frame's trust decision for the current image URL (needed after a
-// self-signed server changed its certificate; saving an unchanged URL does nothing).
+// Re-runs the frame's trust decision for a saved URL, the first URL
+// schedule's without one (needed after a self-signed server changed its
+// certificate; saving an unchanged URL does nothing).
+async function requestTrust(url) {
+  const response = await fetch("/api/trust-certificate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(url ? { url } : {}),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.message || `HTTP ${response.status}`);
+  }
+  // Only the certificate state changed; a reload would discard unsaved edits.
+  // Older firmware reports its one pin; newer whether this URL's server is pinned
+  if (Array.isArray(data.ca_cert_servers)) {
+    settingsStore.deviceSettings.caCertServers = data.ca_cert_servers;
+    settingsStore.deviceSettings.caCertSet = data.ca_cert_servers.length > 0;
+  } else {
+    settingsStore.deviceSettings.caCertServers = pinnedServers(data);
+    settingsStore.deviceSettings.caCertSet = !!data.ca_cert_set;
+  }
+  settingsStore.deviceSettings.caCertServer = data.ca_cert_server || "";
+  settingsStore.deviceSettings.lastFetchError = "";
+  return data.ca_cert_set ? "Certificate pinned." : "Verified by a public CA; no pin needed.";
+}
+
+// For a schedule's URL (#180)
+async function trustScheduleUrl(url) {
+  try {
+    return { ok: true, text: await requestTrust(url) };
+  } catch (error) {
+    return { ok: false, text: error.message };
+  }
+}
+
 async function trustCertificate() {
   trustingCert.value = true;
   trustCertResult.value = null;
   try {
-    const response = await fetch("/api/trust-certificate", { method: "POST" });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(data.message || `HTTP ${response.status}`);
-    }
-    // Only the certificate state changed; a reload would discard unsaved edits.
-    settingsStore.deviceSettings.caCertSet = !!data.ca_cert_set;
-    settingsStore.deviceSettings.lastFetchError = "";
-    trustCertResult.value = {
-      ok: true,
-      text: data.ca_cert_set ? "Certificate pinned." : "Verified by a public CA; no pin needed.",
-    };
+    const text = await requestTrust();
+    trustCertResult.value = { ok: true, text };
   } catch (error) {
     trustCertResult.value = { ok: false, text: error.message };
   } finally {
@@ -221,18 +246,34 @@ const rotationOptions = [
 const rotationModeOptions = computed(() => {
   // A standalone hotspot has no network to fetch an image from
   const options =
-    settingsStore.deviceSettings.wifiMode === "hotspot"
-      ? []
-      : [{ title: "URL - Fetch image from URL", value: "url" }];
+    settingsStore.deviceSettings.wifiMode === "hotspot" ? [] : [{ title: "URL", value: "url" }];
   if (appStore.systemInfo.sdcard_inserted || appStore.systemInfo.has_flash_storage) {
-    options.unshift({ title: "Storage - Rotate through images", value: "storage" });
+    options.unshift({ title: "Frame storage", value: "storage" });
   }
   return options;
 });
 
+// What a schedule may be set to: hotspot mode rotates from storage only while
+// it lasts (wifi_mode_rotation), so a URL schedule is kept, not refused
+const scheduleSourceOptions = computed(() => {
+  const options = [{ title: "URL", value: "url" }];
+  if (hasStorage.value) {
+    options.unshift({ title: "Frame storage", value: "storage" });
+  }
+  return options;
+});
+
+// A frame before #180: one source for every rule, so its settings show
+function usesSource(source) {
+  return settingsStore.deviceSettings.rotationMode === source;
+}
+const hasStorage = computed(
+  () => !!(appStore.systemInfo.sdcard_inserted || appStore.systemInfo.has_flash_storage)
+);
+
 const sdRotationModeOptions = [
-  { title: "Random - Shuffle images", value: "random" },
-  { title: "Sequential - In sequence", value: "sequential" },
+  { title: "Random", value: "random" },
+  { title: "In order", value: "sequential" },
 ];
 
 const saving = ref(false);
@@ -579,6 +620,7 @@ async function performFactoryReset() {
                   item-value="value"
                   label="Display Orientation"
                   variant="outlined"
+                  hide-details
                 />
               </v-col>
               <v-col cols="12" md="6">
@@ -589,6 +631,7 @@ async function performFactoryReset() {
                   item-value="value"
                   label="Display Rotation (deg)"
                   variant="outlined"
+                  hide-details
                 />
               </v-col>
             </v-row>
@@ -827,11 +870,30 @@ async function performFactoryReset() {
             <!-- Nothing here applies while auto-rotate is off -->
             <v-expand-transition>
               <!-- When it rotates, then what it shows -->
-              <div v-if="settingsStore.deviceSettings.autoRotate" class="ml-10">
-                <RotationSchedule v-model="settingsStore.deviceSettings.rotateCron" />
+              <div v-if="settingsStore.deviceSettings.autoRotate" class="ml-sm-10">
+                <RotationSchedule
+                  v-model="settingsStore.deviceSettings.rotateSchedules"
+                  :schedule-settings="settingsStore.frameSchedules"
+                  :source-options="scheduleSourceOptions"
+                  :can-save-downloads="hasStorage"
+                  :ca-cert-servers="settingsStore.deviceSettings.caCertServers"
+                  :saved-urls="settingsStore.savedScheduleUrls"
+                  :trust="trustScheduleUrl"
+                />
 
-                <!-- Grouped like the WiFi card -->
-                <v-card variant="outlined" class="mt-6">
+                <v-alert
+                  v-if="settingsStore.frameSchedules && settingsStore.deviceSettings.lastFetchError"
+                  type="error"
+                  variant="tonal"
+                  density="compact"
+                  class="mt-4"
+                >
+                  Last fetch error: {{ settingsStore.deviceSettings.lastFetchError }}
+                </v-alert>
+
+                <!-- A frame before #180: one source for every rule. Grouped like
+                     the WiFi card -->
+                <v-card v-if="!settingsStore.frameSchedules" variant="outlined" class="mt-6">
                   <v-card-title class="text-subtitle-1">Image source</v-card-title>
                   <!-- Room for the first field's floating label -->
                   <v-card-text class="pt-2">
@@ -846,16 +908,13 @@ async function performFactoryReset() {
                     />
 
                     <v-expand-transition>
-                      <div
-                        v-if="settingsStore.deviceSettings.rotationMode === 'storage'"
-                        class="mb-4"
-                      >
+                      <div v-if="usesSource('storage')" class="mb-4">
                         <v-select
                           v-model="settingsStore.deviceSettings.sdRotationMode"
                           :items="sdRotationModeOptions"
                           item-title="title"
                           item-value="value"
-                          label="Storage Rotation Logic"
+                          label="Order"
                           variant="outlined"
                           hide-details
                         />
@@ -863,7 +922,7 @@ async function performFactoryReset() {
                     </v-expand-transition>
 
                     <v-expand-transition>
-                      <div v-if="settingsStore.deviceSettings.rotationMode === 'url'" class="mb-4">
+                      <div v-if="usesSource('url')" class="mb-4">
                         <v-text-field
                           v-model="settingsStore.deviceSettings.imageUrl"
                           label="Image URL"
@@ -933,10 +992,7 @@ async function performFactoryReset() {
                         </v-alert>
 
                         <v-checkbox
-                          v-if="
-                            appStore.systemInfo.sdcard_inserted ||
-                            appStore.systemInfo.has_flash_storage
-                          "
+                          v-if="hasStorage"
                           v-model="settingsStore.deviceSettings.saveDownloadedImages"
                           label="Save downloaded images to Downloads album"
                           color="primary"
@@ -946,9 +1002,9 @@ async function performFactoryReset() {
 
                         <v-text-field
                           v-model="settingsStore.deviceSettings.accessToken"
-                          label="Access Token (Optional)"
+                          label="Access token"
                           variant="outlined"
-                          hint="Sets Authorization: Bearer header"
+                          hint="Sent as Authorization: Bearer"
                           persistent-hint
                           class="mt-4"
                         />
@@ -957,15 +1013,14 @@ async function performFactoryReset() {
                           <v-col cols="12" md="6">
                             <v-text-field
                               v-model="settingsStore.deviceSettings.httpHeaderKey"
-                              label="Custom Header Name"
+                              label="Custom header name"
                               variant="outlined"
-                              placeholder="e.g., X-API-Key"
                             />
                           </v-col>
                           <v-col cols="12" md="6">
                             <v-text-field
                               v-model="settingsStore.deviceSettings.httpHeaderValue"
-                              label="Custom Header Value"
+                              label="Custom header value"
                               variant="outlined"
                             />
                           </v-col>
@@ -984,6 +1039,7 @@ async function performFactoryReset() {
               v-model="settingsStore.deviceSettings.deepSleepEnabled"
               label="Enable Deep Sleep"
               color="primary"
+              hide-details
               class="mb-4"
             />
 

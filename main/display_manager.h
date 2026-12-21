@@ -24,7 +24,8 @@ esp_err_t display_manager_lock(void);
 void display_manager_unlock(void);
 // Lock without waiting: ESP_ERR_TIMEOUT while the panel is busy
 esp_err_t display_manager_try_lock(void);
-void display_manager_rotate_from_storage(void);
+// `sequential`: the schedule's storage order. Whether a picture was drawn
+bool display_manager_rotate_from_storage(bool sequential);
 const char *display_manager_get_current_image(void);
 // An album image moved: the current-image and last-rotated records that
 // name it follow it. Call with display_manager_try_lock() held.

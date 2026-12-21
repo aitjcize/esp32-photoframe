@@ -190,9 +190,13 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
                 ESP_LOGW(TAG, "Ignoring unusable X-Image-Id");
             }
         } else if (strcasecmp(evt->header_key, "X-Config-Payload") == 0) {
-            if (ctx->config_payload && strlen(evt->header_value) > 0) {
-                strncpy(ctx->config_payload, evt->header_value, 2047);
-                ctx->config_payload[2047] = '\0';
+            size_t len = strlen(evt->header_value);
+            // Cut short it would be invalid JSON: dropped whole instead
+            if (ctx->config_payload && len >= REMOTE_CONFIG_MAX_LEN) {
+                ESP_LOGW(TAG, "Ignoring a %zu-byte config payload (max %d)", len,
+                         REMOTE_CONFIG_MAX_LEN - 1);
+            } else if (ctx->config_payload && len > 0) {
+                memcpy(ctx->config_payload, evt->header_value, len + 1);
                 ESP_LOGI(TAG, "Config payload received from server");
             }
         } else if (strcasecmp(evt->header_key, "X-Post-Rotate-Wait-Sec") == 0) {
@@ -220,11 +224,12 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
 // Downloads into CURRENT_UPLOAD_PATH with retries; on 304 sets *not_modified.
 // The thumbnail URL, config payload and ETag outputs are heap strings the
 // caller frees. image_id gets a valid X-Image-Id, or "".
-static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trigger,
+static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigger_t trigger,
                                         bool *not_modified, image_format_t *format,
                                         char **thumbnail_url_out, char **config_payload_out,
                                         char **etag_out, char *image_id)
 {
+    const char *url = sched->url;
     // Set by the header on either a 200 or a 304
     post_rotate_wait_sec = 0;
 
@@ -247,7 +252,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
 
     thumbnail_url_buffer = calloc(512, 1);
     content_type = calloc(128, 1);
-    config_payload_buffer = calloc(2048, 1);
+    config_payload_buffer = calloc(REMOTE_CONFIG_MAX_LEN, 1);
     etag_buffer = calloc(HTTP_ETAG_MAX_LEN, 1);
 
     if (!content_type || !thumbnail_url_buffer || !config_payload_buffer || !etag_buffer) {
@@ -269,7 +274,8 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
     // is only ever granted by the owner's request, never by a fetch.
     enum { TRUST_PIN, TRUST_BUNDLE } trust;
     size_t pinned_cert_len = 0;
-    bool had_pin = config_manager_has_ca_cert();
+    // The pin is its server's alone
+    bool had_pin = config_manager_ca_cert_covers(url);
     bool pin_rejected = false;
     // A config request may replace the pin mid-fetch; the new one must survive
     uint32_t rejected_pin_generation = 0;
@@ -300,7 +306,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
         }
 
         memset(content_type, 0, 128);
-        memset(config_payload_buffer, 0, 2048);
+        memset(config_payload_buffer, 0, REMOTE_CONFIG_MAX_LEN);
         memset(etag_buffer, 0, HTTP_ETAG_MAX_LEN);
         image_id[0] = '\0';
 
@@ -333,7 +339,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
         uint8_t *pinned_cert = NULL;
         uint32_t pin_generation = 0;
         if (trust == TRUST_PIN) {
-            pinned_cert = config_manager_copy_ca_cert_der(&pinned_cert_len, &pin_generation);
+            pinned_cert = config_manager_copy_ca_cert_der(url, &pinned_cert_len, &pin_generation);
             if (!pinned_cert && pinned_cert_len > 0) {
                 // Never fall through to an unverified request
                 ESP_LOGE(TAG, "Out of memory copying the pinned certificate");
@@ -360,8 +366,9 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
             continue;
         }
 
-        const char *access_token = config_manager_get_access_token();
-        if (access_token && strlen(access_token) > 0) {
+        // The schedule's own token and header, for its URL alone
+        const char *access_token = sched->access_token;
+        if (access_token[0] != '\0') {
             char auth_header[ACCESS_TOKEN_MAX_LEN + 20];
             snprintf(auth_header, sizeof(auth_header), "Bearer %s", access_token);
             esp_http_client_set_header(client, "Authorization", auth_header);
@@ -369,11 +376,10 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
                      strlen(access_token));
         }
 
-        const char *header_key = config_manager_get_http_header_key();
-        const char *header_value = config_manager_get_http_header_value();
-        if (header_key && strlen(header_key) > 0 && header_value && strlen(header_value) > 0) {
-            if (strcasecmp(header_key, "Authorization") == 0 && access_token &&
-                strlen(access_token) > 0) {
+        const char *header_key = sched->header_key;
+        const char *header_value = sched->header_value;
+        if (header_key[0] != '\0' && header_value[0] != '\0') {
+            if (strcasecmp(header_key, "Authorization") == 0 && access_token[0] != '\0') {
                 ESP_LOGW(TAG,
                          "Skipping custom Authorization header - access token takes precedence");
             } else {
@@ -383,6 +389,10 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
         }
 
         esp_http_client_set_header(client, "X-Rotation-Trigger", rotation_trigger_name(trigger));
+        // The schedule in force, so a server can serve each its own (#180)
+        if (sched->id[0] != '\0') {
+            esp_http_client_set_header(client, "X-Rotation-Schedule", sched->id);
+        }
 
         char width_str[16];
         char height_str[16];
@@ -400,7 +410,8 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
         const esp_app_desc_t *app_desc = esp_app_get_description();
         esp_http_client_set_header(client, "X-Firmware-Version", app_desc->version);
 
-        const char *stored_etag = config_manager_get_image_etag();
+        // Only this URL's: another server's ETag may name a different picture
+        const char *stored_etag = config_manager_get_image_etag(url);
         if (stored_etag && stored_etag[0] != '\0') {
             esp_http_client_set_header(client, "If-None-Match", stored_etag);
         }
@@ -409,6 +420,8 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
         snprintf(config_ts, sizeof(config_ts), "%lld",
                  (long long) config_manager_get_config_last_updated());
         esp_http_client_set_header(client, "X-Config-Last-Updated", config_ts);
+        // 2: schedules are rotate_schedules, which a config push must use (#180)
+        esp_http_client_set_header(client, "X-Config-Format", "2");
 
         processing_settings_t proc_settings;
         if (processing_settings_load(&proc_settings) != ESP_OK) {
@@ -461,7 +474,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
         free(pinned_cert);
 
         if (err == ESP_OK && pin_rejected) {
-            if (config_manager_clear_ca_cert_der_if_unchanged(rejected_pin_generation)) {
+            if (config_manager_clear_ca_cert_der_if_unchanged(url, rejected_pin_generation)) {
                 ESP_LOGW(TAG, "The CA bundle verifies the server; dropped the pinned certificate");
                 config_manager_touch_config();
             } else {
@@ -591,7 +604,7 @@ static esp_err_t fetch_perform_download(const char *url, rotation_trigger_t trig
 
 // Into a staging file: .current.jpg keeps previewing the panel's picture until
 // the new one shows (fetch_promote_thumbnail)
-static bool fetch_download_thumbnail(const char *thumbnail_url)
+static bool fetch_download_thumbnail(const char *thumbnail_url, const schedule_t *sched)
 {
     ESP_LOGI(TAG, "Downloading thumbnail from: %s", thumbnail_url);
 
@@ -622,15 +635,15 @@ static bool fetch_download_thumbnail(const char *thumbnail_url)
         .max_redirection_count = 5,
         .user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
     };
-    // It carries the same token, so it's verified like the image fetch: the
-    // pin on the image server, otherwise the CA bundle (no trust is refused)
+    // On the schedule's server it carries the same token, so it's verified like
+    // the image fetch: the pin if it is that server's, otherwise the CA bundle
     uint8_t *thumb_pin = NULL;
-    const char *image_url = config_manager_get_image_url();
     size_t pin_len = 0;
     uint32_t pin_generation = 0;
-    if (strncasecmp(thumbnail_url, "https://", 8) == 0 && image_url &&
-        url_same_server(thumbnail_url, image_url)) {
-        thumb_pin = config_manager_copy_ca_cert_der(&pin_len, &pin_generation);
+    bool same_server = url_same_server(thumbnail_url, sched->url);
+    if (strncasecmp(thumbnail_url, "https://", 8) == 0 &&
+        config_manager_ca_cert_covers(thumbnail_url)) {
+        thumb_pin = config_manager_copy_ca_cert_der(thumbnail_url, &pin_len, &pin_generation);
         if (!thumb_pin && pin_len > 0) {
             download_sink_close(&thumb_sink);
             unlink(temp_jpg_path);
@@ -653,16 +666,16 @@ static bool fetch_download_thumbnail(const char *thumbnail_url)
         return false;
     }
 
-    const char *thumb_token = config_manager_get_access_token();
-    if (thumb_token && strlen(thumb_token) > 0) {
+    const char *thumb_token = same_server ? sched->access_token : "";
+    if (thumb_token[0] != '\0') {
         char thumb_auth[ACCESS_TOKEN_MAX_LEN + 20];
         snprintf(thumb_auth, sizeof(thumb_auth), "Bearer %s", thumb_token);
         esp_http_client_set_header(thumb_client, "Authorization", thumb_auth);
     }
-    const char *thumb_hk = config_manager_get_http_header_key();
-    const char *thumb_hv = config_manager_get_http_header_value();
-    if (thumb_hk && strlen(thumb_hk) > 0 && thumb_hv && strlen(thumb_hv) > 0 &&
-        !(strcasecmp(thumb_hk, "Authorization") == 0 && thumb_token && strlen(thumb_token) > 0)) {
+    const char *thumb_hk = sched->header_key;
+    const char *thumb_hv = sched->header_value;
+    if (same_server && thumb_hk[0] != '\0' && thumb_hv[0] != '\0' &&
+        !(strcasecmp(thumb_hk, "Authorization") == 0 && thumb_token[0] != '\0')) {
         esp_http_client_set_header(thumb_client, thumb_hk, thumb_hv);
     }
 
@@ -696,19 +709,21 @@ static bool fetch_promote_thumbnail(void)
 }
 
 // { "config": {...}, "processing_settings": {...}, "color_palette": {...} }
-static void fetch_apply_remote_config(const char *config_payload)
-{
-    cJSON *payload = cJSON_Parse(config_payload);
-    if (!payload) {
-        ESP_LOGE(TAG, "Failed to parse config payload JSON");
-        return;
-    }
+typedef struct {
+    cJSON *payload;
+    bool applied;
+} remote_apply_t;
 
+// The payload's settings, run with config writes locked
+static void fetch_apply_remote_locked(void *arg)
+{
+    remote_apply_t *r = arg;
+    cJSON *payload = r->payload;
     bool applied = false;
 
     cJSON *config_obj = cJSON_GetObjectItem(payload, "config");
     if (config_obj && cJSON_IsObject(config_obj)) {
-        apply_config_from_json(config_obj, true);
+        apply_config_from_json_locked(config_obj, true);
         applied = true;
     }
 
@@ -730,13 +745,25 @@ static void fetch_apply_remote_config(const char *config_payload)
         image_processor_reload_palette();
         applied = true;
     }
+    r->applied = applied;
+}
 
-    cJSON_Delete(payload);
-
-    if (applied) {
+// Applies config the server pushed, if it may manage the frame
+static void fetch_apply_remote_config(const char *config_payload, const char *url)
+{
+    cJSON *payload = cJSON_Parse(config_payload);
+    if (!payload) {
+        ESP_LOGE(TAG, "Failed to parse config payload JSON");
+        return;
+    }
+    remote_apply_t r = {.payload = payload};
+    if (!config_apply_as_manager(url, fetch_apply_remote_locked, &r)) {
+        ESP_LOGW(TAG, "Ignoring config pushed by %s, not allowed to manage the frame", url);
+    } else if (r.applied) {
         config_manager_touch_config();
         ESP_LOGI(TAG, "Remote config payload applied successfully");
     }
+    cJSON_Delete(payload);
 }
 
 static bool path_exists(const char *path)
@@ -745,15 +772,16 @@ static bool path_exists(const char *path)
     return stat(path, &st) == 0;
 }
 
-// Saving is on, and the X-Image-Id photo isn't there already
-static bool fetch_should_save_to_album(const char *image_id)
+// Saving is on, and the X-Image-Id photo from that server isn't there already
+static bool fetch_should_save_to_album(const char *scope, const char *image_id, bool save)
 {
-    if (!storage_has_persistent_storage() || !config_manager_get_save_downloaded_images()) {
+    if (!storage_has_persistent_storage() || !save) {
         return false;
     }
     char downloads_path[256];
     snprintf(downloads_path, sizeof(downloads_path), "%s/Downloads", IMAGE_DIRECTORY);
-    if (download_album_has_copy(downloads_path, image_id, path_exists)) {
+    if (download_album_has_copy(downloads_path, scope, image_id,
+                                config_manager_get_legacy_download_scope(), path_exists)) {
         ESP_LOGI(TAG, "Downloads album already has this photo; not saving it again");
         return false;
     }
@@ -763,7 +791,8 @@ static bool fetch_should_save_to_album(const char *image_id)
 // Streams a PNG/JPG straight to the display; a pre-processed PNG needs only a
 // validating decode. With album saving on, the frame is snapshotted to the
 // album as .epdgz under the display mutex.
-static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnail_downloaded,
+static esp_err_t fetch_stream_display(image_format_t image_format, bool save,
+                                      bool thumbnail_downloaded, const char *scope,
                                       const char *image_id)
 {
     const char *temp_upload_path = CURRENT_UPLOAD_PATH;
@@ -773,7 +802,7 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
     dither_algorithm_t algo = processing_settings_get_dithering_algorithm();
 
     bool persistent = storage_has_persistent_storage();
-    bool save_to_album = fetch_should_save_to_album(image_id);
+    bool save_to_album = fetch_should_save_to_album(scope, image_id, save);
 
     // Decided before display so the current-image link is set with the refresh
     char album_image_path[512] = {0};
@@ -787,7 +816,7 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
             save_to_album = false;
         } else {
             char base[96];
-            download_album_base_name(image_id, (long long) time(NULL), base, sizeof(base));
+            download_album_base_name(scope, image_id, (long long) time(NULL), base, sizeof(base));
             snprintf(album_image_path, sizeof(album_image_path), "%s/%s.epdgz", downloads_path,
                      base);
             snprintf(album_thumb_path, sizeof(album_thumb_path), "%s/%s.jpg", downloads_path, base);
@@ -914,8 +943,8 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool thumbnai
 }
 
 // EPDGZ/BMP are display-ready, so they're shown from the file
-static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_fresh,
-                                    const char *image_id)
+static esp_err_t fetch_display_file(image_format_t image_format, bool save, bool thumbnail_fresh,
+                                    const char *scope, const char *image_id)
 {
     // The previous .jpg preview stays until the panel shows the new image
     const char *staged = display_flow_stage_file(CURRENT_UPLOAD_PATH, image_format);
@@ -930,7 +959,7 @@ static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_
     snprintf(display_path, sizeof(display_path), "%s", staged);
 
     char album_thumb_path[512] = {0};  // set once a thumbnail joins an id-named copy
-    if (fetch_should_save_to_album(image_id)) {
+    if (fetch_should_save_to_album(scope, image_id, save)) {
         char downloads_path[256];
         snprintf(downloads_path, sizeof(downloads_path), "%s/Downloads", IMAGE_DIRECTORY);
 
@@ -939,7 +968,7 @@ static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_
             ESP_LOGW(TAG, "Failed to create Downloads directory, using temp path");
         } else {
             char filename_base[96];
-            download_album_base_name(image_id, (long long) time(NULL), filename_base,
+            download_album_base_name(scope, image_id, (long long) time(NULL), filename_base,
                                      sizeof(filename_base));
 
             const char *save_ext = (image_format == IMAGE_FORMAT_EPD_GZ) ? ".epdgz" : ".bmp";
@@ -1002,9 +1031,10 @@ static esp_err_t fetch_display_file(image_format_t image_format, bool thumbnail_
     return ESP_OK;
 }
 
-esp_err_t fetch_and_display_image_from_url(const char *url, rotation_trigger_t trigger,
+esp_err_t fetch_and_display_image_from_url(const schedule_t *sched, rotation_trigger_t trigger,
                                            bool *not_modified)
 {
+    const char *url = sched->url;
     if (not_modified) {
         *not_modified = false;
     }
@@ -1025,7 +1055,7 @@ esp_err_t fetch_and_display_image_from_url(const char *url, rotation_trigger_t t
     char *etag = NULL;
     char image_id[DOWNLOAD_IMAGE_ID_MAX_LEN + 1] = {0};
     bool was_not_modified = false;
-    esp_err_t err = fetch_perform_download(url, trigger, &was_not_modified, &image_format,
+    esp_err_t err = fetch_perform_download(sched, trigger, &was_not_modified, &image_format,
                                            &thumbnail_url, &config_payload, &etag, image_id);
     if (err != ESP_OK) {
         return err;
@@ -1040,24 +1070,30 @@ esp_err_t fetch_and_display_image_from_url(const char *url, rotation_trigger_t t
 
     bool thumbnail_downloaded = false;
     if (thumbnail_url && strlen(thumbnail_url) > 0) {
-        thumbnail_downloaded = fetch_download_thumbnail(thumbnail_url);
+        thumbnail_downloaded = fetch_download_thumbnail(thumbnail_url, sched);
     }
     free(thumbnail_url);
 
+    // Only a server the owner let manage the frame may change its settings
     if (config_payload && strlen(config_payload) > 0) {
-        fetch_apply_remote_config(config_payload);
+        fetch_apply_remote_config(config_payload, fetched_url);
     }
     free(config_payload);
 
+    // Ids are each server's own: the album copy's name says whose
+    char scope[DOWNLOAD_SCOPE_LEN + 1];
+    download_scope_of(fetched_url, scope);
     esp_err_t shown;
     switch (image_format) {
     case IMAGE_FORMAT_PNG:
     case IMAGE_FORMAT_JPG:
-        shown = fetch_stream_display(image_format, thumbnail_downloaded, image_id);
+        shown = fetch_stream_display(image_format, sched->save_downloaded, thumbnail_downloaded,
+                                     scope, image_id);
         break;
     case IMAGE_FORMAT_EPD_GZ:
     case IMAGE_FORMAT_BMP:
-        shown = fetch_display_file(image_format, thumbnail_downloaded, image_id);
+        shown = fetch_display_file(image_format, sched->save_downloaded, thumbnail_downloaded,
+                                   scope, image_id);
         break;
     default:
         ESP_LOGE(TAG, "Unsupported image format: %d", image_format);
@@ -1069,10 +1105,9 @@ esp_err_t fetch_and_display_image_from_url(const char *url, rotation_trigger_t t
     }
 
     // Only a picture that reached the panel claims the ETag; after a failure the
-    // stored one still names the panel's picture. And only if a config push
-    // didn't change the URL: it cleared the ETag, and ours could 304 the new URL.
-    if (shown == ESP_OK && strcmp(config_manager_get_image_url(), fetched_url) == 0) {
-        config_manager_set_image_etag(etag ? etag : "");
+    // stored one still names the panel's picture
+    if (shown == ESP_OK) {
+        config_manager_set_image_etag(etag ? etag : "", fetched_url);
     }
     free(etag);
     return shown;
@@ -1093,15 +1128,24 @@ const char *rotation_trigger_name(rotation_trigger_t trigger)
 
 esp_err_t trigger_image_rotation(rotation_trigger_t trigger)
 {
-    rotation_mode_t rotation_mode = config_manager_get_rotation_mode();
+    return trigger_image_rotation_at(trigger, time(NULL));
+}
+
+esp_err_t trigger_image_rotation_at(rotation_trigger_t trigger, time_t now)
+{
+    // A copy: a config request may replace the schedules mid-fetch
+    schedule_t *sched = malloc(sizeof(*sched));
+    if (!sched) {
+        return ESP_ERR_NO_MEM;
+    }
+    rotation_mode_t rotation_mode = config_manager_copy_schedule_at(now, sched);
     esp_err_t result = ESP_OK;
 
     if (rotation_mode == ROTATION_MODE_URL) {
-        const char *image_url = config_manager_get_image_url();
-        ESP_LOGI(TAG, "URL rotation mode - downloading from: %s", image_url);
+        ESP_LOGI(TAG, "URL rotation (schedule %s) - downloading from: %s", sched->id, sched->url);
 
         bool not_modified = false;
-        if (fetch_and_display_image_from_url(image_url, trigger, &not_modified) == ESP_OK) {
+        if (fetch_and_display_image_from_url(sched, trigger, &not_modified) == ESP_OK) {
             if (not_modified) {
                 ESP_LOGI(TAG, "Image unchanged on server, skipping display refresh");
             }
@@ -1112,12 +1156,14 @@ esp_err_t trigger_image_rotation(rotation_trigger_t trigger)
             result = ESP_FAIL;
         }
     } else {
-        display_manager_rotate_from_storage();
-        // A storage picture isn't the URL's: a 304 for its ETag must not keep it up
-        config_manager_set_image_etag("");
-        result = ESP_OK;
+        // A storage picture isn't the URL's: a 304 for its ETag must not keep it
+        // up. Nothing drawn leaves the URL's picture, and its ETag, in place.
+        if (display_manager_rotate_from_storage(sched->sequential)) {
+            config_manager_clear_image_etag();
+        }
     }
 
+    free(sched);
     return result;
 }
 

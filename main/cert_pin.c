@@ -98,7 +98,8 @@ esp_err_t cert_pin_accept_any(void *conf)
     return ESP_OK;
 }
 
-static esp_err_t capture(const char *host, int port, char *err_out, size_t err_out_len)
+static esp_err_t capture(const char *url, const char *host, int port, char *err_out,
+                         size_t err_out_len)
 {
     esp_tls_cfg_t tls_cfg = {.crt_bundle_attach = cert_pin_accept_any};
     esp_tls_t *tls = tls_connect(host, port, &tls_cfg, err_out, err_out_len);
@@ -138,9 +139,18 @@ static esp_err_t capture(const char *host, int port, char *err_out, size_t err_o
     memcpy(cert_der, anchor->raw.p, cert_der_len);
     esp_tls_conn_destroy(tls);
 
-    config_manager_set_ca_cert_der(cert_der, cert_der_len);
-    config_manager_touch_config();
+    esp_err_t err = config_manager_set_ca_cert_der(cert_der, cert_der_len, url);
     free(cert_der);
+    if (err != ESP_OK) {
+        set_err(err_out, err_out_len,
+                err == ESP_ERR_INVALID_SIZE
+                    ? "No room for another pinned certificate; remove a self-signed server first"
+                : err == ESP_ERR_INVALID_STATE
+                    ? "The pinned certificates can't be read now; try again after a restart"
+                    : "Failed to save the certificate");
+        return ESP_FAIL;
+    }
+    config_manager_touch_config();
 
     ESP_LOGI(TAG, "Pinned %s cert for %s:%d (%zu bytes)",
              anchor == peer_cert ? "self-signed" : "issuer", host, port, cert_der_len);
@@ -168,8 +178,8 @@ esp_err_t cert_pin_fetch_and_store(const char *url, char *err_out, size_t err_ou
     esp_tls_t *tls = tls_connect(host, port, &bundle_cfg, probe_err, sizeof(probe_err));
     if (tls) {
         esp_tls_conn_destroy(tls);
-        if (config_manager_has_ca_cert()) {
-            cert_pin_clear();
+        if (config_manager_ca_cert_covers(url)) {
+            cert_pin_clear(url);
         }
         ESP_LOGI(TAG, "%s:%d is verified by the CA bundle; nothing to pin", host, port);
         return ESP_OK;
@@ -177,11 +187,11 @@ esp_err_t cert_pin_fetch_and_store(const char *url, char *err_out, size_t err_ou
 
     ESP_LOGI(TAG, "%s:%d is not verified by the CA bundle (%s); pinning its certificate", host,
              port, probe_err);
-    return capture(host, port, err_out, err_out_len);
+    return capture(url, host, port, err_out, err_out_len);
 }
 
-void cert_pin_clear(void)
+void cert_pin_clear(const char *url)
 {
-    config_manager_set_ca_cert_der(NULL, 0);
+    config_manager_set_ca_cert_der(NULL, 0, url);
     config_manager_touch_config();
 }

@@ -16,11 +16,21 @@ bool download_image_id_is_valid(const char *id);
 // bytes), or clears it when the value is unusable. Returns whether it was taken.
 bool download_image_id_take(char *dst, const char *value);
 
-// The album copy's name without extension: download_id_<image_id> when the id
-// is valid, else download_<now>
-void download_album_base_name(const char *image_id, long long now, char *out, size_t size);
+// The server a photo came from, as 8 hex digits of its scheme, host and port
+// (DOWNLOAD_SCOPE_LEN + 1 bytes): two servers may use the same ids. "" without
+// a URL.
+#define DOWNLOAD_SCOPE_LEN 8
+void download_scope_of(const char *url, char *out);
 
-// Whether `downloads_dir` already holds a copy of the photo `image_id` names,
-// in any album image format; false without a valid id
-bool download_album_has_copy(const char *downloads_dir, const char *image_id,
-                             bool (*exists_fn)(const char *path));
+// The album copy's name without extension: download_sid_<scope>_<image_id>
+// when the id is valid (download_id_<image_id> without a scope), else
+// download_<now>
+void download_album_base_name(const char *scope, const char *image_id, long long now, char *out,
+                              size_t size);
+
+// Whether `downloads_dir` already holds a copy of the photo `image_id` names
+// from that scope's server, in any album image format. A copy saved before
+// scopes counts for the server it came from, `legacy_scope` (the image URL's
+// then), only. False without a valid id.
+bool download_album_has_copy(const char *downloads_dir, const char *scope, const char *image_id,
+                             const char *legacy_scope, bool (*exists_fn)(const char *path));

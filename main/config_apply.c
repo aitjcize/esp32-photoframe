@@ -16,6 +16,8 @@
 #include "periodic_tasks.h"
 #include "power_manager.h"
 #include "remote_config.h"
+#include "storage.h"
+#include "url_util.h"
 #include "utils.h"
 #include "wifi_manager.h"
 
@@ -94,6 +96,149 @@ static esp_err_t apply_timezone(const char *tz, char *msg, size_t msg_len)
     return ESP_OK;
 }
 
+// Runs the trust decision for an HTTPS URL a change brings in, unless its
+// server is the one it replaces or already pinned
+static bool trust_new_server(const char *url, const char *before)
+{
+    if (strncmp(url, "https://", 8) != 0 || (before && url_same_server(url, before)) ||
+        config_manager_ca_cert_covers(url)) {
+        return true;
+    }
+    char err_buf[256] = {0};
+    if (cert_pin_fetch_and_store(url, err_buf, sizeof(err_buf)) != ESP_OK) {
+        ESP_LOGE(TAG, "Cert pin failed, rejecting config: %s", err_buf);
+        utils_set_cert_pin_error(err_buf);
+        return false;
+    }
+    return true;
+}
+
+static void schedules_error(esp_err_t err)
+{
+    utils_set_config_error(err == ESP_ERR_INVALID_SIZE
+                               ? "The schedules' settings are too large to save; shorten "
+                                 "their tokens or headers"
+                               : "Failed to save the schedules");
+}
+
+// Whether a setter saved; if not, the reason is the config error
+static bool saved(esp_err_t err)
+{
+    if (err != ESP_OK) {
+        schedules_error(err);
+    }
+    return err == ESP_OK;
+}
+
+// The pins before a change brings in new servers: a request that then fails
+// puts them back
+typedef struct {
+    void *snapshot;
+    uint32_t generation;
+} pin_snapshot_t;
+
+// False when the pins couldn't be copied: putting "them" back would lose them
+static bool pin_snapshot(pin_snapshot_t *p)
+{
+    p->snapshot = config_manager_pins_snapshot(&p->generation);
+    if (!p->snapshot) {
+        utils_set_config_error("Out of memory");
+        return false;
+    }
+    return true;
+}
+
+static void pin_settle(pin_snapshot_t *p, bool failed)
+{
+    config_manager_pins_settle(p->snapshot, p->generation, failed);
+}
+
+static esp_err_t apply_config_locked(cJSON *root, bool from_remote);
+
+bool config_apply_as_manager(const char *url, void (*apply)(void *), void *arg)
+{
+    // Under the owners' lock: a revocation that finished first holds
+    config_manager_lock_writes();
+    bool allowed = config_manager_may_manage(url);
+    if (allowed) {
+        apply(arg);
+    }
+    config_manager_unlock_writes();
+    return allowed;
+}
+
+esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
+{
+    return apply_config_locked(root, from_remote);
+}
+
+// rotate_schedules (#180). Everything is validated first; a bad list changes
+// nothing.
+static bool apply_rotate_schedules(cJSON *item)
+{
+    schedule_t *cur = calloc(MAX_CRON_RULES, sizeof(*cur));
+    schedule_t *out = calloc(MAX_CRON_RULES, sizeof(*out));
+    if (!cur || !out) {
+        free(cur);
+        free(out);
+        utils_set_config_error("Out of memory");
+        return false;
+    }
+    int cur_n = config_manager_copy_schedules(cur);
+    pin_snapshot_t pin;
+    if (!pin_snapshot(&pin)) {
+        free(cur);
+        free(out);
+        return false;
+    }
+    char err[128];
+    int n = schedules_from_json(item, cur, cur_n, out, MAX_CRON_RULES, err, sizeof(err));
+    bool ok = n > 0;
+    if (!ok) {
+        utils_set_config_error(err);
+    }
+    for (int i = 0; ok && i < n; i++) {
+        if (out[i].source == RULE_SOURCE_STORAGE && !storage_has_persistent_storage()) {
+            utils_set_config_error("This frame has no storage to rotate from");
+            ok = false;
+        }
+    }
+    // Room for the new servers' pins beside the ones this list keeps; the
+    // others go once it's stored
+    if (ok) {
+        const char *urls[MAX_CRON_RULES];
+        for (int i = 0; i < n; i++) {
+            urls[i] = out[i].url;
+        }
+        config_manager_keep_pins_for(urls, n);
+    }
+    // A server some schedule already uses was trusted then (a new schedule
+    // starts from the previous one's URL)
+    for (int i = 0; ok && i < n; i++) {
+        const char *before = NULL;
+        for (int c = 0; c < cur_n && !before; c++) {
+            if (cur[c].url[0] != '\0' && url_same_server(out[i].url, cur[c].url)) {
+                before = cur[c].url;
+            }
+        }
+        ok = trust_new_server(out[i].url, before);
+    }
+    if (ok) {
+        esp_err_t set = config_manager_set_schedules(out, n);
+        if (set != ESP_OK) {
+            schedules_error(set);
+            ok = false;
+        }
+    }
+    pin_settle(&pin, !ok);
+    free(cur);
+    free(out);
+    if (ok) {
+        power_manager_reset_rotate_timer();
+    }
+    return ok;
+}
+
 // Rotation schedule: an array of cron expressions. Every rule is validated
 // before any is applied; a bad one leaves the existing schedule alone.
 static bool apply_rotate_cron(cJSON *item)
@@ -136,12 +281,142 @@ static bool apply_rotate_cron(cJSON *item)
             rules[n++] = expr;
         }
     }
-    config_manager_set_cron_rules(rules, n);
+    if (!saved(config_manager_set_cron_rules(rules, n))) {
+        return false;
+    }
     power_manager_reset_rotate_timer();
     return true;
 }
 
+// The device-wide settings of firmware before rotate_schedules, each set on
+// every schedule. One equal to what GET reports (the first schedule's) is
+// skipped: older clients send their whole form back, so a rename would
+// otherwise copy schedule 1 onto every schedule.
+static bool apply_legacy_rotation(cJSON *root)
+{
+    // What GET reported, taken before a rule change can remove the first
+    // schedule (codex review); on the heap, as the task stacks are small
+    struct {
+        rotation_mode_t mode;
+        sd_rotation_mode_t order;
+        bool save;
+        char url[IMAGE_URL_MAX_LEN];
+        char token[ACCESS_TOKEN_MAX_LEN];
+        char key[HTTP_HEADER_KEY_MAX_LEN];
+        char value[HTTP_HEADER_VALUE_MAX_LEN];
+    } *was = calloc(1, sizeof(*was));
+    if (!was) {
+        return false;
+    }
+    was->mode = config_manager_get_rotation_mode();
+    was->order = config_manager_get_sd_rotation_mode();
+    was->save = config_manager_get_save_downloaded_images();
+    snprintf(was->url, sizeof(was->url), "%s", config_manager_get_image_url());
+    snprintf(was->token, sizeof(was->token), "%s", config_manager_get_access_token());
+    snprintf(was->key, sizeof(was->key), "%s", config_manager_get_http_header_key());
+    snprintf(was->value, sizeof(was->value), "%s", config_manager_get_http_header_value());
+
+    bool ok = true;
+    cJSON *item = cJSON_GetObjectItem(root, "rotate_cron");
+    cJSON *interval = cJSON_GetObjectItem(root, "rotate_interval");
+    if (item && cJSON_IsArray(item)) {
+        ok = apply_rotate_cron(item);
+    } else if (interval && cJSON_IsNumber(interval)) {
+        // Backward compatibility: convert a legacy interval to a cron rule.
+        ok = saved(config_manager_set_cron_rules_from_interval(interval->valueint)) && ok;
+        power_manager_reset_rotate_timer();
+    }
+
+    item = cJSON_GetObjectItem(root, "rotation_mode");
+    if (item && cJSON_IsString(item)) {
+        const char *mode_str = cJSON_GetStringValue(item);
+        rotation_mode_t mode =
+            strcmp(mode_str, "url") == 0 ? ROTATION_MODE_URL : ROTATION_MODE_STORAGE;
+        // "sdcard" is the old name for "storage"; without storage it stays put
+        if (mode != was->mode) {
+            esp_err_t err = config_manager_set_rotation_mode(mode);
+            ok = (err == ESP_ERR_NOT_SUPPORTED || saved(err)) && ok;
+        }
+    }
+
+    item = cJSON_GetObjectItem(root, "sd_rotation_mode");
+    if (item && cJSON_IsString(item)) {
+        sd_rotation_mode_t mode = strcmp(cJSON_GetStringValue(item), "sequential") == 0
+                                      ? SD_ROTATION_SEQUENTIAL
+                                      : SD_ROTATION_RANDOM;
+        if (mode != was->order) {
+            ok = saved(config_manager_set_sd_rotation_mode(mode)) && ok;
+        }
+    }
+
+    // Set on every schedule; a server other than the first schedule's gets
+    // the trust decision
+    item = cJSON_GetObjectItem(root, "image_url");
+    bool url_set = false;
+    const char *cur_url = was->url;
+    const char *sent = item && cJSON_IsString(item) ? cJSON_GetStringValue(item) : NULL;
+    // Stored in the schedules, whose loader takes "" or http(s):// only
+    // (codex review)
+    if (sent && sent[0] != '\0' && strncmp(sent, "http://", 7) != 0 &&
+        strncmp(sent, "https://", 8) != 0) {
+        utils_set_config_error("Image URL must start with http:// or https://");
+        ok = false;
+    } else if (sent && strcmp(sent, cur_url) != 0) {
+        const char *new_url = sent;
+        pin_snapshot_t pin;
+        if (!pin_snapshot(&pin)) {
+            ok = false;
+        } else {
+            // Every schedule takes the URL: only its server's pin counts
+            const char *only[1] = {new_url};
+            config_manager_keep_pins_for(only, 1);
+            bool set =
+                trust_new_server(new_url, cur_url) && saved(config_manager_set_image_url(new_url));
+            pin_settle(&pin, !set);
+            ok = set && ok;
+            url_set = set;
+        }
+    }
+
+    const struct {
+        const char *key;
+        esp_err_t (*set)(const char *);
+        const char *was;
+    } strs[] = {
+        {"access_token", config_manager_set_access_token, was->token},
+        {"http_header_key", config_manager_set_http_header_key, was->key},
+        {"http_header_value", config_manager_set_http_header_value, was->value},
+    };
+    for (size_t i = 0; i < sizeof(strs) / sizeof(strs[0]); i++) {
+        item = cJSON_GetObjectItem(root, strs[i].key);
+        // A new URL takes its credentials along to every schedule
+        if (item && cJSON_IsString(item) &&
+            (url_set || strcmp(cJSON_GetStringValue(item), strs[i].was) != 0)) {
+            ok = saved(strs[i].set(cJSON_GetStringValue(item))) && ok;
+        }
+    }
+
+    item = cJSON_GetObjectItem(root, "save_downloaded_images");
+    if (item && cJSON_IsBool(item) && cJSON_IsTrue(item) != was->save) {
+        ok = saved(config_manager_set_save_downloaded_images(cJSON_IsTrue(item))) && ok;
+    }
+    free(was);
+    return ok;
+}
+
+static esp_err_t apply_config_locked(cJSON *root, bool from_remote);
+
+// The HTTP task and a server push on the rotation task apply one at a time:
+// a schedule edit reads, merges and saves, and must not undo the other's
 esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
+{
+    config_manager_lock_writes();
+    esp_err_t err = apply_config_locked(root, from_remote);
+    config_manager_unlock_writes();
+    return err;
+}
+
+static esp_err_t apply_config_locked(cJSON *root, bool from_remote)
 {
     cJSON *item;
     // A rejected field is reported (last message wins); the rest still apply.
@@ -359,92 +634,29 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
         power_manager_reset_rotate_timer();
     }
 
-    item = cJSON_GetObjectItem(root, "rotate_cron");
-    if (item && cJSON_IsArray(item)) {
-        if (!apply_rotate_cron(item)) {
+    // rotate_schedules (#180) carries every source setting; next to it the
+    // device-wide keys of older firmware are ignored. Alone they are the API's
+    // older form (Home Assistant, the app) and set every schedule, but not the
+    // image server's: it must take the schedules, not push the old form.
+    static const char *const legacy_keys[] = {
+        "rotate_cron",      "rotate_interval",   "rotation_mode",
+        "sd_rotation_mode", "image_url",         "access_token",
+        "http_header_key",  "http_header_value", "save_downloaded_images",
+    };
+    cJSON *schedules = cJSON_GetObjectItem(root, "rotate_schedules");
+    bool has_legacy = false;
+    for (size_t i = 0; i < sizeof(legacy_keys) / sizeof(legacy_keys[0]); i++) {
+        has_legacy = has_legacy || cJSON_GetObjectItem(root, legacy_keys[i]);
+    }
+    if (schedules) {
+        if (!apply_rotate_schedules(schedules)) {
             had_error = true;
         }
-    } else {
-        // Backward compatibility: convert a legacy interval to a cron rule.
-        item = cJSON_GetObjectItem(root, "rotate_interval");
-        if (item && cJSON_IsNumber(item)) {
-            config_manager_set_cron_rules_from_interval(item->valueint);
-            power_manager_reset_rotate_timer();
-        }
-    }
-
-    item = cJSON_GetObjectItem(root, "rotation_mode");
-    if (item && cJSON_IsString(item)) {
-        const char *mode_str = cJSON_GetStringValue(item);
-        rotation_mode_t mode = ROTATION_MODE_STORAGE;
-        if (strcmp(mode_str, "url") == 0)
-            mode = ROTATION_MODE_URL;
-        // Backwards compatibility: accept "sdcard" as alias for "storage"
-        if (strcmp(mode_str, "sdcard") == 0)
-            mode = ROTATION_MODE_STORAGE;
-        config_manager_set_rotation_mode(mode);
-    }
-
-    // Auto Rotate - storage
-    item = cJSON_GetObjectItem(root, "sd_rotation_mode");
-    if (item && cJSON_IsString(item)) {
-        const char *mode_str = cJSON_GetStringValue(item);
-        sd_rotation_mode_t mode =
-            (strcmp(mode_str, "sequential") == 0) ? SD_ROTATION_SEQUENTIAL : SD_ROTATION_RANDOM;
-        config_manager_set_sd_rotation_mode(mode);
-    }
-
-    // Auto Rotate - URL (HTTPS certs are pinned on change)
-    item = cJSON_GetObjectItem(root, "image_url");
-    if (item && cJSON_IsString(item)) {
-        const char *new_url = cJSON_GetStringValue(item);
-        const char *cur_url = config_manager_get_image_url();
-        if (!cur_url)
-            cur_url = "";
-
-        bool new_is_https = (strncmp(new_url, "https://", 8) == 0);
-        bool cur_is_https = (strncmp(cur_url, "https://", 8) == 0);
-        bool url_changed = (strcmp(new_url, cur_url) != 0);
-
-        if (url_changed) {
-            if (new_is_https) {
-                char err_buf[256] = {0};
-                esp_err_t pin_ret = cert_pin_fetch_and_store(new_url, err_buf, sizeof(err_buf));
-                if (pin_ret != ESP_OK) {
-                    ESP_LOGE(TAG, "Cert pin failed, rejecting config: %s", err_buf);
-                    utils_set_cert_pin_error(err_buf);
-                    had_error = true;
-                } else {
-                    config_manager_set_image_url(new_url);
-                }
-            } else {
-                if (cur_is_https) {
-                    // Downgrading to HTTP/empty: clear the pinned cert
-                    cert_pin_clear();
-                }
-                config_manager_set_image_url(new_url);
-            }
-        }
-    }
-
-    item = cJSON_GetObjectItem(root, "access_token");
-    if (item && cJSON_IsString(item)) {
-        config_manager_set_access_token(cJSON_GetStringValue(item));
-    }
-
-    item = cJSON_GetObjectItem(root, "http_header_key");
-    if (item && cJSON_IsString(item)) {
-        config_manager_set_http_header_key(cJSON_GetStringValue(item));
-    }
-
-    item = cJSON_GetObjectItem(root, "http_header_value");
-    if (item && cJSON_IsString(item)) {
-        config_manager_set_http_header_value(cJSON_GetStringValue(item));
-    }
-
-    item = cJSON_GetObjectItem(root, "save_downloaded_images");
-    if (item && cJSON_IsBool(item)) {
-        config_manager_set_save_downloaded_images(cJSON_IsTrue(item));
+    } else if (from_remote && has_legacy) {
+        utils_set_config_error("The image server must send rotate_schedules");
+        had_error = true;
+    } else if (has_legacy && !apply_legacy_rotation(root)) {
+        had_error = true;
     }
 
     // Home Assistant

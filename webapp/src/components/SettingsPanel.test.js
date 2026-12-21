@@ -79,13 +79,17 @@ describe("SettingsPanel time zone", () => {
   });
 });
 
+const schedules = (...crons) => ({
+  rotateSchedules: crons.map((cron) => ({ id: "", cron, source: "", url: "" })),
+});
+
 describe("SettingsPanel save gate", () => {
   it.each([
-    [{ rotateCron: ["61 * *"] }, "Fix the rotation schedule first"],
-    [{ rotateCron: [] }, "Fix the rotation schedule first"],
-    [{ rotateCron: Array(8).fill("0 * *") }, "Fix the rotation schedule first"],
+    [schedules(["61 * *"]), "Fix the rotation schedule first"],
+    [schedules(), "Fix the rotation schedule first"],
+    [schedules(Array(4).fill("0 * *"), Array(4).fill("0 * *")), "Fix the rotation schedule first"],
     [{ timezone: "" }, "Fix the time zone rule first"],
-    [{ rotateCron: ["0 */12 *"] }, ""],
+    [schedules(["0 */12 *"], ["0 7 *", "30 12 *"]), ""],
   ])("%j blocks saving with %j", async (patch, blocker) => {
     const { setup } = await mounted();
     Object.assign(useSettingsStore().deviceSettings, patch);
@@ -297,6 +301,55 @@ describe("SettingsPanel import", () => {
   });
 });
 
+describe("SettingsPanel schedule sources (#180)", () => {
+  it("keeps the device-wide image source only for a frame before schedules", async () => {
+    const { wrapper } = await mounted();
+    const store = useSettingsStore();
+    store.activeSettingsTab = "autoRotate";
+    store.deviceSettings.autoRotate = true;
+    store.frameSchedules = true;
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).not.toContain("Image source");
+    store.frameSchedules = false;
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toContain("Image source");
+  });
+
+  it("asks the frame to trust a schedule's URL", async () => {
+    const { setup, fetch } = await mounted({
+      // Another server's pin stays the one reported
+      "POST /api/trust-certificate": {
+        status: "success",
+        ca_cert_set: true,
+        ca_cert_server: "https://srv/image",
+      },
+    });
+    const result = await setup.trustScheduleUrl("https://ha.local/d.png");
+    expect(result).toEqual({ ok: true, text: "Certificate pinned." });
+    expect(fetch.to("POST /api/trust-certificate")[0].body).toEqual({
+      url: "https://ha.local/d.png",
+    });
+    expect(useSettingsStore().deviceSettings.caCertServer).toBe("https://srv/image");
+    expect(useSettingsStore().deviceSettings.caCertServers).toEqual(["https://srv/image"]);
+  });
+
+  it("says whether the asked URL's own server got a pin (codex review)", async () => {
+    const { setup } = await mounted({
+      // A public server, while another server stays pinned
+      "POST /api/trust-certificate": {
+        status: "success",
+        ca_cert_set: false,
+        ca_cert_server: "",
+        ca_cert_servers: ["https://srv/image"],
+      },
+    });
+    const result = await setup.trustScheduleUrl("https://ha.example.com/d.png");
+    expect(result).toEqual({ ok: true, text: "Verified by a public CA; no pin needed." });
+    expect(useSettingsStore().deviceSettings.caCertServers).toEqual(["https://srv/image"]);
+    expect(useSettingsStore().deviceSettings.caCertSet).toBe(true);
+  });
+});
+
 describe("SettingsPanel on a standalone hotspot frame (#90)", () => {
   async function hotspot(routes = {}) {
     const result = await mounted({ "GET /api/wifi/scan": [], ...routes });
@@ -315,6 +368,12 @@ describe("SettingsPanel on a standalone hotspot frame (#90)", () => {
   it("offers no URL rotation", async () => {
     const { setup } = await hotspot();
     expect(setup.rotationModeOptions.map((o) => o.value)).not.toContain("url");
+  });
+
+  // It rotates from storage only while it lasts: a URL schedule is kept
+  it("still lets a schedule keep its URL source", async () => {
+    const { setup } = await hotspot();
+    expect(setup.scheduleSourceOptions.map((o) => o.value)).toContain("url");
   });
 
   it("the clock button sets the frame's clock from this device, then shows it", async () => {

@@ -7,8 +7,11 @@
 //   GET   /__mock/state                                  the whole state
 //   PATCH /__mock/state     deep-merged into the state
 //   GET   /__mock/requests  the /api requests seen since the last reset
+//   POST  /__mock/server-push { url, payload }  a fetch from url answered with
+//         X-Config-Payload: payload (a string); returns { applied, error }
 //
 // Run standalone: node e2e/mock-frame/server.mjs [--port 4810] [--profile e1002]
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { isValidCron } from "../../src/utils/cron.js";
@@ -18,6 +21,29 @@ import { boundaryOf, parseMultipart } from "./multipart.mjs";
 import { createState, defaultPalette, defaultProcessing, panelFields } from "./state.mjs";
 
 const MAX_CRON_RULES = 7;
+// A new schedule's settings (schedule_t all zero)
+const SCHEDULE_DEFAULTS = {
+  source: "storage",
+  order: "random",
+  url: "",
+  access_token: "",
+  http_header_key: "",
+  http_header_value: "",
+  save_downloaded_images: false,
+  manage_config: false,
+};
+// remote_config.c: what only the owner may set, never a server push
+const OWNER_ONLY = [
+  "wifi_ssid",
+  "wifi_password",
+  "ip_mode",
+  "static_ip",
+  "static_netmask",
+  "static_gateway",
+  "dns_server",
+  "ntp_server",
+  "ha_url",
+];
 const HTTP_PASSWORD_MAX_BYTES = 63;
 const TIMEZONE_MAX_LEN = 64;
 const ALBUM_NAME_MAX_LEN = 64;
@@ -194,18 +220,229 @@ export function createMockFrame({ profile = "e1002" } = {}) {
   }
 
   function configJson() {
+    syncLegacy();
     const { ...c } = state.config;
     c.http_auth_enabled = state.httpPassword !== "";
     if (!c.last_fetch_error) delete c.last_fetch_error;
+    // Firmware before schedules (#180)
+    if (state.legacyFirmware) {
+      delete c.rotate_schedules;
+      delete c.ca_cert_server;
+      delete c.ca_cert_servers;
+    }
     return c;
   }
 
+  // The first schedule's settings under the older keys (config_manager.c)
+  const LEGACY = {
+    rotation_mode: "source",
+    sd_rotation_mode: "order",
+    image_url: "url",
+    access_token: "access_token",
+    http_header_key: "http_header_key",
+    http_header_value: "http_header_value",
+    save_downloaded_images: "save_downloaded_images",
+  };
+  function syncLegacy() {
+    const c = state.config;
+    c.rotate_cron = c.rotate_schedules.flatMap((s) => s.cron);
+    for (const [key, field] of Object.entries(LEGACY)) c[key] = c.rotate_schedules[0][field];
+  }
+
+  function freshId(taken) {
+    let id;
+    do id = randomBytes(4).toString("hex");
+    while (taken.includes(id));
+    return id;
+  }
+
+  // The server of a URL, as url_same_server() compares them
+  const serverOf = (url) => (/^[a-z]+:\/\/[^/?#]*/i.exec(url || "")?.[0] || "").toLowerCase();
+
+  // A pin per server (pin_store.c); ca_cert_set/_server as the API reports them
+  const pinned = (url) => state.config.ca_cert_servers.some((p) => serverOf(p) === serverOf(url));
+  function setPins(list) {
+    const c = state.config;
+    c.ca_cert_servers = list;
+    c.ca_cert_set = list.length > 0;
+    c.ca_cert_server = list[0] || "";
+  }
+
+  // cert_pin_fetch_and_store() for a new HTTPS server; "" or the reason
+  function trustServer(url) {
+    if (/unreachable/.test(url)) return "connection failed";
+    const others = state.config.ca_cert_servers.filter((p) => serverOf(p) !== serverOf(url));
+    setPins(/self-signed/.test(url) ? [...others, url] : others);
+    state.config.last_fetch_error = "";
+    return "";
+  }
+
+  // Sets the schedules (config_manager_set_schedules): ids where missing, a pin
+  // no schedule uses dropped
+  function setSchedules(list) {
+    const c = state.config;
+    const taken = list.map((s) => s.id);
+    for (const s of list) if (!s.id) taken.push((s.id = freshId(taken)));
+    c.rotate_schedules = list;
+    setPins(c.ca_cert_servers.filter((p) => list.some((s) => serverOf(s.url) === serverOf(p))));
+    syncLegacy();
+  }
+
+  // schedules_from_json() (rotation_source.c): [schedules] or [null, error]
+  function parseSchedules(list) {
+    if (!Array.isArray(list) || !list.length)
+      return [null, "rotate_schedules must be a non-empty array"];
+    const out = [];
+    for (const [k, s] of list.entries()) {
+      const bad = (msg) => [null, `Schedule ${k + 1}: ${msg}`];
+      if (typeof s !== "object" || s === null || Array.isArray(s)) return bad("must be an object");
+      const id = s.id ?? "";
+      if (typeof id !== "string") return bad("id must be a string");
+      if (id !== "" && !/^[0-9a-f]{8}$/.test(id)) return bad("id must be 8 lowercase hex digits");
+      const cur = state.config.rotate_schedules.find((c) => id && c.id === id);
+      const next = { ...(cur || { ...SCHEDULE_DEFAULTS }), id };
+      if (!Array.isArray(s.cron) || !s.cron.length) return bad("needs at least one cron rule");
+      const rules = s.cron.map((r) =>
+        typeof r === "string" ? r.trim().split(/\s+/).join(" ") : r
+      );
+      if (rules.some((r) => typeof r !== "string" || !isValidCron(r)))
+        return bad("invalid cron rule");
+      next.cron = rules;
+      if (s.source !== undefined) {
+        if (!["storage", "url"].includes(s.source)) return bad('source must be "storage" or "url"');
+        next.source = s.source;
+      }
+      if (s.order !== undefined) {
+        if (!["random", "sequential"].includes(s.order))
+          return bad('order must be "random" or "sequential"');
+        next.order = s.order;
+      }
+      const limits = { url: 256, access_token: 512, http_header_key: 64, http_header_value: 512 };
+      for (const [key, max] of Object.entries(limits)) {
+        if (s[key] === undefined) continue;
+        if (typeof s[key] !== "string") return bad(`${key} must be a string`);
+        if (s[key].length >= max) return bad(`${key} is too long (max ${max - 1})`);
+        next[key] = s[key];
+      }
+      for (const key of ["save_downloaded_images", "manage_config"]) {
+        if (s[key] === undefined) continue;
+        if (typeof s[key] !== "boolean") return bad(`${key} must be true or false`);
+        next[key] = s[key];
+      }
+      if (next.url !== "" && !/^https?:\/\//.test(next.url))
+        return bad("url must start with http:// or https://");
+      if (id && out.some((o) => o.id === id)) return bad("repeats another schedule's id");
+      out.push(next);
+    }
+    if (out.flatMap((s) => s.cron).length > MAX_CRON_RULES)
+      return [null, `At most ${MAX_CRON_RULES} cron rules across all schedules`];
+    return [out];
+  }
+
+  // apply_rotate_schedules(); "" on success
+  function applySchedules(list) {
+    const [out, err] = parseSchedules(list);
+    if (!out) return err;
+    if (out.some((s) => s.source === "storage") && !storageReady())
+      return "This frame has no storage to rotate from";
+    const c = state.config;
+    for (const s of out) {
+      const before = c.rotate_schedules.find((o) => s.id && o.id === s.id)?.url;
+      const covered = pinned(s.url);
+      if (s.url.startsWith("https://") && serverOf(s.url) !== serverOf(before) && !covered) {
+        const why = trustServer(s.url);
+        if (why) return `Failed to pin TLS certificate for image URL: ${why}`;
+      }
+    }
+    setSchedules(out);
+    return "";
+  }
+
+  // The older rotate_cron (schedules_carry_rules): rules keep their schedule by
+  // text, new ones join the first, schedules left without rules go
+  function setRules(rules) {
+    const scheds = state.config.rotate_schedules.map((s) => ({ ...s, old: s.cron, cron: [] }));
+    const unmatched = [];
+    for (const rule of rules) {
+      const s = scheds.find((x) => x.old.includes(rule));
+      if (s) {
+        s.old = s.old.filter((_, i) => i !== s.old.indexOf(rule));
+        s.cron.push(rule);
+      } else unmatched.push(rule);
+    }
+    scheds[0].cron.push(...unmatched);
+    setSchedules(scheds.filter((s) => s.cron.length).map(({ old: _old, ...s }) => s));
+  }
+
+  // An older client's device-wide setting goes to every schedule
+  function setAll(field, value) {
+    setSchedules(state.config.rotate_schedules.map((s) => ({ ...s, [field]: value })));
+  }
+
+  // apply_legacy_rotation(): the device-wide keys of firmware before schedules
+  function applyLegacy(json, fail) {
+    const c = state.config;
+    // Before a rule change can remove it
+    const first = { ...c.rotate_schedules[0] };
+    const str = (key) => typeof json[key] === "string";
+    if (Array.isArray(json.rotate_cron)) {
+      const rules = json.rotate_cron;
+      if (rules.length > MAX_CRON_RULES) fail(`Too many schedule rules (max ${MAX_CRON_RULES})`);
+      else if (rules.length === 0) fail("Schedule must contain at least one rule");
+      else if (rules.some((r) => typeof r !== "string")) fail("Schedule rule must be a string");
+      else {
+        const bad = rules.find((r) => !isValidCron(r));
+        if (bad !== undefined) fail(`Invalid cron expression: ${bad}`);
+        else setRules(rules);
+      }
+    } else if (typeof json.rotate_interval === "number" && json.rotate_interval > 0) {
+      const hours = Math.max(1, Math.round(json.rotate_interval / 3600));
+      setRules([`0 */${hours} *`]);
+    }
+    // One equal to what GET reports (the first schedule's) is skipped: older
+    // clients send their whole form back
+    const changed = (key, field, value) => str(key) && value !== first[field];
+    const source = json.rotation_mode === "url" ? "url" : "storage";
+    if (changed("rotation_mode", "source", source)) setAll("source", source);
+    const order = json.sd_rotation_mode === "sequential" ? "sequential" : "random";
+    if (changed("sd_rotation_mode", "order", order)) setAll("order", order);
+    let urlSet = false;
+    if (str("image_url") && json.image_url && !/^https?:\/\//.test(json.image_url)) {
+      fail("Image URL must start with http:// or https://");
+    } else if (changed("image_url", "url", json.image_url)) {
+      const url = json.image_url;
+      const known = serverOf(url) === serverOf(c.image_url) || pinned(url);
+      const why = url.startsWith("https://") && !known ? trustServer(url) : "";
+      if (why) fail(`Failed to pin TLS certificate for image URL: ${why}`);
+      else {
+        setAll("url", url);
+        urlSet = true;
+      }
+    }
+    // A new URL takes its credentials along
+    for (const key of ["access_token", "http_header_key", "http_header_value"]) {
+      if (str(key) && (urlSet || json[key] !== first[key])) setAll(key, json[key]);
+    }
+    if (
+      typeof json.save_downloaded_images === "boolean" &&
+      json.save_downloaded_images !== first.save_downloaded_images
+    ) {
+      setAll("save_downloaded_images", json.save_downloaded_images);
+    }
+  }
+
   // apply_config_from_json(): every valid field applies, a rejected one sets
-  // the error message (the last one wins) and the request answers 400
-  function applyConfig(json) {
+  // the error message (the last one wins) and the request answers 400.
+  // fromRemote: pushed by the image server, which can't set the owner's keys
+  function applyConfig(json, fromRemote = false) {
     const c = state.config;
     let error = "";
     const fail = (msg) => (error = msg);
+    if (fromRemote) {
+      for (const key of Object.keys(json)) {
+        if (OWNER_ONLY.includes(key.toLowerCase()) || key === "http_password") delete json[key];
+      }
+    }
     const str = (key) => typeof json[key] === "string";
     const bool = (key) => typeof json[key] === "boolean";
 
@@ -218,20 +455,16 @@ export function createMockFrame({ profile = "e1002" } = {}) {
         fail(`Time zone is too long (max ${TIMEZONE_MAX_LEN - 1} characters)`);
       else c.timezone = tz;
     }
-    if (Array.isArray(json.rotate_cron)) {
-      const rules = json.rotate_cron;
-      if (rules.length > MAX_CRON_RULES) fail(`Too many schedule rules (max ${MAX_CRON_RULES})`);
-      else if (rules.length === 0) fail("Schedule must contain at least one rule");
-      else if (rules.some((r) => typeof r !== "string")) fail("Schedule rule must be a string");
-      else {
-        const bad = rules.find((r) => !isValidCron(r));
-        if (bad !== undefined) fail(`Invalid cron expression: ${bad}`);
-        else c.rotate_cron = [...rules];
-      }
-    }
-    if (typeof json.rotate_interval === "number" && json.rotate_interval > 0) {
-      const hours = Math.max(1, Math.round(json.rotate_interval / 3600));
-      c.rotate_cron = [`0 */${hours} *`];
+    // rotate_schedules carries every source setting; next to it the older
+    // keys are ignored, alone they set every schedule (config_apply.c)
+    const legacyKeys = ["rotate_cron", "rotate_interval", ...Object.keys(LEGACY)];
+    if (json.rotate_schedules !== undefined && !state.legacyFirmware) {
+      const err = applySchedules(json.rotate_schedules);
+      if (err) fail(err);
+    } else if (fromRemote && legacyKeys.some((k) => json[k] !== undefined)) {
+      fail("The image server must send rotate_schedules");
+    } else if (legacyKeys.some((k) => json[k] !== undefined)) {
+      applyLegacy(json, fail);
     }
     if (str("ntp_server")) c.ntp_server = json.ntp_server;
     if (str("ip_mode") || str("static_ip") || str("static_netmask") || str("static_gateway")) {
@@ -289,42 +522,13 @@ export function createMockFrame({ profile = "e1002" } = {}) {
     for (const key of [
       "auto_update",
       "auto_rotate",
-      "save_downloaded_images",
       "deep_sleep_enabled",
       "debug_log_enabled",
       "low_battery_indicator",
     ]) {
       if (bool(key)) c[key] = json[key];
     }
-    if (str("rotation_mode")) c.rotation_mode = json.rotation_mode === "url" ? "url" : "storage";
-    if (str("sd_rotation_mode")) {
-      c.sd_rotation_mode = json.sd_rotation_mode === "sequential" ? "sequential" : "random";
-    }
-    if (str("image_url") && json.image_url !== c.image_url) {
-      const url = json.image_url;
-      if (url.startsWith("https://")) {
-        // The frame connects before it accepts an HTTPS URL; a server the CA
-        // bundle verifies is not pinned
-        if (/unreachable/.test(url)) {
-          fail("Failed to pin TLS certificate for image URL: connection failed");
-        } else {
-          c.image_url = url;
-          c.ca_cert_set = /self-signed/.test(url);
-          c.last_fetch_error = "";
-        }
-      } else {
-        c.image_url = url;
-        c.ca_cert_set = false;
-      }
-    }
-    for (const key of [
-      "access_token",
-      "http_header_key",
-      "http_header_value",
-      "ha_url",
-      "openai_api_key",
-      "google_api_key",
-    ]) {
+    for (const key of ["ha_url", "openai_api_key", "google_api_key"]) {
       if (str(key)) c[key] = json[key];
     }
     if (str("http_password")) {
@@ -341,6 +545,28 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       else fail("Low battery threshold must be between 5 and 50 percent");
     }
     return error;
+  }
+
+  // schedules_may_manage(): url's server has a URL schedule, each with manage_config
+  function mayManage(url) {
+    const own = state.config.rotate_schedules.filter(
+      (s) => s.source === "url" && serverOf(s.url) === serverOf(url)
+    );
+    return own.length > 0 && own.every((s) => s.manage_config);
+  }
+
+  // fetch_apply_remote_config(): the X-Config-Payload of a fetch from url
+  function serverPush(url, payload) {
+    if (!mayManage(url)) return { applied: false, error: "" };
+    let error = "";
+    if (isPlainObject(payload.config)) error = applyConfig(payload.config, true);
+    if (isPlainObject(payload.processing_settings)) {
+      state.processing = processingFromJson(payload.processing_settings, state.system.display_type);
+      state.processingSaved = true;
+    }
+    if (isPlainObject(payload.color_palette))
+      state.palette = paletteFromJson(payload.color_palette);
+    return { applied: true, error };
   }
 
   function albumImages(name) {
@@ -506,16 +732,26 @@ export function createMockFrame({ profile = "e1002" } = {}) {
     "GET /api/config": (req, res) => sendJson(res, configJson()),
     "POST /api/config": configWrite,
     "PATCH /api/config": configWrite,
-    "POST /api/trust-certificate": (req, res) => {
-      const url = state.config.image_url;
-      if (!url.startsWith("https://")) {
+    "POST /api/trust-certificate": async (req, res) => {
+      const wanted = parseJson(await readBody(req))?.url;
+      const scheds = state.config.rotate_schedules;
+      const url = wanted
+        ? scheds.find((s) => s.url === wanted)?.url
+        : scheds.find((s) => s.source === "url" && s.url)?.url;
+      if (wanted && !url) {
+        sendJson(res, '{"message":"No schedule has that URL","status":"error"}', 400);
+      } else if (!url?.startsWith("https://")) {
         sendJson(res, '{"message":"Image URL is not an HTTPS URL","status":"error"}', 400);
-      } else if (/unreachable/.test(url)) {
-        sendJson(res, '{"message":"Connection failed","status":"error"}', 400);
       } else {
-        state.config.ca_cert_set = /self-signed/.test(url);
-        state.config.last_fetch_error = "";
-        sendJson(res, { ca_cert_set: state.config.ca_cert_set, status: "success" });
+        const why = trustServer(url);
+        if (why) sendJson(res, { message: "Connection failed", status: "error" }, 400);
+        else
+          sendJson(res, {
+            ca_cert_set: pinned(url),
+            ca_cert_server: pinned(url) ? url : "",
+            ca_cert_servers: state.config.ca_cert_servers,
+            status: "success",
+          });
       }
     },
     "GET /api/debug/log": (req, res) => {
@@ -981,6 +1217,10 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       return sendJson(res, { ok: true });
     }
     if (url.pathname === "/__mock/requests") return sendJson(res, requests);
+    if (url.pathname === "/__mock/server-push" && req.method === "POST") {
+      const { url: from, payload } = parseJson(await readBody(req)) ?? {};
+      return sendJson(res, serverPush(from, JSON.parse(payload)));
+    }
     sendErr(res, 404, "unknown mock control route");
   }
 

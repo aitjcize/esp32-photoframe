@@ -269,10 +269,26 @@ Get current device configuration.
   "auto_update": false,
   "auto_rotate": true,
   "rotate_cron": ["0 */12 *"],
+  "rotate_schedules": [
+    {
+      "id": "00000000",
+      "cron": ["0 */12 *"],
+      "source": "url",
+      "order": "random",
+      "url": "http://server:9607/image/immich",
+      "access_token": "",
+      "http_header_key": "",
+      "http_header_value": "",
+      "save_downloaded_images": true,
+      "manage_config": true
+    }
+  ],
   "rotation_mode": "url",
   "sd_rotation_mode": "random",
   "image_url": "http://server:9607/image/immich",
   "ca_cert_set": false,
+  "ca_cert_server": "",
+  "ca_cert_servers": [],
   "last_fetch_error": "",
   "access_token": "",
   "http_auth_enabled": false,
@@ -319,17 +335,62 @@ Get current device configuration.
   and convert it to a single cron rule. (To avoid rotating at night, bound the
   active hours in the cron rules, e.g. `0 7-23/2 *`, or split overnight coverage
   into two rules — there is no separate quiet-hours setting.)
-- `rotation_mode`: `"storage"` (local SD/flash) or `"url"` (fetch from URL)
-- `sd_rotation_mode`: `"random"` (every image in the enabled albums once, in random order, before any repeats) or `"sequential"`
-- `image_url`: URL to fetch images from (max 256 chars)
-- `ca_cert_set`: Whether a custom CA certificate is pinned for HTTPS
+- `rotate_schedules`: The schedules (#180). Each one carries everything about
+  where its pictures come from:
+  - `id`: 8 lowercase hex digits that stay with the schedule through edits; a
+    client creating one may pick a fresh id, or send `""` for the frame to
+    assign one.
+  - `cron`: its rules (1 or more, at most 7 across all schedules;
+    `rotate_cron` is all of them, in order).
+  - `source`: `"storage"` or `"url"`.
+  - `order`: `"random"` (every image in the enabled albums once, in random
+    order, before any repeats) or `"sequential"`, for `"storage"`.
+  - `url`: the image URL (max 255 chars), for `"url"`.
+  - `access_token`: sent as `Authorization: Bearer <token>` to `url` only.
+  - `http_header_key`/`http_header_value`: a custom header sent to `url`
+    only.
+  - `save_downloaded_images`: save what `url` serves to the Downloads album.
+  - `manage_config`: whether `url`'s server may change the frame's settings
+    with `X-Config-Payload` (see
+    [Config Payload Structure](#config-payload-structure)). It is the
+    server's (scheme, host and port): allowed only when every `url`
+    schedule on that server has it on.
+
+  Every field but `id` and `cron` may be omitted: the schedule keeps its
+  value (matched by `id`), and a new one starts with `storage`, `random`,
+  empty strings and `false`. So a client that doesn't know a field leaves
+  it alone.
+  - A rotation uses the schedule whose slot is the latest at or before it,
+    so the ROTATE button, `POST /api/rotate` and Home Assistant rotate from
+    the schedule in force; where two schedules fall on the same minute, the
+    first in the list wins. With `auto_rotate` off, every rotation uses the
+    first schedule.
+  - When a URL keeps failing and the frame backs off, it still wakes for
+    the slots that rotate from storage, which leave the backoff alone.
+  - Rejected with `400`: a malformed schedule or id, a repeated id, an
+    invalid rule, more than 7 rules, a URL that isn't `http://` or
+    `https://`, and `"storage"` on a frame without storage. Firmware before
+    it omits the field.
+  - Next to `rotate_schedules`, the device-wide fields below and
+    `rotate_cron` are ignored.
+- `rotation_mode`, `sd_rotation_mode`, `image_url`, `access_token`,
+  `http_header_key`, `http_header_value`, `save_downloaded_images`: the
+  device-wide settings of firmware before `rotate_schedules`, kept for
+  clients that don't know it (Home Assistant, the app). `GET` reports the
+  first schedule's `source`, `order`, `url` and so on; a `POST` or `PATCH`
+  without `rotate_schedules` sets that field on every schedule.
+  `rotate_cron` sent that way keeps each rule whose text is unchanged in its
+  schedule and puts new rules in the first schedule; a schedule left without
+  rules goes. A frame updated from firmware before `rotate_schedules` starts
+  with one schedule, `00000000`, holding its rules and these settings, with
+  `manage_config` on when `image_url` was set.
+- `ca_cert_servers`: A URL on each server with a pinned certificate, one pin
+  per server (see **TLS certificate pinning**); `ca_cert_set` is whether
+  there is any, and `ca_cert_server` the first (for older clients)
 - `last_fetch_error`: Last image fetch error message (empty if no error)
-- `access_token`: Bearer token for image URL authentication
 - `http_auth_enabled`: Whether a device password is set (see
   [Authentication](#authentication)). Read-only; the password itself is never
   returned — set or clear it with `http_password` on `PATCH /api/config`
-- `http_header_key`/`http_header_value`: Custom HTTP header for image fetches
-- `save_downloaded_images`: Save fetched images to Downloads album (once per photo when the server sends `X-Image-Id`, see [Response Headers](#response-headers))
 - `ha_url`: Home Assistant URL for integration
 - `openai_api_key`/`google_api_key`: AI API keys for client-side generation
 - `deep_sleep_enabled`: Enable deep sleep between rotations
@@ -343,9 +404,10 @@ Update configuration. Only include fields to change.
 ```json
 {
   "auto_rotate": true,
-  "rotate_cron": ["*/30 8-22 1-5", "0 10 0,6"],
-  "rotation_mode": "url",
-  "image_url": "https://example.com/image"
+  "rotate_schedules": [
+    { "id": "00000000", "cron": ["*/30 8-22 1-5"], "source": "url", "url": "https://example.com/image" },
+    { "id": "", "cron": ["0 10 0,6"], "source": "storage" }
+  ]
 }
 ```
 
@@ -356,7 +418,7 @@ Update configuration. Only include fields to change.
 }
 ```
 
-**TLS certificate pinning:** If the request changes `image_url` to an HTTPS URL different from the current value, the device connects to that server before applying the config. A server whose certificate the built-in CA bundle verifies (Let's Encrypt and the other public CAs) is not pinned, and any earlier pin is cleared; otherwise the server's own CA — the issuer it sends, or the certificate itself when it is self-signed — is pinned, trust on first use. If the connection fails, the request returns `400 Bad Request` with a `message` describing the failure and the URL is not changed. Changing `image_url` to an HTTP URL or clearing it clears any pinned certificate. `GET /api/config` reports the current state via `ca_cert_set`.
+**TLS certificate pinning:** The frame pins one certificate per server (scheme, host and port), up to one per schedule and 6 KB in all (`ca_cert_servers`); a schedule whose URL is on a pinned server uses that server's pin, the others the public CAs only. If the request changes a schedule's `url` (or `image_url`) to an HTTPS URL on another server than before, the device connects to that server before applying the config. A server whose certificate the built-in CA bundle verifies (Let's Encrypt and the other public CAs) is not pinned, and its earlier pin is cleared; otherwise the server's own CA — the issuer it sends, or the certificate itself when it is self-signed — is pinned, trust on first use, replacing that server's earlier pin and leaving the other servers' alone. If the connection fails, or the pins would exceed their limits, the request returns `400 Bad Request` with a `message` describing the failure and nothing is changed. A pin no schedule's URL uses any more is cleared. For firmware before schedules, the older `ca_cert` key holds the first schedule's server's pin.
 
 **Device password:** `http_password` sets the password that gates the whole
 HTTP API (see [Authentication](#authentication)). A string sets it, `""` clears
@@ -396,15 +458,19 @@ in that mode), or 400 with `{"error": "..."}` when the network can't be joined.
 
 ### `POST /api/trust-certificate`
 
-Repeats the trust decision described under **TLS certificate pinning** for the current `image_url` without changing it: a server the CA bundle verifies ends up with no pin, any other server has its certificate pinned afresh. This is how a self-signed server's new certificate is accepted, since saving an unchanged URL does nothing. Clears `last_fetch_error`.
+Repeats the trust decision described under **TLS certificate pinning** for a schedule's URL without changing it (body `{"url": "..."}`, which must be one of the schedules' URLs; without it the first URL schedule's): a server the CA bundle verifies ends up with no pin, any other server has its certificate pinned afresh. This is how a self-signed server's new certificate is accepted, since saving an unchanged URL does nothing. Clears `last_fetch_error`.
 
 **Response:**
 ```json
 {
   "status": "success",
-  "ca_cert_set": true
+  "ca_cert_set": true,
+  "ca_cert_server": "https://server:9607/image",
+  "ca_cert_servers": ["https://server:9607/image", "https://nas.lan/photo"]
 }
 ```
+
+`ca_cert_set` and `ca_cert_server` are about the requested URL's server: whether it is now pinned, and the URL if so; `ca_cert_servers` lists every pinned server.
 
 `400 Bad Request` with `{"status": "error", "message": "..."}` when the URL is not HTTPS or the server could not be reached.
 
@@ -792,7 +858,7 @@ carried over, so such a frame needs the ES103TC1 picked once.
 
 ## URL Rotation Fetch
 
-When `rotation_mode` is `"url"`, the device issues an HTTP `GET` against `image_url` on every rotation. This section describes that request — the headers sent, what the server can send back, and the caching / config-sync protocol.
+When the schedule in force has `source` `"url"`, the device issues an HTTP `GET` against its `url` on every rotation. This section describes that request — the headers sent, what the server can send back, and the caching / config-sync protocol.
 
 **Transport:**
 - Method: `GET`
@@ -800,7 +866,7 @@ When `rotation_mode` is `"url"`, the device issues an HTTP `GET` against `image_
 - Retries: up to 3 attempts with a 3 s delay between them, but a retry only starts while the fetch has used less than 20 s in total — quick failures (connection refused, DNS, a server hiccup, zero-length body) are retried, an attempt that already ran into the I/O timeout is not. A completed `4xx` response is never retried: it is the server's verdict on the request (bad URL, bad token, `429`), while `5xx` and transport errors — including a `4xx` whose body was cut off — get their retries
 - Redirects: up to 5 followed automatically
 - User-Agent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36`
-- TLS: a pinned CA certificate (`ca_cert_set: true` in `/api/config`) is tried first; if it rejects the server, the built-in CA bundle is tried, and if that verifies the server the pin is dropped (the server renewed under a new intermediate or moved to a public CA). Without a pin only the bundle is consulted. A fetch never pins anything: a certificate it cannot verify is reported as `last_fetch_error` ("Server certificate not trusted…") and is accepted only through `POST /api/trust-certificate` or a changed `image_url`
+- TLS: the URL's server's pinned certificate (listed in `ca_cert_servers` in `/api/config`) is tried first; if it rejects the server, the built-in CA bundle is tried, and if that verifies the server the pin is dropped (the server renewed under a new intermediate or moved to a public CA). Without a pin only the bundle is consulted. A fetch never pins anything: a certificate it cannot verify is reported as `last_fetch_error` ("Server certificate not trusted…") and is accepted only through `POST /api/trust-certificate` or a changed URL
 
 ### Request Headers
 
@@ -813,14 +879,16 @@ Every image-fetch request carries these headers so the server can tailor the res
 | `X-Display-Orientation` | `landscape` or `portrait` |
 | `X-Firmware-Version` | Firmware version string |
 | `X-Rotation-Trigger` | What asked for this picture: `schedule` (cron rotation, whether the frame woke from deep sleep or was awake), `rotate_button` (the ROTATE button, from deep sleep or while awake) or `api` (`POST /api/rotate`, e.g. the web UI or Home Assistant). New values may be added later; treat unknown ones like `schedule` |
+| `X-Rotation-Schedule` | The `id` of the schedule in `rotate_schedules` whose slot this rotation belongs to: the one that fired for `schedule`, the one in force for the other triggers, the first with `auto_rotate` off. A server can use it to show something different per schedule |
 | `X-Config-Last-Updated` | Unix timestamp of the last local config change (used for remote sync reconciliation) |
+| `X-Config-Format` | `2`: the frame keeps its source settings in `rotate_schedules`, and a pushed `config` must use it (see [Config Payload Structure](#config-payload-structure)). Firmware before it omits the header |
 | `X-Processing-Settings` | JSON blob of the current processing parameters |
 | `X-Color-Palette` | JSON blob of the current color palette |
 | `X-Battery-Percentage` | Battery level `0`–`100`, sent whenever the board reports a percentage in that range and omitted otherwise (a board with no battery gauge reports none), so absence means "unknown" rather than `0`. A frame running without a battery may still send `0` if its gauge reads the empty rail that way |
 | `X-Temperature` | Ambient temperature in °C with one decimal (e.g., `23.4`), sent only when the board has a sensor that answered |
 | `X-Humidity` | Relative humidity in % with one decimal (e.g., `45.2`), sent together with `X-Temperature` |
 
-Authentication and custom headers, when configured via `/api/config`:
+Authentication and custom headers, the schedule's own (`rotate_schedules`):
 
 | Header | Description |
 |--------|-------------|
@@ -831,7 +899,7 @@ Conditional request (ETag caching):
 
 | Header | Description |
 |--------|-------------|
-| `If-None-Match` | The ETag persisted from the previous successful `200` response, if any. Enables the server to short-circuit with `304 Not Modified` when the image has not changed |
+| `If-None-Match` | The ETag persisted from the previous successful `200` response, if it came from this same URL and its picture is still on the panel. Enables the server to short-circuit with `304 Not Modified` when the image has not changed |
 
 ### Response Headers
 
@@ -842,7 +910,7 @@ The server can include these headers on a `200` response:
 | `X-Thumbnail-URL` | URL the device fetches next to store a companion thumbnail (30s timeout, no retries, no custom headers) |
 | `X-Config-Payload` | JSON blob of config to merge into device state — see [Config Payload Structure](#config-payload-structure) |
 | `X-Image-Id` | Optional. A stable id for the source photo, the same each time that photo is served (1–64 characters of `A-Z a-z 0-9 _ -`; ids differing only in case count as one photo on FAT). With `save_downloaded_images` on, the album copy is named `download_id_<id>`, and a photo the album already holds is shown but not saved again (the first copy stays, with its overlay). Without the header, or if it is unusable, every download is saved under a time-based name. Omit it for content with no stable identity (generated pictures, a URL whose content changes) |
-| `ETag` | Opaque validator cached by the device and echoed back as `If-None-Match` on the next fetch. It is persisted only once the picture is on the panel — after a failed decode or display the previous ETag stays, so the next fetch asks for this image again instead of getting a `304` for one it never showed — and only if a config push in the same response did not change `image_url` (the new URL starts without one). If the server drops the header on a later `200`, the device clears its cached value |
+| `ETag` | Opaque validator cached by the device and echoed back as `If-None-Match` on the next fetch. It is persisted only once the picture is on the panel — after a failed decode or display the previous ETag stays, so the next fetch asks for this image again instead of getting a `304` for one it never showed — and only if a config push in the same response did not change the schedule's URL (the new URL starts without one). The device keeps one ETag, with the URL it came from; anything else drawn forgets it. If the server drops the header on a later `200`, the device clears its cached value |
 
 ### Response Body
 
@@ -862,25 +930,33 @@ A `304` response body is ignored. The server should still honor the conditional 
 
 ### Config Payload Structure
 
-The `X-Config-Payload` response header carries a JSON object matching the schemas used by `/api/config`, `/api/settings/processing`, and `/api/settings/palette`. Any top-level key may be omitted.
+The `X-Config-Payload` response header carries a JSON object matching the schemas used by `/api/config`, `/api/settings/processing`, and `/api/settings/palette`. Any top-level key may be omitted. At most 8191 bytes: a longer one is ignored whole (firmware before `X-Config-Format: 2` cut it at 2047).
 
 ```json
 {
-  "config": { "auto_rotate": true, "rotate_cron": ["0 */12 *"], ... },
+  "config": { "auto_rotate": true, "rotate_schedules": [{ "id": "00000000", "cron": ["0 */12 *"] }], ... },
   "processing_settings": { "exposure": 1.0, ... },
   "color_palette": { "black": { "r": 2, "g": 2, "b": 2 }, ... }
 }
 ```
 
-A pushed `config` comes from whichever server the image URL names, with no
-credential check, so it can't change what is the owner's to decide. The device
-logs a warning for each of these and applies the rest:
+A pushed `config` is applied only from a server whose schedules all have
+`manage_config` on (see `rotate_schedules`). It has no credential check,
+so it can't change what is the owner's to decide. The device logs a
+warning for each of these and applies the rest:
 
 - `http_password`, so a server can't lock the owner out or quietly open the
   device;
 - `wifi_ssid`, `wifi_password`, `ip_mode`, `static_ip`, `static_netmask`,
   `static_gateway`, `dns_server`, `ntp_server` and `ha_url`, so it can't move
   the frame to another network, DNS server, clock source or Home Assistant.
+
+A firmware that sends `X-Config-Format: 2` also refuses, with the rest
+applied, a pushed `rotate_cron`, `rotate_interval`, `rotation_mode`,
+`sd_rotation_mode`, `image_url`, `access_token`, `http_header_key`,
+`http_header_value` or `save_downloaded_images` without `rotate_schedules`:
+a server holding a config saved before the frame's update must take the
+frame's schedules first, not push the old form over them.
 
 ---
 

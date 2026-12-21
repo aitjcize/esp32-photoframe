@@ -37,6 +37,8 @@ set(SOURCES
     "splash_screen.c"
     "storage.c"
     "cron.c"
+    "rotation_source.c"
+    "pin_store.c"
     "utils.c"
     "http_auth.c"
     "http_upload.c"
@@ -103,3 +105,7 @@ target_add_binary_data(${COMPONENT_LIB} "splash_data/splash.epdgz" BINARY)
 target_add_binary_data(${COMPONENT_LIB} "splash_data/setup_complete.epdgz" BINARY)
 target_add_binary_data(${COMPONENT_LIB} "splash_data/wifi_rejected.epdgz" BINARY)
 target_add_binary_data(${COMPONENT_LIB} "splash_data/hotspot_complete.epdgz" BINARY)
+
+# The pin and config paths run on 8 KB task stacks: no large locals there
+set_source_files_properties(config_manager.c config_apply.c pin_store.c
+    PROPERTIES COMPILE_OPTIONS "-Werror=frame-larger-than=2048")

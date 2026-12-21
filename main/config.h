@@ -47,6 +47,8 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 #define HTTP_HEADER_KEY_MAX_LEN 64
 #define HTTP_HEADER_VALUE_MAX_LEN 512
 #define HTTP_ETAG_MAX_LEN 128
+// X-Config-Payload, NUL included: seven schedules with their settings fit
+#define REMOTE_CONFIG_MAX_LEN 8192
 
 // Home Assistant
 #define HA_URL_MAX_LEN 256
@@ -186,7 +188,13 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 // Auto Rotate
 #define NVS_AUTO_ROTATE_KEY "auto_rotate"
 #define NVS_ROTATE_CRON_KEY "rotate_cron"
-#define NVS_ROTATE_INTERVAL_KEY "rotate_int"  // legacy: read once to migrate to cron
+#define NVS_ROTATE_SCHEDULES_KEY "rot_scheds"  // rotate_schedules JSON, defaults left out
+// The checksum of the rot_scheds a save is writing, set until the older keys
+// are written too: with it stored, they lag it and aren't an older
+// firmware's edits. Without it stored yet, they are still the last save's.
+#define NVS_ROTATE_MIRROR_PENDING_KEY "rot_mirsum"
+#define NVS_ROTATE_MIRROR_OLD_KEY "rot_mirror"  // a development build's flag, erased
+#define NVS_ROTATE_INTERVAL_KEY "rotate_int"    // legacy: read once to migrate to cron
 #define NVS_ROTATION_MODE_KEY "rotation_mode"
 #define NVS_SLEEP_SCHEDULE_ENABLED_KEY "sleep_sched_en"
 #define NVS_SLEEP_SCHEDULE_START_KEY "sleep_start"
@@ -205,6 +213,11 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 #define NVS_HTTP_HEADER_VALUE_KEY "http_hdr_val"
 #define NVS_SAVE_DOWNLOADED_KEY "save_dl"
 #define NVS_IMAGE_ETAG_KEY "image_etag"
+#define NVS_ETAG_URL_KEY "etag_url"        // "<url>\n<etag>": the URL image_etag came from
+#define NVS_CA_CERT_SUM_KEY "ca_cert_sum"  // ca_cert's checksum, to spot one older firmware wrote
+#define NVS_CA_CERT_SERVER_KEY "ca_cert_srv"  // the server ca_cert is pinned for
+#define NVS_DOWNLOAD_SCOPE0_KEY "dl_scope0"   // the server Downloads copies before scopes came from
+#define NVS_CA_PINS_KEY "ca_pins"             // every server's pin, see pin_store.h
 #define NVS_LAST_FETCH_ERROR_KEY "last_fetch_err"
 
 // Home Assistant

@@ -1,6 +1,14 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { expect, FRAME_URL, isDevice, openApp, selectOption, test } from "./support/fixtures.js";
+import {
+  expect,
+  FRAME_URL,
+  isDevice,
+  openApp,
+  pinAtRisk,
+  selectOption,
+  test,
+} from "./support/fixtures.js";
 import { waitForFrame } from "./support/serial.mjs";
 import { localAddressFacing, startServer } from "./support/tls.mjs";
 
@@ -107,7 +115,16 @@ function bmpThatUploads(width, height) {
 }
 
 // What the tests change, put back afterwards
-const SETTINGS = ["auto_rotate", "rotation_mode", "image_url", "ha_url", "save_downloaded_images"];
+// rotate_schedules holds each schedule's own source settings (#180); the
+// older keys would set every schedule to the first one's
+const SETTINGS = [
+  "auto_rotate",
+  "rotation_mode",
+  "image_url",
+  "ha_url",
+  "save_downloaded_images",
+  "rotate_schedules",
+];
 let original;
 let fakeHa;
 let heartbeat;
@@ -146,7 +163,20 @@ test.afterAll(async ({ request }) => {
     return;
   }
   const back = (keys) => Object.fromEntries(keys.map((key) => [key, original.config[key]]));
-  await request.patch("/api/config", { data: back(SETTINGS.filter((k) => k !== "ha_url")) });
+  // What the frame runs now decides the form (the firmware install may have
+  // changed it). Older firmware takes the older keys. A frame the run moved
+  // onto rotate_schedules has one schedule from them, which they restore
+  // exactly; with more they'd set every schedule, so those stay as they are.
+  const now = await (await request.get("/api/config")).json();
+  const older = SETTINGS.filter((k) => !["ha_url", "auto_rotate", "rotate_schedules"].includes(k));
+  const keys = !("rotate_schedules" in now)
+    ? ["auto_rotate", ...older]
+    : "rotate_schedules" in original.config
+      ? ["auto_rotate", "rotate_schedules"]
+      : now.rotate_schedules.length === 1
+        ? ["auto_rotate", ...older]
+        : ["auto_rotate"];
+  await request.patch("/api/config", { data: back(keys) });
   for (const album of original.albums) {
     await request.put(`/api/albums/enabled?name=${encodeURIComponent(album.name)}`, {
       data: { enabled: album.enabled },
@@ -266,8 +296,8 @@ test.describe("rotation on the real frame @device", () => {
       // A 5.6 MB BMP takes over two minutes to save to internal flash
       test.setTimeout(360_000);
       test.skip(
-        original.config.image_url.startsWith("https://"),
-        "the frame's own image URL is HTTPS: its pinned certificate couldn't be put back"
+        pinAtRisk(original.config),
+        "the frame has an HTTPS source or a pin: its certificate couldn't be put back"
       );
       // Loaded here: process-cli's dependencies are only needed on this run
       const { createImageServer } = await import("../../process-cli/server.js");
@@ -305,8 +335,8 @@ test.describe("storage on the real frame @device", () => {
   test("a URL picture the storage can't hold is refused", async ({ frame }) => {
     test.setTimeout(420_000);
     test.skip(
-      original.config.image_url.startsWith("https://"),
-      "the frame's own image URL is HTTPS: its pinned certificate couldn't be put back"
+      pinAtRisk(original.config),
+      "the frame has an HTTPS source or a pin: its certificate couldn't be put back"
     );
     const info = await frame.get("/api/system-info");
     const image = bmp24(info.width, info.height);

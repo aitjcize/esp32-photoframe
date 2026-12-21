@@ -696,7 +696,8 @@ esp_err_t display_manager_show_last(void)
     return ESP_ERR_NOT_FOUND;
 }
 
-static void rotate_sequential(char **enabled_albums, int album_count)
+// Whether a picture was drawn
+static bool rotate_sequential(char **enabled_albums, int album_count)
 {
     ESP_LOGI(TAG, "Sequential rotation mode");
     int32_t last_idx = config_manager_get_last_index();
@@ -743,7 +744,7 @@ static void rotate_sequential(char **enabled_albums, int album_count)
                             // Another file won't fix a busy or failed panel
                             ESP_LOGE(TAG, "Display unavailable; giving up this rotation");
                             closedir(dir);
-                            return;
+                            return false;
                         }
                         if (shown != ESP_OK) {
                             // E.g. a transient SD read glitch: the next image
@@ -758,7 +759,7 @@ static void rotate_sequential(char **enabled_albums, int album_count)
                         config_manager_set_last_index(target_idx);
                         found_target = true;
                         closedir(dir);
-                        return;
+                        return true;
                     }
                     current_idx++;
                 }
@@ -779,6 +780,7 @@ static void rotate_sequential(char **enabled_albums, int album_count)
             if (display_manager_show_image(first_image) == ESP_OK) {
                 save_last_displayed_image(first_image);
                 config_manager_set_last_index(0);
+                return true;
             } else {
                 ESP_LOGE(TAG, "Failed to display %s on wrap-around; giving up for this rotation",
                          first_image);
@@ -787,6 +789,7 @@ static void rotate_sequential(char **enabled_albums, int album_count)
             ESP_LOGW(TAG, "No images found in any enabled albums.");
         }
     }
+    return false;
 }
 
 // Offer every image in the enabled albums to the picker, in directory order
@@ -847,7 +850,7 @@ static random_show_result_t show_for_rotation(const char *path, void *ctx)
                                                                 : RANDOM_IMAGE_FAILED;
 }
 
-static void rotate_random(char **enabled_albums, int album_count)
+static bool rotate_random(char **enabled_albums, int album_count)
 {
     ESP_LOGI(TAG, "Random rotation mode");
 
@@ -858,7 +861,7 @@ static void rotate_random(char **enabled_albums, int album_count)
     char *shown = malloc(IMAGE_PICK_PATH_MAX);
     if (!shown) {
         ESP_LOGE(TAG, "Failed to allocate random rotation state");
-        return;
+        return false;
     }
     enabled_albums_t albums = {.names = enabled_albums, .count = album_count};
     random_rotation_t rotation = {
@@ -868,13 +871,15 @@ static void rotate_random(char **enabled_albums, int album_count)
         .show = show_for_rotation,
         .ctx = &albums,
     };
-    if (random_rotation_run(&rotation, shown)) {
+    bool drawn = random_rotation_run(&rotation, shown);
+    if (drawn) {
         save_last_displayed_image(shown);
     }
     free(shown);
+    return drawn;
 }
 
-void display_manager_rotate_from_storage(void)
+bool display_manager_rotate_from_storage(bool sequential)
 {
     if (!config_manager_get_auto_rotate()) {
         ESP_LOGI(TAG, "Manual rotation triggered (auto-rotate is disabled)");
@@ -884,7 +889,7 @@ void display_manager_rotate_from_storage(void)
 
     if (!storage_has_persistent_storage()) {
         ESP_LOGI(TAG, "Storage not mounted - skipping rotation");
-        return;
+        return false;
     }
 
     char **enabled_albums = NULL;
@@ -892,7 +897,7 @@ void display_manager_rotate_from_storage(void)
     if (album_manager_get_enabled_albums(&enabled_albums, &album_count) != ESP_OK ||
         album_count == 0) {
         ESP_LOGW(TAG, "No enabled albums for auto-rotate");
-        return;
+        return false;
     }
 
     ESP_LOGD(TAG, "Collecting images from %d enabled album(s)", album_count);
@@ -916,19 +921,15 @@ void display_manager_rotate_from_storage(void)
         if (album_manager_get_enabled_albums(&enabled_albums, &album_count) != ESP_OK ||
             album_count == 0) {
             ESP_LOGW(TAG, "No enabled albums remaining after cleanup");
-            return;
+            return false;
         }
         ESP_LOGI(TAG, "After cleanup: %d enabled album(s)", album_count);
     }
 
-    sd_rotation_mode_t mode = config_manager_get_sd_rotation_mode();
-
-    if (mode == SD_ROTATION_SEQUENTIAL) {
-        rotate_sequential(enabled_albums, album_count);
-    } else {
-        rotate_random(enabled_albums, album_count);
-    }
+    bool drawn = sequential ? rotate_sequential(enabled_albums, album_count)
+                            : rotate_random(enabled_albums, album_count);
 
     album_manager_free_album_list(enabled_albums, album_count);
     ESP_LOGI(TAG, "Rotation complete");
+    return drawn;
 }

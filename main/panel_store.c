@@ -19,7 +19,10 @@ static void forget_image_etag(void)
 {
     nvs_handle_t handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle) == ESP_OK) {
-        if (nvs_erase_key(handle, NVS_IMAGE_ETAG_KEY) == ESP_OK) {
+        // Both: the one older firmware reads, and this one's with its URL
+        bool erased = nvs_erase_key(handle, NVS_IMAGE_ETAG_KEY) == ESP_OK;
+        erased = nvs_erase_key(handle, NVS_ETAG_URL_KEY) == ESP_OK || erased;
+        if (erased) {
             nvs_commit(handle);
         }
         nvs_close(handle);

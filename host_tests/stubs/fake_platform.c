@@ -83,3 +83,11 @@ esp_err_t esp_timer_stop(esp_timer_handle_t timer)
     (void) timer;
     return ESP_OK;
 }
+
+// A fixed sequence, so schedule ids are reproducible
+uint32_t esp_random(void)
+{
+    static uint32_t state = 0x2545f491u;
+    state = state * 1664525u + 1013904223u;
+    return state;
+}

@@ -2,9 +2,11 @@
 #define UTILS_H
 
 #include <stdbool.h>
+#include <time.h>
 
 #include "cJSON.h"
 #include "esp_err.h"
+#include "rotation_source.h"
 #include "wifi_mode.h"
 
 // Apply config values from a parsed cJSON object.
@@ -17,6 +19,13 @@
 // client of the device's own API; such config may not touch the device
 // password.
 esp_err_t apply_config_from_json(cJSON *root, bool from_remote);
+// The same, for a caller that holds config_manager_lock_writes()
+esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote);
+
+// Runs apply(arg) with config writes locked, if `url`'s server may manage the
+// frame then: checked under the lock, so a revocation that finished first
+// holds. Returns whether it ran.
+bool config_apply_as_manager(const char *url, void (*apply)(void *), void *arg);
 
 // Get/set the last image fetch error (transient, for UI display)
 void utils_set_last_fetch_error(const char *error);
@@ -48,14 +57,15 @@ typedef enum {
 // Header value for a trigger: "schedule", "rotate_button" or "api"
 const char *rotation_trigger_name(rotation_trigger_t trigger);
 
-// Fetch an image from URL, process it, and show it on the display. PNG and
+// Fetch an image from a schedule's URL, with its token, header and album
+// setting, process it, and show it on the display. PNG and
 // JPEG sources stream straight to the panel; EPDGZ and BMP sources are saved
 // to a file (moved into the Downloads album when enabled) and displayed from
 // there. Returns ESP_OK on success (including 304), error code on failure.
 // On HTTP 304 Not Modified, *not_modified (if non-NULL) is set to true and
 // the eInk keeps the image it already holds. not_modified may be NULL if the
-// caller doesn't care.
-esp_err_t fetch_and_display_image_from_url(const char *url, rotation_trigger_t trigger,
+// caller doesn't care. The schedule's id is sent as X-Rotation-Schedule.
+esp_err_t fetch_and_display_image_from_url(const schedule_t *sched, rotation_trigger_t trigger,
                                            bool *not_modified);
 
 // Trigger image rotation based on configured rotation mode
@@ -63,6 +73,8 @@ esp_err_t fetch_and_display_image_from_url(const char *url, rotation_trigger_t t
 // it; URL mode tells the server in the X-Rotation-Trigger request header.
 // Returns ESP_OK on success, error code on failure
 esp_err_t trigger_image_rotation(rotation_trigger_t trigger);
+// As for a rotation at `now`: a wake passes the time it decided on WiFi with
+esp_err_t trigger_image_rotation_at(rotation_trigger_t trigger, time_t now);
 
 // Create battery status JSON object with all battery fields
 // Returns cJSON object (caller must delete with cJSON_Delete)

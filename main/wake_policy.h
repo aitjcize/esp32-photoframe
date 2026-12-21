@@ -50,10 +50,23 @@ void wake_policy_record_network(bool succeeded, time_t now, uint32_t *failures,
 // Seconds to sleep for the next scheduled wake, wake_seconds away: longer
 // while the backoff holds, never shorter. A hold further out than the
 // failure count earns (the clock was set back since) is first capped to
-// that, which updates *retry_after.
+// that, which updates *retry_after. The hold skips the slots of `rules`;
+// those of local_rules (rotating from storage, #180) still wake, also on a
+// minute a URL rule listed first takes (the web UI warns of those).
 int wake_policy_sleep_seconds(time_t now, int wake_seconds, uint32_t failures, time_t *retry_after,
-                              const cron_rule_t *rules, int n_rules);
+                              const cron_rule_t *rules, int n_rules, const cron_rule_t *local_rules,
+                              int n_local);
 
 // Seconds until the boundary a timer wake was aiming for; 0 for any other
 // wake, no boundary, or one already reached
 int wake_policy_seconds_until_target(wakeup_source_t source, time_t boundary, time_t now);
+
+// A timer wake for a URL slot the network backoff still holds: one a storage
+// rule woke for, but an earlier URL schedule shares its minute and wins it
+// (#180). It goes back to sleep without fetching.
+bool wake_policy_url_slot_held(wakeup_source_t source, time_t retry_after, time_t at);
+
+// The time a wake's rotation is for: a timer wake's boundary, which a
+// drifting clock may read a minute or more past (picking the next slot's
+// schedule); otherwise now
+time_t wake_policy_rotation_time(wakeup_source_t source, time_t boundary, time_t now);

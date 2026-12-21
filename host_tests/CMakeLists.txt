@@ -404,6 +404,13 @@ gtest_discover_tests(download_name_test)
 firmware_test(random_rotation_test SOURCES test_random_rotation.cpp ../main/random_rotation.c
               ../main/image_pick.c ../main/shown_history.c)
 
+# Which source each schedule rule rotates from (#180)
+# Pinned certificates, one per server
+firmware_test(pin_store_test SOURCES test_pin_store.cpp ../main/pin_store.c ../main/url_util.c)
+
+firmware_test(rotation_source_test SOURCES test_rotation_source.cpp ../main/rotation_source.c
+              ../main/cron.c ../main/url_util.c)
+
 # Writing URL downloads to storage, and a full storage
 firmware_test(download_sink_test SOURCES test_download_sink.cpp ../main/download_sink.c
               stubs/limited_file.c)
@@ -440,7 +447,7 @@ firmware_test(
 # Settings: what a boot loads from NVS, defaults, migrations, setters
 firmware_test(
   config_manager_test
-  SOURCES test_config_manager.cpp ../main/config_manager.c ../main/cron.c ../main/wifi_mode.c
+  SOURCES test_config_manager.cpp ../main/config_manager.c ../main/cron.c ../main/rotation_source.c ../main/wifi_mode.c ../main/url_util.c ../main/pin_store.c ../main/download_name.c
           stubs/fake_nvs.cpp
           stubs/fake_storage.c
 )
@@ -448,7 +455,7 @@ firmware_test(
 # Saved WiFi setup changes across power loss (specs/wifi)
 firmware_test(
   wifi_store_test
-  SOURCES test_wifi_store.cpp ../main/wifi_store.c ../main/config_manager.c ../main/cron.c
+  SOURCES test_wifi_store.cpp ../main/wifi_store.c ../main/config_manager.c ../main/cron.c ../main/rotation_source.c ../main/url_util.c ../main/pin_store.c ../main/download_name.c
           ../main/wifi_mode.c stubs/fake_nvs.cpp stubs/fake_storage.c
 )
 
@@ -473,7 +480,7 @@ firmware_test(
 # real config_manager, with the modules it drives faked in the test
 firmware_test(
   config_apply_test
-  SOURCES test_config_apply.cpp ../main/config_apply.c ../main/config_manager.c ../main/cron.c
+  SOURCES test_config_apply.cpp ../main/config_apply.c ../main/config_manager.c ../main/cron.c ../main/rotation_source.c ../main/url_util.c ../main/pin_store.c ../main/download_name.c
           ../main/wifi_mode.c
           ../main/remote_config.c stubs/fake_nvs.cpp stubs/fake_storage.c
 )

@@ -59,6 +59,8 @@ export function parseCron(expr) {
   if (expr.length >= 64) return null;
   const fields = expr.replace(/^[ \t]+|[ \t]+$/g, "").split(/[ \t]+/);
   if (fields.length !== 3) return null;
+  // cron_parse() takes fields of at most 31 characters
+  if (fields.some((f) => f.length > 31)) return null;
   const sets = [];
   for (let i = 0; i < 3; i++) {
     const s = parseField(fields[i], FIELD_RANGES[i][0], FIELD_RANGES[i][1], i === 2);
@@ -98,17 +100,79 @@ export function nextRuns(exprs, from = new Date(), count = 5) {
   return runs;
 }
 
+// Like nextRuns, each with the index of the rule whose slot it is: the first
+// rule matching that minute, as on the frame.
+export function nextRunsByRule(exprs, from = new Date(), count = 5) {
+  const rules = exprs.map(parseCron);
+  if (!rules.some(Boolean)) return [];
+  const startMs = Math.ceil((from.getTime() + 1) / 60000) * 60000;
+  const runs = [];
+  for (let i = 0; i < HORIZON_MIN && runs.length < count; i++) {
+    const d = new Date(startMs + i * 60000);
+    const rule = rules.findIndex((r) => r && matches(r, d));
+    if (rule >= 0) runs.push({ date: d, rule });
+  }
+  return runs;
+}
+
+// The first minute of the week where two rules of different sources (keys[i]
+// names rule i's) both fall, as { rules: [i, j], day, hour, minute }, or
+// null. The first rule wins such a minute on the frame.
+export function sourceConflict(exprs, keys) {
+  const rules = exprs.map(parseCron);
+  const sourceOf = (i) => keys[i];
+  for (let day = 0; day < 7; day++) {
+    for (let hour = 0; hour < 24; hour++) {
+      for (let minute = 0; minute < 60; minute++) {
+        const hit = [];
+        rules.forEach((r, i) => {
+          if (r && r.dow.has(day) && r.hour.has(hour) && r.minute.has(minute)) hit.push(i);
+        });
+        const other = hit.find((i) => sourceOf(i) !== sourceOf(hit[0]));
+        if (other !== undefined) return { rules: [hit[0], other], day, hour, minute };
+      }
+    }
+  }
+  return null;
+}
+
 // ----------------------------------------------------------------------------
 // Structured builder model  <->  cron strings
 //
-// A "card" is one friendly rule editor. days + mode compile to one or more
-// cron strings (specific-times with differing minutes split into several).
+// A "card" is one friendly rule editor, one schedule on the frame (#180).
+// days + mode compile to one or more cron strings (specific-times with
+// differing minutes split into several).
 // ----------------------------------------------------------------------------
 
 export const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-export function newCard() {
+// A fresh schedule id: 8 lowercase hex digits, as the frame assigns them
+export function newScheduleId() {
+  const v = new Uint32Array(1);
+  crypto.getRandomValues(v);
+  return v[0].toString(16).padStart(8, "0");
+}
+
+// Where a schedule's pictures come from (#180), as rotate_schedules names it
+export const SCHEDULE_SETTINGS = {
+  source: "storage", // "storage" | "url"
+  order: "random", // "random" | "sequential"
+  url: "",
+  access_token: "",
+  http_header_key: "",
+  http_header_value: "",
+  save_downloaded_images: false,
+  manage_config: false, // the URL's server may change the frame's settings
+};
+
+// A new schedule, with `settings` (another schedule's, say) over the defaults
+export function newCard(settings = {}) {
+  const own = {};
+  for (const key of Object.keys(SCHEDULE_SETTINGS)) {
+    own[key] = settings[key] ?? SCHEDULE_SETTINGS[key];
+  }
   return {
+    id: newScheduleId(),
     days: "everyday", // "everyday" | "weekdays" | "weekends" | number[]
     mode: "interval", // "interval" | "times"
     every: 12,
@@ -116,7 +180,8 @@ export function newCard() {
     fromHour: 0,
     toHour: 23,
     times: ["08:00"],
-    raw: null, // advanced override (single expression)
+    raw: null, // advanced override: a rule per line (or separated by ';')
+    ...own,
   };
 }
 
@@ -140,7 +205,13 @@ function hourRange(fromHour, toHour) {
 export function compileCard(card) {
   // Advanced mode owns the card whenever raw is non-null — an emptied field
   // must compile to an (invalid) empty rule, not the hidden builder state.
-  if (card.raw !== null) return [card.raw.trim()];
+  if (card.raw !== null) {
+    const lines = card.raw
+      .split(/[\n;]/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    return lines.length ? lines : [""];
+  }
   const dow = daysToCron(card.days);
 
   if (card.mode === "interval") {
@@ -181,6 +252,27 @@ export function compileCard(card) {
 // Compile all cards to the flat cron-rule array sent to the device.
 export function compileCards(cards) {
   return cards.flatMap(compileCard);
+}
+
+// The schedules sent to the frame as rotate_schedules
+// The schedules as the frame takes them, keys in its order
+export function schedulesFromCards(cards) {
+  return cards.map((card) => {
+    const out = { id: card.id || "", cron: compileCard(card) };
+    for (const key of Object.keys(SCHEDULE_SETTINGS)) {
+      out[key] = card[key] ?? SCHEDULE_SETTINGS[key];
+    }
+    return out;
+  });
+}
+
+// Each compiled rule's source in step with compileCards: "storage" or
+// "url <its URL>"
+export function compileCardSourceKeys(cards) {
+  return cards.flatMap((card) => {
+    const key = card.source === "url" ? `url ${(card.url || "").trim()}` : "storage";
+    return compileCard(card).map(() => key);
+  });
 }
 
 // ----------------------------------------------------------------------------
@@ -263,10 +355,51 @@ export function cardFromCron(expr) {
   return card;
 }
 
-// Each stored cron string becomes its own card (friendly when possible).
-export function cardsFromCron(exprs) {
-  if (!exprs || !exprs.length) return [newCard()];
-  return exprs.map(cardFromCron);
+// One schedule's rules as a card: a builder card when they come from one
+// (times with different minutes), else advanced with a rule per line
+export function cardFromRules(rules) {
+  if (rules.length <= 1) return cardFromCron(rules[0] || "0 */12 *");
+  const cards = rules.map(cardFromCron);
+  const days = JSON.stringify(cards[0].days);
+  if (cards.every((c) => c.raw === null && c.mode === "times" && JSON.stringify(c.days) === days)) {
+    const merged = { ...cards[0], times: cards.flatMap((c) => c.times).sort() };
+    // Merged times may make a rule too long for the frame
+    if (compileCard(merged).every(isValidCron)) return merged;
+  }
+  return { ...cards[0], raw: rules.join("\n") };
+}
+
+// A card per schedule, with its id and settings
+export function cardsFromSchedules(schedules) {
+  if (!schedules || !schedules.length) return [newCard()];
+  const cards = schedules.map((s) => {
+    const card = cardFromRules(s.cron || []);
+    for (const key of Object.keys(SCHEDULE_SETTINGS)) {
+      card[key] = s[key] ?? SCHEDULE_SETTINGS[key];
+    }
+    card.id = s.id || "";
+    return card;
+  });
+  // Shown as the frame decides it: on only if every URL schedule on the server is
+  for (const card of cards) {
+    const server = serverOf(card.url);
+    const fetching = cards.filter((c) => c.source === "url" && serverOf(c.url) === server);
+    if (server && fetching.length) card.manage_config = fetching.every((c) => c.manage_config);
+  }
+  return cards;
+}
+
+// url_same_server(): scheme, host and port; "" for no URL
+export const serverOf = (url) =>
+  (/^[a-z]+:\/\/[^/?#]*/i.exec((url || "").trim())?.[0] || "").toLowerCase();
+
+// manage_config belongs to a server: `card`'s applies to every card on it
+export function shareManageConfig(cards, card) {
+  const server = serverOf(card.url);
+  if (!server) return;
+  for (const c of cards) {
+    if (serverOf(c.url) === server) c.manage_config = card.manage_config;
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -302,7 +435,7 @@ function timeLabel(hhmm) {
 }
 
 export function describeCard(card) {
-  if (card.raw) return `Custom: ${card.raw}`;
+  if (card.raw) return `Custom: ${compileCard(card).join("; ")}`;
   const days = daysLabel(card.days);
   if (card.mode === "interval") {
     const unit = card.unit === "hours" ? "hours" : "minutes";

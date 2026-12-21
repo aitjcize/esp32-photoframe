@@ -17,8 +17,11 @@
 #include "nvs.h"
 
 extern "C" {
+#include "cJSON.h"
 #include "config.h"
 #include "config_manager.h"
+#include "download_name.h"
+#include "pin_store.h"
 
 extern bool test_storage_persistent;
 extern int test_semaphore_create_fails;
@@ -54,6 +57,34 @@ class ConfigManagerTest : public ::testing::Test
     {
         std::string v;
         return fake_nvs_get_str_value(NS, key, &v) ? v : "<missing>";
+    }
+
+    // rotate_schedules as the API takes it, against the current ones
+    void SetSchedules(const char *json, esp_err_t want = ESP_OK)
+    {
+        std::vector<schedule_t> cur(MAX_CRON_RULES);
+        int cur_n = config_manager_copy_schedules(cur.data());
+        std::vector<schedule_t> out(MAX_CRON_RULES);
+        cJSON *arr = cJSON_Parse(json);
+        char err[128];
+        int n = schedules_from_json(arr, cur.data(), cur_n, out.data(), MAX_CRON_RULES, err,
+                                    sizeof(err));
+        cJSON_Delete(arr);
+        ASSERT_GT(n, 0) << err;
+        ASSERT_EQ(config_manager_set_schedules(out.data(), n), want);
+    }
+
+    // A copy of schedule i
+    schedule_t S(int i)
+    {
+        schedule_t s = {};
+        EXPECT_TRUE(config_manager_copy_schedule(i, &s));
+        return s;
+    }
+
+    int Count()
+    {
+        return config_manager_get_schedule_count();
     }
 
     std::vector<std::string> CronRules()
@@ -317,7 +348,10 @@ TEST_F(ConfigManagerTest, LoadsEveryStoredSetting)
     EXPECT_STREQ(config_manager_get_http_header_key(), "X-Key");
     EXPECT_STREQ(config_manager_get_http_header_value(), "val");
     EXPECT_TRUE(config_manager_get_save_downloaded_images());
-    EXPECT_STREQ(config_manager_get_image_etag(), "\"etag1\"");
+    // Older firmware's ETag goes: it may validate another picture than the
+    // panel's (TLA+)
+    EXPECT_STREQ(config_manager_get_image_etag("https://srv/image"), "");
+    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_IMAGE_ETAG_KEY));
     EXPECT_STREQ(config_manager_get_ha_url(), "http://ha:8123");
     EXPECT_STREQ(config_manager_get_openai_api_key(), "sk-openai");
     EXPECT_STREQ(config_manager_get_google_api_key(), "g-key");
@@ -326,6 +360,21 @@ TEST_F(ConfigManagerTest, LoadsEveryStoredSetting)
     EXPECT_EQ(config_manager_get_low_battery_threshold(), 25);
     EXPECT_TRUE(config_manager_get_debug_log_enabled());
     EXPECT_EQ(config_manager_get_config_last_updated(), 1700000000);
+
+    // Firmware before schedules: one schedule takes it all, its server may
+    // push config as before, and the ETag and pin are its URL's
+    ASSERT_EQ(Count(), 1);
+    EXPECT_STREQ(S(0).id, "00000000");
+    EXPECT_EQ(S(0).n_rules, 2);
+    EXPECT_TRUE(S(0).manage_config);
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://srv/thumb/1"));
+    EXPECT_FALSE(config_manager_ca_cert_covers("https://other/image"));
+    EXPECT_EQ(StoredStr(NVS_CA_CERT_SERVER_KEY), "https://srv/image");
+    EXPECT_EQ(StoredStr(NVS_ROTATE_SCHEDULES_KEY),
+              R"([{"id":"00000000","cron":["0 8 *","30 18 1-5"],"source":"url",)"
+              R"("order":"sequential","url":"https://srv/image","access_token":"tok",)"
+              R"("http_header_key":"X-Key","http_header_value":"val",)"
+              R"("save_downloaded_images":true,"manage_config":true}])");
 }
 
 // Only 0 and 180 are drawable; a legacy 90/270 keeps the board's own value
@@ -702,20 +751,436 @@ TEST_F(ConfigManagerTest, SetCronRulesCapsAtMaxRules)
                  storage[MAX_CRON_RULES - 1].c_str());
 }
 
-// No rules left: the stored schedule is erased, and the next boot seeds the
-// default again
-TEST_F(ConfigManagerTest, EmptyCronRulesEraseTheStoredSchedule)
+// Schedules (#180) are stored as the API's JSON, defaults left out, with the
+// first one's settings and every rule under the older keys for a rollback
+TEST_F(ConfigManagerTest, SchedulesPersist)
 {
     SeedNamespace();
     Init();
-    const char *one[] = {"0 8 *"};
-    config_manager_set_cron_rules(one, 1);
-    ASSERT_TRUE(fake_nvs_has(NVS_NAMESPACE, NVS_ROTATE_CRON_KEY));
-    config_manager_set_cron_rules(nullptr, -5);
-    EXPECT_EQ(config_manager_get_cron_rule_count(), 0);
-    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_ROTATE_CRON_KEY));
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["*/15 7-9 1-5"],"source":"url",
+        "url":"http://ha.local/dash.png","access_token":"tok","manage_config":true},
+        {"id":"","cron":["0 7 *","30 12 *"],"order":"sequential"}])");
+    ASSERT_EQ(Count(), 2);
+    EXPECT_STREQ(S(0).id, "3f9a12c4");
+    EXPECT_TRUE(schedule_id_valid(S(1).id));
+    std::string second = S(1).id;
+    EXPECT_EQ(CronRules(), (std::vector<std::string>{"*/15 7-9 1-5", "0 7 *", "30 12 *"}));
+    EXPECT_EQ(StoredStr(NVS_ROTATE_SCHEDULES_KEY),
+              R"([{"id":"3f9a12c4","cron":["*/15 7-9 1-5"],"source":"url",)"
+              R"("url":"http://ha.local/dash.png","access_token":"tok","manage_config":true},)"
+              R"({"id":")" +
+                  second + R"(","cron":["0 7 *","30 12 *"],"order":"sequential"}])");
+    EXPECT_EQ(StoredStr(NVS_ROTATE_CRON_KEY), "*/15 7-9 1-5\n0 7 *\n30 12 *");
+    EXPECT_EQ(StoredStr(NVS_IMAGE_URL_KEY), "http://ha.local/dash.png");
+    EXPECT_EQ(StoredStr(NVS_ACCESS_TOKEN_KEY), "tok");
+    uint8_t mode = 0xff;
+    ASSERT_TRUE(fake_nvs_get_u8_value(NS, NVS_ROTATION_MODE_KEY, &mode));
+    EXPECT_EQ(mode, ROTATION_MODE_URL);
+
     Init();
-    EXPECT_EQ(CronRules(), std::vector<std::string>{DEFAULT_ROTATE_CRON});
+    ASSERT_EQ(Count(), 2);
+    EXPECT_STREQ(S(0).id, "3f9a12c4");
+    EXPECT_STREQ(S(1).id, second.c_str());
+    EXPECT_STREQ(S(0).access_token, "tok");
+    EXPECT_TRUE(S(1).sequential);
+    // The first schedule's, for clients that don't know schedules
+    EXPECT_EQ(config_manager_get_rotation_mode(), ROTATION_MODE_URL);
+    EXPECT_STREQ(config_manager_get_image_url(), "http://ha.local/dash.png");
+
+    schedule_t none = {};
+    EXPECT_EQ(config_manager_set_schedules(&none, 0), ESP_ERR_INVALID_ARG);
+    EXPECT_EQ(config_manager_set_schedules(&none, 1), ESP_ERR_INVALID_ARG);  // no rules
+    schedule_t copy;
+    EXPECT_TRUE(config_manager_copy_schedule(1, &copy));
+    EXPECT_STREQ(copy.id, second.c_str());
+    EXPECT_FALSE(config_manager_copy_schedule(2, &copy));
+}
+
+// Config pushes follow the server: every schedule on it must allow them
+TEST_F(ConfigManagerTest, MayManageFollowsTheServer)
+{
+    Init();
+    SetSchedules(R"([{"cron":["0 8 *"],"source":"url","url":"http://srv:9607/image/a",
+                      "manage_config":true},
+                     {"cron":["0 9 *"],"source":"url","url":"http://srv:9607/image/b",
+                      "manage_config":true}])");
+    EXPECT_TRUE(config_manager_may_manage("http://srv:9607/image/a"));
+    EXPECT_FALSE(config_manager_may_manage("http://other/image"));
+
+    SetSchedules(R"([{"cron":["0 8 *"],"source":"url","url":"http://srv:9607/image/a",
+                      "manage_config":true},
+                     {"cron":["0 9 *"],"source":"url","url":"http://srv:9607/image/b"}])");
+    EXPECT_FALSE(config_manager_may_manage("http://srv:9607/image/a"));
+}
+
+// Seven schedules with long tokens and headers don't fit NVS: refused, and
+// nothing changes
+TEST_F(ConfigManagerTest, SchedulesTooLargeForNvsAreRefused)
+{
+    SeedNamespace();
+    Init();
+    std::string token(ACCESS_TOKEN_MAX_LEN - 1, 't');
+    std::string json = "[";
+    for (int i = 0; i < MAX_CRON_RULES; i++) {
+        json += std::string(i ? "," : "") + R"({"cron":["0 )" + std::to_string(i) +
+                R"( *"],"access_token":")" + token + R"(","http_header_value":")" +
+                std::string(200, 'v') + R"("})";
+    }
+    json += "]";
+    SetSchedules(json.c_str(), ESP_ERR_INVALID_SIZE);
+    EXPECT_EQ(Count(), 1);
+    EXPECT_STREQ(S(0).access_token, "");
+
+    // The same through the older API's token
+    SetSchedules(R"([{"cron":["0 1 *"]},{"cron":["0 2 *"]},{"cron":["0 3 *"]},
+        {"cron":["0 4 *"]},{"cron":["0 5 *"]},{"cron":["0 6 *"]},{"cron":["0 7 *"]}])");
+    EXPECT_EQ(config_manager_set_http_header_value(std::string(200, 'v').c_str()), ESP_OK);
+    EXPECT_EQ(config_manager_set_access_token(token.c_str()), ESP_ERR_INVALID_SIZE);
+    EXPECT_STREQ(S(6).access_token, "");
+    EXPECT_EQ(config_manager_set_access_token("short"), ESP_OK);
+    EXPECT_STREQ(S(6).access_token, "short");
+}
+
+// The older API's settings are the first schedule's to read and every
+// schedule's to write (Home Assistant, the app)
+TEST_F(ConfigManagerTest, OlderSettingsSetEverySchedule)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"cron":["0 8 *"],"source":"url","url":"http://a/1"},
+        {"cron":["0 9 *"],"url":"http://b/2","http_header_key":"K"}])");
+    config_manager_set_image_url("http://c/3");
+    config_manager_set_access_token("tok");
+    config_manager_set_http_header_key("X-Key");
+    config_manager_set_http_header_value("v");
+    config_manager_set_save_downloaded_images(true);
+    config_manager_set_sd_rotation_mode(SD_ROTATION_SEQUENTIAL);
+    config_manager_set_rotation_mode(ROTATION_MODE_URL);
+    for (int i = 0; i < 2; i++) {
+        EXPECT_STREQ(S(i).url, "http://c/3");
+        EXPECT_STREQ(S(i).access_token, "tok");
+        EXPECT_STREQ(S(i).header_key, "X-Key");
+        EXPECT_STREQ(S(i).header_value, "v");
+        EXPECT_TRUE(S(i).save_downloaded);
+        EXPECT_TRUE(S(i).sequential);
+        EXPECT_EQ(S(i).source, RULE_SOURCE_URL);
+    }
+    EXPECT_STREQ(config_manager_get_access_token(), "tok");
+    EXPECT_EQ(config_manager_get_sd_rotation_mode(), SD_ROTATION_SEQUENTIAL);
+    EXPECT_TRUE(config_manager_get_save_downloaded_images());
+}
+
+// A client that only knows rotate_cron: unchanged rules keep their schedule,
+// new ones join the first, and a schedule left without rules goes
+TEST_F(ConfigManagerTest, RulesWithoutSchedulesKeepThemByText)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["*/15 7-9 1-5"],"source":"url","url":"http://ha/d"},
+        {"id":"b71e0a55","cron":["0 */2 *"]},{"id":"c0ffee00","cron":["0 21 *"]}])");
+    const char *edited[] = {"0 */2 *", "0\t12 *", "*/15 7-9 1-5"};
+    config_manager_set_cron_rules(edited, 3);
+    ASSERT_EQ(Count(), 2);
+    EXPECT_STREQ(S(0).id, "3f9a12c4");
+    ASSERT_EQ(S(0).n_rules, 2);
+    EXPECT_STREQ(S(0).rules[1], "0 12 *");
+    EXPECT_STREQ(S(0).url, "http://ha/d");
+    EXPECT_STREQ(S(1).id, "b71e0a55");
+    EXPECT_EQ(CronRules(), (std::vector<std::string>{"*/15 7-9 1-5", "0 12 *", "0 */2 *"}));
+
+    // No usable rule changes nothing
+    config_manager_set_cron_rules(nullptr, 0);
+    EXPECT_EQ(Count(), 2);
+}
+
+// After a rollback, a firmware without schedules changed the older keys:
+// the next boot takes the change like an older client's write
+TEST_F(ConfigManagerTest, SettingsAnOlderFirmwareChangedAreTaken)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"},
+        {"id":"b71e0a55","cron":["0 20 *"],"source":"url","url":"http://b/2"}])");
+    // Unchanged older keys change nothing
+    Init();
+    EXPECT_STREQ(S(1).url, "http://b/2");
+
+    fake_nvs_put_str(NS, NVS_ROTATE_CRON_KEY, "0 20 *\n0 9 *");
+    fake_nvs_put_str(NS, NVS_IMAGE_URL_KEY, "http://c/3");
+    Init();
+    ASSERT_EQ(Count(), 2);
+    EXPECT_STREQ(S(0).id, "3f9a12c4");
+    EXPECT_STREQ(S(0).rules[0], "0 9 *");  // 0 8 * went, 0 9 * joined the first
+    EXPECT_STREQ(S(1).id, "b71e0a55");
+    EXPECT_STREQ(S(0).url, "http://c/3");
+    EXPECT_STREQ(S(1).url, "http://c/3");
+    // and is stored that way
+    Init();
+    EXPECT_STREQ(S(1).url, "http://c/3");
+    EXPECT_EQ(StoredStr(NVS_ROTATE_CRON_KEY), "0 9 *\n0 20 *");
+}
+
+// After a rollback, an older firmware edited the first schedule's rule: a
+// storage schedule stays on storage (seen on the E1002)
+TEST_F(ConfigManagerTest, RuleAnOlderFirmwareEditedKeepsOtherSources)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"00000000","cron":["0 6-22/2 *"],"source":"url","url":"http://srv/image",
+        "access_token":"t","manage_config":true},
+        {"id":"5ca1ab1e","cron":["30 23 *"],"order":"sequential"}])");
+    // Its save rewrites every older key, the others as it read them
+    fake_nvs_put_str(NS, NVS_ROTATE_CRON_KEY, "0 7-21/2 *\n30 23 *");
+    fake_nvs_put_u8(NS, NVS_ROTATION_MODE_KEY, ROTATION_MODE_URL);
+    fake_nvs_put_u8(NS, NVS_SD_ROTATION_MODE_KEY, SD_ROTATION_RANDOM);
+    fake_nvs_put_str(NS, NVS_IMAGE_URL_KEY, "http://srv/image");
+    fake_nvs_put_str(NS, NVS_ACCESS_TOKEN_KEY, "t");
+    fake_nvs_put_str(NS, NVS_HTTP_HEADER_KEY_KEY, "");
+    fake_nvs_put_str(NS, NVS_HTTP_HEADER_VALUE_KEY, "");
+    fake_nvs_put_u8(NS, NVS_SAVE_DOWNLOADED_KEY, 0);
+    Init();
+    ASSERT_EQ(Count(), 2);
+    EXPECT_STREQ(S(0).rules[0], "0 7-21/2 *");
+    EXPECT_EQ(S(1).source, RULE_SOURCE_STORAGE);
+    EXPECT_STREQ(S(1).url, "");
+    EXPECT_TRUE(S(1).sequential);
+}
+
+// After a rollback, an older firmware dropped the first schedule's only rule
+// and changed nothing else: the others keep their settings (codex review)
+TEST_F(ConfigManagerTest, RulesAnOlderFirmwareDroppedLeaveTheRestAlone)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"},
+        {"id":"b71e0a55","cron":["0 20 *"],"source":"url","url":"http://b/2",
+         "access_token":"tok"}])");
+    fake_nvs_put_str(NS, NVS_ROTATE_CRON_KEY, "0 20 *");
+    Init();
+    ASSERT_EQ(Count(), 1);
+    EXPECT_STREQ(S(0).id, "b71e0a55");
+    EXPECT_STREQ(S(0).url, "http://b/2");
+    EXPECT_STREQ(S(0).access_token, "tok");
+}
+
+// A write NVS refuses is reported, and changes nothing: not the schedules
+// in use, nor the older keys a reboot would take for an older firmware's
+// edits (codex review)
+TEST_F(ConfigManagerTest, SchedulesNvsRefusesChangeNothing)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"}])");
+    fake_nvs_fail_open(ESP_ERR_NVS_NOT_ENOUGH_SPACE);
+    std::vector<schedule_t> next(1, S(0));
+    snprintf(next[0].url, sizeof(next[0].url), "http://b/2");
+    EXPECT_NE(config_manager_set_schedules(next.data(), 1), ESP_OK);
+    fake_nvs_fail_open(ESP_OK);
+    EXPECT_STREQ(S(0).url, "http://a/1");
+    Init();
+    EXPECT_STREQ(S(0).url, "http://a/1");
+}
+
+// A power cut anywhere in a save leaves the old schedules or the new ones,
+// never the older keys taken for an older firmware's edits (codex review)
+TEST_F(ConfigManagerTest, PowerCutDuringASaveKeepsOneWholeVersion)
+{
+    const char *before = R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"},
+        {"id":"b71e0a55","cron":["0 20 *"],"source":"url","url":"http://b/2"}])";
+    const char *after = R"([{"id":"3f9a12c4","cron":["0 9 *"],"source":"url","url":"http://c/3"},
+        {"id":"b71e0a55","cron":["0 21 *"],"source":"url","url":"http://b/2"}])";
+    for (int writes = 0; writes < 14; writes++) {
+        SCOPED_TRACE(writes);
+        fake_nvs_reset();
+        SeedNamespace();
+        Init();
+        SetSchedules(before);
+        config_manager_set_image_etag("\"a\"", "http://a/1");
+        fake_nvs_lose_power_after(writes);
+        SetSchedules(after);
+        fake_nvs_lose_power_after(-1);
+        Init();
+        ASSERT_EQ(Count(), 2);
+        std::string first = S(0).url, second = S(1).url;
+        bool old_ones = first == "http://a/1" && second == "http://b/2" &&
+                        std::string(S(0).rules[0]) == "0 8 *";
+        bool new_ones = first == "http://c/3" && second == "http://b/2" &&
+                        std::string(S(0).rules[0]) == "0 9 *";
+        EXPECT_TRUE(old_ones || new_ones) << first << " " << second << " " << S(0).rules[0];
+        // and the older keys are whole again; the ETag stays its URL's
+        EXPECT_EQ(StoredStr(NVS_IMAGE_URL_KEY), first);
+        EXPECT_STREQ(config_manager_get_image_etag("http://a/1"), "\"a\"");
+        EXPECT_STREQ(config_manager_get_image_etag("http://c/3"), "");
+        EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_ROTATE_MIRROR_PENDING_KEY));
+    }
+}
+
+// After a rollback an older firmware moved the image URL to another
+// self-signed server and pinned it: the pin is that server's now
+TEST_F(ConfigManagerTest, PinAnOlderFirmwareTookIsItsUrls)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"}])");
+    const uint8_t der[] = {1, 2, 3};
+    config_manager_set_ca_cert_der(der, sizeof(der), "https://a/1");
+    fake_nvs_put_str(NS, NVS_IMAGE_URL_KEY, "https://b/2");
+    fake_nvs_put_blob(NS, NVS_CA_CERT_KEY, {9, 9});
+    Init();
+    EXPECT_STREQ(S(0).url, "https://b/2");
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://b/2"));
+    EXPECT_EQ(StoredStr(NVS_CA_CERT_SERVER_KEY), "https://b/2");
+    EXPECT_FALSE(config_manager_ca_cert_covers("https://a/1"));  // no schedule's any more
+}
+
+// Stored schedules NVS can't read this boot are left alone, not replaced
+// by a schedule rebuilt from the older keys (codex review)
+TEST_F(ConfigManagerTest, UnreadableStoredSchedulesAreKept)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"},
+        {"id":"b71e0a55","cron":["0 20 *"],"url":"http://b/2"}])");
+    std::string stored = StoredStr(NVS_ROTATE_SCHEDULES_KEY);
+    fake_nvs_fail_get_str(NVS_ROTATE_SCHEDULES_KEY, ESP_FAIL);
+    Init();
+    EXPECT_EQ(Count(), 1);  // running on the older keys
+    fake_nvs_fail_get_str(nullptr, ESP_OK);
+    EXPECT_EQ(StoredStr(NVS_ROTATE_SCHEDULES_KEY), stored);
+    Init();
+    EXPECT_EQ(Count(), 2);
+}
+
+// An older firmware clears the URL by erasing its key
+TEST_F(ConfigManagerTest, UrlAnOlderFirmwareClearedStaysCleared)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"},
+        {"id":"b71e0a55","cron":["0 20 *"],"url":"http://b/2"}])");
+    nvs_handle_t h;
+    ASSERT_EQ(nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h), ESP_OK);
+    nvs_erase_key(h, NVS_IMAGE_URL_KEY);
+    nvs_commit(h);
+    nvs_close(h);
+    Init();
+    EXPECT_STREQ(S(0).url, "");
+    EXPECT_STREQ(S(1).url, "");
+}
+
+// Unreadable stored schedules fall back to the older keys, which hold the
+// first schedule
+TEST_F(ConfigManagerTest, UnreadableSchedulesFallBackToTheOlderKeys)
+{
+    SeedNamespace();
+    fake_nvs_put_str(NS, NVS_ROTATE_CRON_KEY, "0 8 *\n0 20 *");
+    fake_nvs_put_u8(NS, NVS_ROTATION_MODE_KEY, ROTATION_MODE_STORAGE);
+    fake_nvs_put_str(NS, NVS_ROTATE_SCHEDULES_KEY, "[{\"id\":\"3f9a12c4\"");
+    Init();
+    ASSERT_EQ(Count(), 1);
+    EXPECT_STREQ(S(0).id, "00000000");
+    EXPECT_EQ(S(0).n_rules, 2);
+    EXPECT_FALSE(S(0).manage_config);  // no image URL
+    // Kept, not saved over: no memory to parse it looks the same (codex review)
+    EXPECT_EQ(StoredStr(NVS_ROTATE_SCHEDULES_KEY), "[{\"id\":\"3f9a12c4\"");
+}
+
+// Unreadable schedules aren't a migration: the older image URL's server gets
+// no say over the frame's settings (codex review)
+TEST_F(ConfigManagerTest, UnreadableSchedulesDontLetTheServerManage)
+{
+    SeedNamespace();
+    fake_nvs_put_str(NS, NVS_ROTATE_CRON_KEY, "0 8 *");
+    fake_nvs_put_u8(NS, NVS_ROTATION_MODE_KEY, ROTATION_MODE_URL);
+    fake_nvs_put_str(NS, NVS_IMAGE_URL_KEY, "http://srv/image");
+    fake_nvs_put_str(NS, NVS_ROTATE_SCHEDULES_KEY, "[{\"id\":");
+    Init();
+    ASSERT_EQ(Count(), 1);
+    EXPECT_STREQ(S(0).url, "http://srv/image");
+    EXPECT_FALSE(S(0).manage_config);
+    EXPECT_FALSE(config_manager_may_manage("http://srv/image"));
+}
+
+// A fresh frame's schedule isn't stored, but its id never changes
+TEST_F(ConfigManagerTest, DefaultScheduleHasAFixedId)
+{
+    SeedNamespace();
+    Init();
+    ASSERT_EQ(CronRules(), std::vector<std::string>{DEFAULT_ROTATE_CRON});
+    EXPECT_STREQ(S(0).id, "00000000");
+    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_ROTATE_CRON_KEY));
+    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_ROTATE_SCHEDULES_KEY));
+    SetSchedules(R"([{"id":"00000000","cron":["0 */12 *"],"source":"url"}])");
+    Init();
+    EXPECT_STREQ(S(0).id, "00000000");
+    EXPECT_EQ(S(0).source, RULE_SOURCE_URL);
+}
+
+// The backoff spares the slots that rotate from storage, so the rules are
+// split by the source their slots run
+TEST_F(ConfigManagerTest, RulesBySource)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"cron":["0 8 *"],"source":"url"},{"cron":["0 9 *","0 10 *"]}])");
+    cron_rule_t url[MAX_CRON_RULES], storage[MAX_CRON_RULES];
+    int n_url, n_storage;
+    config_manager_get_rules_by_source(url, &n_url, storage, &n_storage);
+    EXPECT_EQ(n_url, 1);
+    EXPECT_EQ(n_storage, 2);
+
+    // The hotspot fetches nothing
+    config_manager_set_wifi_op_mode(WIFI_OP_MODE_HOTSPOT);
+    config_manager_get_rules_by_source(url, &n_url, storage, &n_storage);
+    EXPECT_EQ(n_url, 0);
+    EXPECT_EQ(n_storage, 3);
+}
+
+// A rotation uses the schedule with the latest slot (#180)
+TEST_F(ConfigManagerTest, ScheduleAtFollowsTheLatestSlot)
+{
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    SeedNamespace();
+    Init();
+    config_manager_set_auto_rotate(true);
+    SetSchedules(
+        R"([{"cron":["*/15 7-9 1-5"],"source":"url"},{"cron":["0 */2 *"],"order":"sequential"}])");
+
+    // Monday 2026-12-21
+    const time_t monday = 1797811200;
+    int index = -2;
+    EXPECT_EQ(config_manager_get_rotation_mode_at(monday + 8 * 3600, &index), ROTATION_MODE_URL);
+    EXPECT_EQ(index, 0);
+    EXPECT_EQ(config_manager_get_rotation_mode_at(monday + 10 * 3600 + 1800, &index),
+              ROTATION_MODE_STORAGE);
+    EXPECT_EQ(index, 1);
+    EXPECT_TRUE(config_manager_get_schedule_sequential(index));
+    EXPECT_FALSE(config_manager_get_schedule_sequential(5));
+    // A wake a few seconds before 07:00 rotates for 07:00
+    EXPECT_EQ(config_manager_get_schedule_at(monday + 7 * 3600 - 3), 0);
+    EXPECT_EQ(config_manager_get_schedule_at(monday + 7 * 3600 - 30), 1);
+
+    // The hotspot has no network to fetch from
+    config_manager_set_wifi_op_mode(WIFI_OP_MODE_HOTSPOT);
+    EXPECT_EQ(config_manager_get_rotation_mode_at(monday + 8 * 3600, nullptr),
+              ROTATION_MODE_STORAGE);
+    config_manager_set_wifi_op_mode(WIFI_OP_MODE_STA);
+
+    // With auto-rotate off, the first schedule
+    config_manager_set_auto_rotate(false);
+    EXPECT_EQ(config_manager_get_schedule_at(monday + 10 * 3600 + 1800), 0);
+}
+
+// A storage schedule on a frame without storage fetches its URL
+TEST_F(ConfigManagerTest, StorageSourceNeedsStorage)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"cron":["0 * *"],"source":"storage"}])");
+    EXPECT_EQ(config_manager_get_rotation_mode(), ROTATION_MODE_STORAGE);
+    test_storage_persistent = false;
+    EXPECT_EQ(config_manager_get_rotation_mode(), ROTATION_MODE_URL);
 }
 
 TEST_F(ConfigManagerTest, SetCronRulesFromIntervalUsesTheLegacyMapping)
@@ -743,21 +1208,531 @@ TEST_F(ConfigManagerTest, CompiledCronRulesSkipUnparseableOnes)
 
 // --- image URL, ETag and CA certificate --------------------------------------
 
-TEST_F(ConfigManagerTest, ChangingImageUrlForgetsTheEtag)
+// One ETag, for the URL it came from: another server's may name another
+// picture (codex review)
+TEST_F(ConfigManagerTest, EtagIsItsUrls)
 {
     SeedNamespace();
     Init();
-    config_manager_set_image_url("https://a/img");
-    config_manager_set_image_etag("\"v1\"");
-    ASSERT_EQ(StoredStr(NVS_IMAGE_ETAG_KEY), "\"v1\"");
+    config_manager_set_image_etag("\"v1\"", "https://a/img");
+    EXPECT_STREQ(config_manager_get_image_etag("https://a/img"), "\"v1\"");
+    EXPECT_STREQ(config_manager_get_image_etag("https://b/img"), "");
+    EXPECT_STREQ(config_manager_get_image_etag(nullptr), "");
+    EXPECT_EQ(StoredStr(NVS_ETAG_URL_KEY), "https://a/img\n\"v1\"");
+    Init();
+    EXPECT_STREQ(config_manager_get_image_etag("https://a/img"), "\"v1\"");
 
-    // Same URL again: the ETag stays
-    config_manager_set_image_url("https://a/img");
-    EXPECT_STREQ(config_manager_get_image_etag(), "\"v1\"");
-
-    config_manager_set_image_url("https://b/img");
-    EXPECT_STREQ(config_manager_get_image_etag(), "");
+    config_manager_clear_image_etag();
+    EXPECT_STREQ(config_manager_get_image_etag("https://a/img"), "");
     EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_IMAGE_ETAG_KEY));
+    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_ETAG_URL_KEY));
+}
+
+// Older firmware reads image_etag for its image URL, the first schedule's:
+// another schedule's ETag never lands there (codex review)
+TEST_F(ConfigManagerTest, OlderEtagKeyHoldsOnlyTheFirstSchedulesEtag)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"http://b/2"}])");
+    config_manager_set_image_etag("\"b\"", "http://b/2");
+    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_IMAGE_ETAG_KEY));
+    Init();
+    EXPECT_STREQ(config_manager_get_image_etag("http://b/2"), "\"b\"");
+
+    config_manager_set_image_etag("\"a\"", "http://a/1");
+    EXPECT_EQ(StoredStr(NVS_IMAGE_ETAG_KEY), "\"a\"");
+    // The first schedule moves elsewhere: its old ETag leaves the key
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://c/3"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"http://b/2"}])");
+    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_IMAGE_ETAG_KEY));
+    Init();
+    EXPECT_STREQ(config_manager_get_image_etag("http://a/1"), "\"a\"");
+}
+
+// After a rollback an older firmware re-trusted its image URL's server,
+// the URL unchanged: the pin is that URL's now (codex review)
+TEST_F(ConfigManagerTest, PinAnOlderFirmwareReplacedIsItsUrls)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b/2"}])");
+    const uint8_t der[] = {1, 2, 3};
+    config_manager_set_ca_cert_der(der, sizeof(der), "https://b/2");
+    Init();
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://b/2"));  // still this one's
+    fake_nvs_put_blob(NS, NVS_CA_CERT_KEY, {7, 7, 7});
+    Init();
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a/1"));
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://b/2"));  // its own pin stays
+}
+
+// After a reset older firmware may have shown another picture without a
+// trace; only the first schedule's ETag, which it keeps, survives
+TEST_F(ConfigManagerTest, AResetForgetsTheEtag)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"http://b/2"}])");
+    // Even the first schedule's: the reset may have come after its picture was
+    // replaced and before the ETag was (TLA+)
+    config_manager_set_image_etag("\"a\"", "http://a/1");
+    config_manager_note_reset_boot();
+    EXPECT_STREQ(config_manager_get_image_etag("http://a/1"), "");
+    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_ETAG_URL_KEY));
+    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_IMAGE_ETAG_KEY));
+}
+
+// After a rollback an older firmware fetched its image URL and kept that
+// ETag: which picture it validates is unknown (that firmware kept it past
+// other pictures), so it goes, as does the one stored before (TLA+)
+TEST_F(ConfigManagerTest, EtagAnOlderFirmwareTookGoes)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"http://b/2"}])");
+    config_manager_set_image_etag("\"b\"", "http://b/2");
+    fake_nvs_put_str(NS, NVS_IMAGE_ETAG_KEY, "\"a\"");
+    Init();
+    EXPECT_STREQ(config_manager_get_image_etag("http://b/2"), "");
+    EXPECT_STREQ(config_manager_get_image_etag("http://a/1"), "");
+    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_IMAGE_ETAG_KEY));
+}
+
+// ca_cert_sum as config_manager.c computes it (FNV-1a)
+static uint32_t CertSum(std::vector<uint8_t> der)
+{
+    uint32_t h = 2166136261u;
+    for (uint8_t c : der) {
+        h = (h ^ c) * 16777619u;
+    }
+    return h;
+}
+
+// A pin per server, each for the server it was taken from; one goes when no
+// schedule's URL is on its server any more, the others stay
+TEST_F(ConfigManagerTest, PinsArePerServer)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"cron":["0 8 *"],"source":"url","url":"https://srv:8443/image"},
+        {"cron":["0 9 *"],"source":"url","url":"https://nas.lan/photo"},
+        {"cron":["0 10 *"],"source":"url","url":"https://ha.local/d.png"}])");
+    const uint8_t a[] = {1, 2, 3}, b[] = {4, 5};
+    ASSERT_EQ(config_manager_set_ca_cert_der(a, sizeof(a), "https://srv:8443/image"), ESP_OK);
+    ASSERT_EQ(config_manager_set_ca_cert_der(b, sizeof(b), "https://nas.lan/photo"), ESP_OK);
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://SRV:8443/thumb/1"));
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://nas.lan/other"));
+    EXPECT_FALSE(config_manager_ca_cert_covers("https://ha.local/d.png"));
+    EXPECT_FALSE(config_manager_ca_cert_covers("https://srv/image"));  // another port
+    size_t len = 0;
+    uint32_t gen = 0;
+    uint8_t *copy = config_manager_copy_ca_cert_der("https://nas.lan/x", &len, &gen);
+    ASSERT_NE(copy, nullptr);
+    EXPECT_EQ(std::vector<uint8_t>(copy, copy + len), std::vector<uint8_t>(b, b + 2));
+    free(copy);
+    EXPECT_EQ(config_manager_copy_ca_cert_der("https://ha.local/d.png", &len, &gen), nullptr);
+    EXPECT_EQ(len, 0u);
+
+    char servers[PIN_STORE_MAX][IMAGE_URL_MAX_LEN];
+    ASSERT_EQ(config_manager_get_ca_cert_servers(servers, PIN_STORE_MAX), 2);
+    // And after a reboot
+    Init();
+    ASSERT_EQ(config_manager_get_ca_cert_servers(servers, PIN_STORE_MAX), 2);
+    EXPECT_STREQ(servers[0], "https://srv:8443/image");
+    EXPECT_STREQ(servers[1], "https://nas.lan/photo");
+
+    SetSchedules(R"([{"cron":["0 8 *"],"source":"url","url":"https://ha.local/d.png"},
+        {"cron":["0 9 *"],"source":"url","url":"https://nas.lan/photo"}])");
+    EXPECT_FALSE(config_manager_ca_cert_covers("https://srv:8443/image"));
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://nas.lan/photo"));
+    SetSchedules(R"([{"cron":["0 8 *"],"source":"url","url":"https://ha.local/d.png"}])");
+    EXPECT_FALSE(config_manager_has_ca_cert());
+    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_CA_PINS_KEY));
+}
+
+// ca_cert, which firmware before schedules reads, holds the first schedule's
+// server's pin, following the schedules
+TEST_F(ConfigManagerTest, OlderKeyHoldsTheFirstSchedulesPin)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b/2"}])");
+    const uint8_t a[] = {1, 1}, b[] = {2, 2, 2};
+    config_manager_set_ca_cert_der(b, sizeof(b), "https://b/2");
+    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_CA_CERT_KEY));
+    config_manager_set_ca_cert_der(a, sizeof(a), "https://a/1");
+    std::vector<uint8_t> stored;
+    ASSERT_TRUE(fake_nvs_get_blob_value(NS, NVS_CA_CERT_KEY, &stored));
+    EXPECT_EQ(stored, std::vector<uint8_t>(a, a + 2));
+    EXPECT_EQ(StoredStr(NVS_CA_CERT_SERVER_KEY), "https://a/1");
+
+    SetSchedules(R"([{"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b/2"},
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"}])");
+    ASSERT_TRUE(fake_nvs_get_blob_value(NS, NVS_CA_CERT_KEY, &stored));
+    EXPECT_EQ(stored, std::vector<uint8_t>(b, b + 3));
+    EXPECT_EQ(StoredStr(NVS_CA_CERT_SERVER_KEY), "https://b/2");
+    // A reboot isn't an older firmware's change
+    Init();
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a/1"));
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://b/2"));
+}
+
+// After a rollback an older firmware cleared its image URL's pin: that
+// server's pin goes, the others stay
+TEST_F(ConfigManagerTest, PinAnOlderFirmwareErasedGoes)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b/2"}])");
+    const uint8_t a[] = {1, 1}, b[] = {2, 2};
+    config_manager_set_ca_cert_der(a, sizeof(a), "https://a/1");
+    config_manager_set_ca_cert_der(b, sizeof(b), "https://b/2");
+    fake_nvs_erase(NS, NVS_CA_CERT_KEY);
+    Init();
+    EXPECT_FALSE(config_manager_ca_cert_covers("https://a/1"));
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://b/2"));
+}
+
+// An older key that fails to read isn't an older firmware's change: the
+// schedules keep their URLs (codex review)
+TEST_F(ConfigManagerTest, UnreadableOlderUrlKeepsTheSchedulesUrls)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"http://b/2"}])");
+    fake_nvs_fail_get_str(NVS_IMAGE_URL_KEY, ESP_FAIL);
+    Init();
+    EXPECT_STREQ(S(0).url, "http://a/1");
+    EXPECT_STREQ(S(1).url, "http://b/2");
+    fake_nvs_fail_get_str(nullptr, ESP_OK);
+    Init();
+    EXPECT_STREQ(S(1).url, "http://b/2");
+}
+
+// Schedules that can't be read at boot run on the first one's settings: the
+// other servers' pins stay for when they read again (codex review)
+TEST_F(ConfigManagerTest, UnreadableSchedulesKeepThePins)
+{
+    SeedNamespace();
+    Init();
+    std::string list = R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b/2"}])";
+    SetSchedules(list.c_str());
+    const uint8_t a[] = {1}, b[] = {2};
+    config_manager_set_ca_cert_der(a, sizeof(a), "https://a/1");
+    config_manager_set_ca_cert_der(b, sizeof(b), "https://b/2");
+    std::string stored = StoredStr(NVS_ROTATE_SCHEDULES_KEY);
+    fake_nvs_put_str(NS, NVS_ROTATE_SCHEDULES_KEY, "[{\"id\":");
+    Init();
+    ASSERT_EQ(Count(), 1);
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://b/2"));
+    fake_nvs_put_str(NS, NVS_ROTATE_SCHEDULES_KEY, stored);
+    Init();
+    ASSERT_EQ(Count(), 2);
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a/1"));
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://b/2"));
+}
+
+// ca_cert that fails to read isn't one an older firmware erased: its
+// server's pin stays (codex review)
+TEST_F(ConfigManagerTest, UnreadableOlderPinIsKept)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"}])");
+    const uint8_t a[] = {1, 1};
+    config_manager_set_ca_cert_der(a, sizeof(a), "https://a/1");
+    fake_nvs_fail_get_blob(NVS_CA_CERT_KEY, ESP_FAIL);
+    Init();
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a/1"));
+    fake_nvs_fail_get_blob(nullptr, ESP_OK);
+    Init();
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a/1"));
+}
+
+// ca_pins that fails to read is kept: ca_cert is used meanwhile, and no
+// other server's pin is lost (codex review)
+TEST_F(ConfigManagerTest, UnreadablePinsAreKept)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b/2"}])");
+    const uint8_t a[] = {1, 1}, b[] = {2, 2};
+    config_manager_set_ca_cert_der(a, sizeof(a), "https://a/1");
+    config_manager_set_ca_cert_der(b, sizeof(b), "https://b/2");
+    fake_nvs_fail_get_blob(NVS_CA_PINS_KEY, ESP_FAIL);
+    Init();
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a/1"));  // from ca_cert
+    fake_nvs_fail_get_blob(nullptr, ESP_OK);
+    Init();
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a/1"));
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://b/2"));
+}
+
+// A save keeps every pin until its schedules are stored: a reset in between
+// leaves the old schedules with their pins (codex review)
+TEST_F(ConfigManagerTest, PinsOutliveASaveCutShort)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"}])");
+    const uint8_t a[] = {1, 1}, b[] = {2, 2};
+    config_manager_set_ca_cert_der(a, sizeof(a), "https://a/1");
+    const char *next[] = {"https://b/2"};
+    config_manager_keep_pins_for(next, 1);
+    ASSERT_EQ(config_manager_set_ca_cert_der(b, sizeof(b), "https://b/2"), ESP_OK);
+    Init();  // the power went before the schedules were stored
+    EXPECT_STREQ(S(0).url, "https://a/1");
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a/1"));
+    EXPECT_FALSE(config_manager_ca_cert_covers("https://b/2"));  // pruned at boot
+}
+
+// A reset anywhere in moving ca_cert to another server never looks like an
+// older firmware's edit: a pin still used stays (TLA+)
+TEST_F(ConfigManagerTest, OlderKeyMovedMidwayKeepsThePins)
+{
+    auto setup = [&] {
+        fake_nvs_reset();
+        SeedNamespace();
+        Init();
+        SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"},
+            {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b/2"}])");
+        const uint8_t a[] = {1, 1}, b[] = {2, 2};
+        config_manager_set_ca_cert_der(a, sizeof(a), "https://a/1");
+        config_manager_set_ca_cert_der(b, sizeof(b), "https://b/2");
+    };
+    // The first schedule moves to a public server; a stays in use
+    const char *moved = R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://pub/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://a/1"}])";
+    setup();
+    int before = fake_nvs_writes();
+    SetSchedules(moved);
+    int writes = fake_nvs_writes() - before;
+    ASSERT_GT(writes, 0);
+    for (int k = 0; k <= writes; k++) {
+        setup();
+        fake_nvs_lose_power_after(k);
+        SetSchedules(moved);
+        fake_nvs_lose_power_after(-1);
+        Init();
+        EXPECT_TRUE(config_manager_ca_cert_covers("https://a/1")) << "power lost after " << k;
+    }
+}
+
+// While ca_pins doesn't read, a pin change reads it again first, and is
+// refused rather than saving over the other servers' pins (TLA+)
+TEST_F(ConfigManagerTest, NoPinChangeOverUnreadablePins)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b/2"}])");
+    const uint8_t a[] = {1, 1}, b[] = {2, 2}, b2[] = {3, 3};
+    config_manager_set_ca_cert_der(a, sizeof(a), "https://a/1");
+    config_manager_set_ca_cert_der(b, sizeof(b), "https://b/2");
+    fake_nvs_fail_get_blob(NVS_CA_PINS_KEY, ESP_FAIL);
+    Init();
+    EXPECT_EQ(config_manager_set_ca_cert_der(b2, sizeof(b2), "https://b/2"), ESP_ERR_INVALID_STATE);
+    // Read again: the change goes through, over every pin
+    fake_nvs_fail_get_blob(nullptr, ESP_OK);
+    EXPECT_EQ(config_manager_set_ca_cert_der(b2, sizeof(b2), "https://b/2"), ESP_OK);
+    Init();
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a/1"));
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://b/2"));
+}
+
+// After a rollback an older firmware moved its URL to b, pinning it, then
+// dropped that pin: ca_cert_srv still names a, whose pin stays (TLA+)
+TEST_F(ConfigManagerTest, PinAnOlderFirmwareDroppedIsItsUrls)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://a/2"}])");
+    const uint8_t a[] = {1, 1};
+    config_manager_set_ca_cert_der(a, sizeof(a), "https://a/1");
+    fake_nvs_put_str(NS, NVS_IMAGE_URL_KEY, "https://b/1");
+    fake_nvs_erase(NS, NVS_CA_CERT_KEY);
+    Init();
+    EXPECT_STREQ(S(0).url, "https://b/1");
+    EXPECT_FALSE(config_manager_ca_cert_covers("https://b/1"));
+}
+
+// A power cut while the boot stores an older firmware's edit loses nothing:
+// the next boot takes the edit again (TLA+)
+TEST_F(ConfigManagerTest, OlderEditsSurviveACutWhileTakingThem)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"}])");
+    int before = fake_nvs_writes();
+    fake_nvs_put_str(NS, NVS_IMAGE_URL_KEY, "http://b/2");
+    Init();
+    int writes = fake_nvs_writes() - before;
+    for (int k = 0; k <= writes; k++) {
+        fake_nvs_reset();
+        SeedNamespace();
+        Init();
+        SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://a/1"}])");
+        fake_nvs_put_str(NS, NVS_IMAGE_URL_KEY, "http://b/2");
+        fake_nvs_lose_power_after(k);
+        Init();
+        fake_nvs_lose_power_after(-1);
+        Init();
+        EXPECT_STREQ(S(0).url, "http://b/2") << "power lost after " << k;
+    }
+}
+
+// Older firmware dropped a's pin while ca_pins didn't read at the return:
+// once the pins read again, a's is gone and ca_cert rewritten, so a later
+// change of the image URL can't make the next boot drop another's (TLA+)
+TEST_F(ConfigManagerTest, DroppedPinIsTakenOnceThePinsRead)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b/2"}])");
+    const uint8_t a[] = {1, 1}, b[] = {2, 2}, c[] = {3, 3};
+    config_manager_set_ca_cert_der(a, sizeof(a), "https://a/1");
+    config_manager_set_ca_cert_der(b, sizeof(b), "https://b/2");
+    fake_nvs_erase(NS, NVS_CA_CERT_KEY);  // older firmware dropped a's pin
+    fake_nvs_fail_get_blob(NVS_CA_PINS_KEY, ESP_FAIL);
+    Init();
+    fake_nvs_fail_get_blob(nullptr, ESP_OK);
+    ASSERT_EQ(config_manager_set_ca_cert_der(c, sizeof(c), "https://c/3"), ESP_OK);
+    EXPECT_FALSE(config_manager_ca_cert_covers("https://a/1"));
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://b/2"));
+    // The schedules swap: a reboot drops nothing more
+    SetSchedules(R"([{"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b/2"},
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://c/3"}])");
+    Init();
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://b/2"));
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://c/3"));
+}
+
+// ca_cert left by a move of it cut short is this firmware's copy (its
+// checksum matches): a boot whose pins don't read gives it to nobody, not to
+// the image URL's server (TLA+)
+TEST_F(ConfigManagerTest, CopyCutShortIsNobodysPin)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b/2"}])");
+    const uint8_t a[] = {1, 1}, b[] = {2, 2};
+    config_manager_set_ca_cert_der(a, sizeof(a), "https://a/1");
+    config_manager_set_ca_cert_der(b, sizeof(b), "https://b/2");
+    // The schedules swapped; ca_cert still holds a's, its server erased first
+    // by the move, when the power went
+    SetSchedules(R"([{"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b/2"},
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"}])");
+    fake_nvs_put_blob(NS, NVS_CA_CERT_KEY, {1, 1});
+    fake_nvs_put_u32(NS, NVS_CA_CERT_SUM_KEY, CertSum({1, 1}));
+    fake_nvs_erase(NS, NVS_CA_CERT_SERVER_KEY);
+    fake_nvs_fail_get_blob(NVS_CA_PINS_KEY, ESP_FAIL);
+    Init();
+    size_t len = 0;
+    uint32_t gen = 0;
+    EXPECT_EQ(config_manager_copy_ca_cert_der("https://b/2", &len, &gen), nullptr);
+    fake_nvs_fail_get_blob(nullptr, ESP_OK);
+    Init();
+    uint8_t *got = config_manager_copy_ca_cert_der("https://b/2", &len, &gen);
+    ASSERT_NE(got, nullptr);
+    EXPECT_EQ(std::vector<uint8_t>(got, got + len), std::vector<uint8_t>(b, b + 2));
+    free(got);
+}
+
+// Moving to schedules records the image URL's server: Downloads copies saved
+// before scopes are its (codex review)
+TEST_F(ConfigManagerTest, MigrationRecordsTheDownloadsServer)
+{
+    SeedNamespace();
+    fake_nvs_put_str(NS, NVS_ROTATE_CRON_KEY, "0 8 *");
+    fake_nvs_put_str(NS, NVS_IMAGE_URL_KEY, "http://photos.lan:9607/image");
+    Init();
+    char want[DOWNLOAD_SCOPE_LEN + 1];
+    download_scope_of("http://photos.lan:9607/image", want);
+    EXPECT_STREQ(config_manager_get_legacy_download_scope(), want);
+    // Kept across boots, and not moved by a later URL
+    SetSchedules(R"([{"id":"00000000","cron":["0 8 *"],"source":"url","url":"http://nas/x"}])");
+    Init();
+    EXPECT_STREQ(config_manager_get_legacy_download_scope(), want);
+}
+
+// A pin that can't be stored isn't kept in memory only: the change fails, and
+// the pins stay as they were (codex review)
+TEST_F(ConfigManagerTest, PinNotStoredIsRefused)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"},
+        {"id":"b71e0a55","cron":["0 9 *"],"source":"url","url":"https://b/2"}])");
+    const uint8_t a[] = {1, 1}, b[] = {2, 2};
+    config_manager_set_ca_cert_der(a, sizeof(a), "https://a/1");
+    fake_nvs_fail_set_blob(NVS_CA_PINS_KEY, ESP_ERR_NVS_NOT_ENOUGH_SPACE);
+    EXPECT_EQ(config_manager_set_ca_cert_der(b, sizeof(b), "https://b/2"),
+              ESP_ERR_NVS_NOT_ENOUGH_SPACE);
+    EXPECT_FALSE(config_manager_ca_cert_covers("https://b/2"));
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://a/1"));
+    fake_nvs_fail_set_blob(nullptr, ESP_OK);
+}
+
+// A renewal that can't be stored puts ca_cert back as well, so older
+// firmware doesn't trust what this one refused (codex review)
+TEST_F(ConfigManagerTest, FailedRenewalPutsTheOlderCopyBack)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"https://a/1"}])");
+    const uint8_t old_der[] = {1, 1}, new_der[] = {9, 9};
+    ASSERT_EQ(config_manager_set_ca_cert_der(old_der, sizeof(old_der), "https://a/1"), ESP_OK);
+    fake_nvs_fail_set_blob(NVS_CA_PINS_KEY, ESP_ERR_NVS_NOT_ENOUGH_SPACE);
+    EXPECT_NE(config_manager_set_ca_cert_der(new_der, sizeof(new_der), "https://a/1"), ESP_OK);
+    fake_nvs_fail_set_blob(nullptr, ESP_OK);
+    std::vector<uint8_t> blob;
+    ASSERT_TRUE(fake_nvs_get_blob_value(NS, NVS_CA_CERT_KEY, &blob));
+    EXPECT_EQ(blob, std::vector<uint8_t>(old_der, old_der + 2));
+    uint32_t sum = 0;
+    ASSERT_TRUE(fake_nvs_get_u32_value(NS, NVS_CA_CERT_SUM_KEY, &sum));
+    EXPECT_EQ(sum, CertSum({1, 1}));
+}
+
+// A failed change puts every pin back as it was
+TEST_F(ConfigManagerTest, PinSnapshotRestoresEveryPin)
+{
+    SeedNamespace();
+    Init();
+    SetSchedules(R"([{"cron":["0 8 *"],"source":"url","url":"https://a/1"},
+        {"cron":["0 9 *"],"source":"url","url":"https://b/2"}])");
+    const uint8_t a[] = {1, 1}, a2[] = {3, 3}, c[] = {4};
+    config_manager_set_ca_cert_der(a, sizeof(a), "https://a/1");
+    uint32_t gen = 0;
+    void *snap = config_manager_pins_snapshot(&gen);
+    ASSERT_NE(snap, nullptr);
+    config_manager_set_ca_cert_der(a2, sizeof(a2), "https://a/1");
+    config_manager_set_ca_cert_der(c, sizeof(c), "https://b/2");
+    config_manager_pins_settle(snap, gen, true);
+    size_t len = 0;
+    uint8_t *copy = config_manager_copy_ca_cert_der("https://a/1", &len, &gen);
+    ASSERT_NE(copy, nullptr);
+    EXPECT_EQ(std::vector<uint8_t>(copy, copy + len), std::vector<uint8_t>(a, a + 2));
+    free(copy);
+    EXPECT_FALSE(config_manager_ca_cert_covers("https://b/2"));
+
+    // A change that went through keeps its pins
+    snap = config_manager_pins_snapshot(&gen);
+    config_manager_set_ca_cert_der(c, sizeof(c), "https://b/2");
+    config_manager_pins_settle(snap, gen, false);
+    EXPECT_TRUE(config_manager_ca_cert_covers("https://b/2"));
 }
 
 TEST_F(ConfigManagerTest, EmptyImageUrlIsErasedAndStaysEmptyAfterBoot)
@@ -776,22 +1751,23 @@ TEST_F(ConfigManagerTest, EtagSetterSkipsUnchangedValues)
 {
     SeedNamespace();
     Init();
-    config_manager_set_image_etag("\"a\"");
+    config_manager_set_image_etag("\"a\"", "http://a/");
     // Remove it behind the setter's back: an unchanged value isn't rewritten
     fake_nvs_reset();
     SeedNamespace();
-    config_manager_set_image_etag("\"a\"");
+    config_manager_set_image_etag("\"a\"", "http://a/");
     EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_IMAGE_ETAG_KEY));
-    config_manager_set_image_etag(nullptr);
-    EXPECT_STREQ(config_manager_get_image_etag(), "");
+    config_manager_set_image_etag(nullptr, "http://a/");
+    EXPECT_STREQ(config_manager_get_image_etag("http://a/"), "");
 }
 
 TEST_F(ConfigManagerTest, CaCertCopyAndGenerationGuardedClear)
 {
     SeedNamespace();
     Init();
+    SetSchedules(R"([{"cron":["0 8 *"],"source":"url","url":"https://srv/"}])");
     const uint8_t der[] = {1, 2, 3, 4};
-    config_manager_set_ca_cert_der(der, sizeof(der));
+    config_manager_set_ca_cert_der(der, sizeof(der), "https://srv/");
     EXPECT_TRUE(config_manager_has_ca_cert());
     std::vector<uint8_t> stored;
     ASSERT_TRUE(fake_nvs_get_blob_value(NS, NVS_CA_CERT_KEY, &stored));
@@ -799,7 +1775,7 @@ TEST_F(ConfigManagerTest, CaCertCopyAndGenerationGuardedClear)
 
     size_t len = 0;
     uint32_t gen = 0;
-    uint8_t *copy = config_manager_copy_ca_cert_der(&len, &gen);
+    uint8_t *copy = config_manager_copy_ca_cert_der("https://srv/", &len, &gen);
     ASSERT_NE(copy, nullptr);
     EXPECT_EQ(std::vector<uint8_t>(copy, copy + len), std::vector<uint8_t>(der, der + 4));
     free(copy);
@@ -807,17 +1783,17 @@ TEST_F(ConfigManagerTest, CaCertCopyAndGenerationGuardedClear)
     // Replaced since the copy was taken: a clear against the old generation
     // must not drop the new certificate
     const uint8_t der2[] = {9, 9};
-    config_manager_set_ca_cert_der(der2, sizeof(der2));
-    EXPECT_FALSE(config_manager_clear_ca_cert_der_if_unchanged(gen));
+    config_manager_set_ca_cert_der(der2, sizeof(der2), "https://srv/");
+    EXPECT_FALSE(config_manager_clear_ca_cert_der_if_unchanged("https://srv/", gen));
     EXPECT_TRUE(config_manager_has_ca_cert());
 
     uint32_t gen2 = 0;
-    free(config_manager_copy_ca_cert_der(&len, &gen2));
+    free(config_manager_copy_ca_cert_der("https://srv/", &len, &gen2));
     EXPECT_NE(gen2, gen);
-    EXPECT_TRUE(config_manager_clear_ca_cert_der_if_unchanged(gen2));
+    EXPECT_TRUE(config_manager_clear_ca_cert_der_if_unchanged("https://srv/", gen2));
     EXPECT_FALSE(config_manager_has_ca_cert());
     EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_CA_CERT_KEY));
-    EXPECT_EQ(config_manager_copy_ca_cert_der(&len, &gen2), nullptr);
+    EXPECT_EQ(config_manager_copy_ca_cert_der("https://srv/", &len, &gen2), nullptr);
     EXPECT_EQ(len, 0u);
 }
 
@@ -833,7 +1809,8 @@ TEST_F(ConfigManagerTest, HaUrlLosesTrailingSlashes)
     EXPECT_STREQ(config_manager_get_ha_url(), "");
 }
 
-// Setters still update the live value when NVS can't be opened
+// Setters still update the live value when NVS can't be opened; the
+// schedules don't, as they would be gone after a reboot
 TEST_F(ConfigManagerTest, SettersKeepWorkingWhenNvsIsUnavailable)
 {
     SeedNamespace();
@@ -842,10 +1819,10 @@ TEST_F(ConfigManagerTest, SettersKeepWorkingWhenNvsIsUnavailable)
     config_manager_set_device_name("Offline");
     config_manager_set_auto_rotate(true);
     const char *rules[] = {"0 3 *"};
-    config_manager_set_cron_rules(rules, 1);
+    EXPECT_EQ(config_manager_set_cron_rules(rules, 1), ESP_ERR_NVS_NOT_INITIALIZED);
     EXPECT_STREQ(config_manager_get_device_name(), "Offline");
     EXPECT_TRUE(config_manager_get_auto_rotate());
-    EXPECT_EQ(CronRules(), std::vector<std::string>{"0 3 *"});
+    EXPECT_EQ(CronRules(), std::vector<std::string>{DEFAULT_ROTATE_CRON});
     fake_nvs_fail_open(ESP_OK);
     EXPECT_EQ(StoredStr(NVS_DEVICE_NAME_KEY), "<missing>");
 }

@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstring>
 #include <set>
 #include <string>
 #include <vector>
@@ -17,7 +18,7 @@ namespace
 std::string BaseName(const char *id, long long now)
 {
     char out[96];
-    download_album_base_name(id, now, out, sizeof(out));
+    download_album_base_name(nullptr, id, now, out, sizeof(out));
     return out;
 }
 
@@ -77,7 +78,7 @@ TEST(DownloadName, NamesByIdOrElseByTime)
 TEST(DownloadName, BaseNameIsTruncatedNotOverrun)
 {
     char out[12];
-    download_album_base_name("0123456789abcdef", 0, out, sizeof(out));
+    download_album_base_name(nullptr, "0123456789abcdef", 0, out, sizeof(out));
     EXPECT_EQ(std::string("download_id"), out);
 }
 
@@ -85,7 +86,8 @@ TEST(DownloadName, ARepeatInAnyFormatIsNotSavedAgain)
 {
     for (const char *ext : {".epdgz", ".bmp", ".png"}) {
         files = {std::string("/s/Downloads/download_id_ab") + ext};
-        EXPECT_TRUE(download_album_has_copy("/s/Downloads", "ab", FakeExists)) << ext;
+        EXPECT_TRUE(download_album_has_copy("/s/Downloads", nullptr, "ab", nullptr, FakeExists))
+            << ext;
     }
 }
 
@@ -94,15 +96,49 @@ TEST(DownloadName, AFirstShowingIsSaved)
     // Only a preview, another photo, or a time-named copy: no copy of this one
     files = {"/s/Downloads/download_id_ab.jpg", "/s/Downloads/download_id_abc.epdgz",
              "/s/Downloads/download_1733390000.epdgz"};
-    EXPECT_FALSE(download_album_has_copy("/s/Downloads", "ab", FakeExists));
+    EXPECT_FALSE(download_album_has_copy("/s/Downloads", nullptr, "ab", nullptr, FakeExists));
 }
 
 TEST(DownloadName, WithoutAnIdEveryDownloadIsSaved)
 {
     files = {"/s/Downloads/download_id_.epdgz"};
     probed.clear();
-    EXPECT_FALSE(download_album_has_copy("/s/Downloads", nullptr, FakeExists));
-    EXPECT_FALSE(download_album_has_copy("/s/Downloads", "", FakeExists));
-    EXPECT_FALSE(download_album_has_copy("/s/Downloads", "../x", FakeExists));
+    EXPECT_FALSE(download_album_has_copy("/s/Downloads", nullptr, nullptr, nullptr, FakeExists));
+    EXPECT_FALSE(download_album_has_copy("/s/Downloads", nullptr, "", nullptr, FakeExists));
+    EXPECT_FALSE(download_album_has_copy("/s/Downloads", nullptr, "../x", nullptr, FakeExists));
     EXPECT_TRUE(probed.empty()) << "an unusable id never reaches the filesystem";
+}
+
+// Two servers may both name a photo "1": each server's copy is its own
+// (codex review)
+TEST(DownloadName, IdsAreEachServersOwn)
+{
+    char a[DOWNLOAD_SCOPE_LEN + 1], a2[DOWNLOAD_SCOPE_LEN + 1], b[DOWNLOAD_SCOPE_LEN + 1];
+    download_scope_of("http://Photos.lan:9607/image/immich", a);
+    download_scope_of("http://photos.lan:9607/image/google?x=1", a2);
+    download_scope_of("http://nas.lan/photo", b);
+    EXPECT_EQ(strlen(a), (size_t) DOWNLOAD_SCOPE_LEN);
+    EXPECT_STREQ(a, a2) << "one server, whatever the path";
+    EXPECT_STRNE(a, b);
+    char none[DOWNLOAD_SCOPE_LEN + 1];
+    download_scope_of("", none);
+    EXPECT_STREQ(none, "");
+
+    char out[96];
+    download_album_base_name(a, "1", 0, out, sizeof(out));
+    EXPECT_EQ(std::string("download_sid_") + a + "_1", out);
+
+    files = {std::string("/s/Downloads/download_sid_") + a + "_1.epdgz"};
+    EXPECT_TRUE(download_album_has_copy("/s/Downloads", a, "1", nullptr, FakeExists));
+    EXPECT_FALSE(download_album_has_copy("/s/Downloads", b, "1", nullptr, FakeExists));
+    // A copy saved before scopes counts for the server it came from only
+    // (codex review)
+    files = {"/s/Downloads/download_id_1.bmp"};
+    EXPECT_TRUE(download_album_has_copy("/s/Downloads", a, "1", a, FakeExists));
+    EXPECT_FALSE(download_album_has_copy("/s/Downloads", b, "1", a, FakeExists));
+    EXPECT_FALSE(download_album_has_copy("/s/Downloads", b, "1", nullptr, FakeExists));
+    // An older id holding a scope and an underscore names another photo
+    // (codex review)
+    files = {std::string("/s/Downloads/download_id_") + a + "_1.bmp"};
+    EXPECT_FALSE(download_album_has_copy("/s/Downloads", a, "1", nullptr, FakeExists));
 }

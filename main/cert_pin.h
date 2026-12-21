@@ -15,8 +15,8 @@
 // The stored pin is not modified on failure.
 esp_err_t cert_pin_fetch_and_store(const char *url, char *err_out, size_t err_out_len);
 
-// Clear any pinned cert.
-void cert_pin_clear(void);
+// Unpins `url`'s server
+void cert_pin_clear(const char *url);
 
 // For esp_tls_cfg_t / esp_http_client_config_t .crt_bundle_attach: accept
 // whatever certificate the server presents, on this one connection only. Every

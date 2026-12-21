@@ -66,7 +66,7 @@ test.describe("settings: Processing", () => {
     await expect(page.getByText("S-Curve Parameters")).toHaveCount(0);
     await selectOption(page, "Tone Mapping", "S-Curve");
     await expect(page.getByText("S-Curve Parameters")).toBeVisible();
-    await selectOption(page, "Scale Mode", "Fit (letterbox)");
+    await selectOption(page, "Scale Mode", "Fit (show entire photo)");
     await selectOption(page, "Background Color", "Black");
     await saveSettings(page);
 

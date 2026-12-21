@@ -153,6 +153,13 @@ export async function expectShown(page, text) {
     .toBe(true);
 }
 
+// Whether the frame holds a certificate pin or an HTTPS source in any schedule
+// (#180): a test that rewrites the URLs couldn't put the pin back
+export const pinAtRisk = (config) =>
+  !!config.ca_cert_set ||
+  (config.image_url || "").startsWith("https://") ||
+  (config.rotate_schedules || []).some((s) => (s.url || "").startsWith("https://"));
+
 export const AI_SERVICES = /^https:\/\/(api\.openai\.com|generativelanguage\.googleapis\.com)\//;
 
 // The JSON body of the next PATCH /api/config the page sends

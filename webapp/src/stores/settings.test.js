@@ -5,6 +5,10 @@ import { getDefaultParams, getPreset } from "@aitjcize/epaper-image-convert";
 import { useAppStore } from "./app.js";
 import { useSettingsStore } from "./settings.js";
 import { fakeFetch, jsonResponse, textResponse } from "../test/fakeFetch.js";
+import { SCHEDULE_SETTINGS } from "../utils/cron";
+
+// A schedule as the frame reports it
+const sched = (o) => ({ id: "", cron: ["0 */12 *"], ...SCHEDULE_SETTINGS, ...o });
 
 // GET /api/config of a frame on its defaults
 const CONFIG = {
@@ -21,6 +25,14 @@ const CONFIG = {
   display_rotation_deg: 180,
   auto_rotate: true,
   rotate_cron: ["0 */12 *"],
+  rotate_schedules: [
+    sched({
+      id: "00000000",
+      url: "https://images.example/photo",
+      save_downloaded_images: true,
+      manage_config: true,
+    }),
+  ],
   rotation_mode: "storage",
   sd_rotation_mode: "random",
   image_url: "https://images.example/photo",
@@ -73,6 +85,9 @@ describe("loadDeviceSettings", () => {
         ...CONFIG,
         device_name: "Hall",
         rotate_cron: ["0 8 *", "0 20 *"],
+        rotate_schedules: [
+          { id: "3f9a12c4", cron: ["0 8 *", "0 20 *"], source: "url", url: "http://a/" },
+        ],
         display_rotation_deg: 0,
         http_auth_enabled: true,
         openai_api_key: "sk",
@@ -83,7 +98,9 @@ describe("loadDeviceSettings", () => {
     const s = store.deviceSettings;
     expect(s).toMatchObject({
       deviceName: "Hall",
-      rotateCron: ["0 8 *", "0 20 *"],
+      rotateSchedules: [
+        { id: "3f9a12c4", cron: ["0 8 *", "0 20 *"], source: "url", url: "http://a/" },
+      ],
       displayRotationDeg: 0,
       httpAuthEnabled: true,
       httpAuthWasEnabled: true,
@@ -100,7 +117,7 @@ describe("loadDeviceSettings", () => {
     const { store } = await loadedStore({}, { wifi_ssid: "x", rotate_cron: [] });
     expect(store.deviceSettings).toMatchObject({
       autoRotate: false,
-      rotateCron: ["0 */12 *"],
+      rotateSchedules: [sched()],
       displayRotationDeg: 180,
       deepSleepEnabled: true,
       lowBatteryIndicator: true,
@@ -128,6 +145,59 @@ describe("isImageUrlSaved", () => {
   });
 });
 
+describe("schedules (#180)", () => {
+  it("a frame that reports only rotate_cron gets a schedule per rule", async () => {
+    const { store } = await loadedStore(
+      {},
+      { ...CONFIG, rotate_cron: ["0 8 *", "0 20 *"], rotate_schedules: undefined }
+    );
+    expect(store.deviceSettings.rotateSchedules).toEqual([
+      sched({ cron: ["0 8 *"] }),
+      sched({ cron: ["0 20 *"] }),
+    ]);
+    expect(store.frameSchedules).toBe(false);
+    expect((await loadedStore()).store.frameSchedules).toBe(true);
+  });
+
+  it("sends the schedules when they change, and nothing when they don't", async () => {
+    const { store, fetch } = await loadedStore({ "PATCH /api/config": { status: "success" } });
+    store.deviceSettings.rotateSchedules[0].source = "url";
+    await store.saveDeviceSettings();
+    expect(fetch.calls[0].body).toEqual({
+      rotate_schedules: [{ ...CONFIG.rotate_schedules[0], source: "url" }],
+    });
+    expect((await store.saveDeviceSettings()).message).toBe("No changes to save");
+  });
+
+  it("never sends a frame with schedules the device-wide source settings", async () => {
+    const { store, fetch } = await loadedStore({ "PATCH /api/config": { status: "success" } });
+    Object.assign(store.deviceSettings, {
+      rotationMode: "url",
+      imageUrl: "http://other/",
+      accessToken: "t",
+      saveDownloadedImages: false,
+      haUrl: "http://ha.lan:8123",
+    });
+    await store.saveDeviceSettings();
+    expect(fetch.calls[0].body).toEqual({ ha_url: "http://ha.lan:8123" });
+    expect(store.savedScheduleUrls).toEqual(["https://images.example/photo"]);
+  });
+
+  it("sends an older firmware rotate_cron too, and only when changed", async () => {
+    const { store, fetch } = await loadedStore(
+      { "PATCH /api/config": { status: "success" } },
+      { ...CONFIG, rotate_schedules: undefined }
+    );
+    expect((await store.saveDeviceSettings()).message).toBe("No changes to save");
+    store.deviceSettings.rotateSchedules = [sched({ cron: ["0 7 *", "30 12 *"] })];
+    await store.saveDeviceSettings();
+    expect(fetch.calls[0].body).toEqual({
+      rotate_schedules: [sched({ cron: ["0 7 *", "30 12 *"] })],
+      rotate_cron: ["0 7 *", "30 12 *"],
+    });
+  });
+});
+
 describe("saveDeviceSettings", () => {
   it("does nothing when nothing changed", async () => {
     const { store, fetch } = await loadedStore();
@@ -140,7 +210,8 @@ describe("saveDeviceSettings", () => {
 
   it("sends only the changed fields, comparing schedules by value", async () => {
     const { store, fetch } = await loadedStore({ "PATCH /api/config": { status: "success" } });
-    store.deviceSettings.rotateCron = ["0 */12 *"]; // a new array, same rules
+    // A new array, same schedules
+    store.deviceSettings.rotateSchedules = JSON.parse(JSON.stringify(CONFIG.rotate_schedules));
     store.deviceSettings.haUrl = "http://ha.lan:8123";
     store.deviceSettings.lowBatteryThreshold = 20;
 
@@ -225,7 +296,7 @@ describe("saveDeviceSettings", () => {
       "PATCH /api/config": () =>
         jsonResponse({ status: "error", message: "Invalid cron expression: 61 * *" }, 400),
     });
-    store.deviceSettings.rotateCron = ["61 * *"];
+    store.deviceSettings.rotateSchedules = [{ id: "", cron: ["61 * *"], source: "", url: "" }];
     expect(await store.saveDeviceSettings()).toEqual({
       success: false,
       message: "Invalid cron expression: 61 * *",

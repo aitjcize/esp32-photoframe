@@ -43,6 +43,7 @@
 #include "ota_manager.h"
 #include "panel_store.h"
 #include "periodic_tasks.h"
+#include "pin_store.h"
 #include "power_manager.h"
 #include "processing_settings.h"
 #include "request_guard.h"
@@ -460,7 +461,7 @@ static esp_err_t display_received_image(httpd_req_t *req, const char *image_path
     }
 
     // The picture isn't the image URL's: a 304 for its ETag must not keep this up
-    config_manager_set_image_etag("");
+    config_manager_clear_image_etag();
     ha_notify_update();
     return send_display_success(req);
 }
@@ -948,7 +949,7 @@ static esp_err_t display_image_handler(httpd_req_t *req)
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to display image");
         return ESP_FAIL;
     }
-    config_manager_set_image_etag("");
+    config_manager_clear_image_etag();
 
     ha_notify_update();
 
@@ -1249,22 +1250,93 @@ static esp_err_t crash_clear_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
-// Re-runs the trust decision for the current image URL. Saving an unchanged
-// URL does nothing, so this is the way to accept a self-signed server's new
-// certificate.
+// The pinned servers: ca_cert_servers lists them, ca_cert_server (older
+// clients) is the first; with `url`, whether that URL's server is the pinned
+static void add_pin_fields(cJSON *root, const char *url)
+{
+    char(*servers)[IMAGE_URL_MAX_LEN] = malloc(sizeof(*servers) * PIN_STORE_MAX);
+    int n = servers ? config_manager_get_ca_cert_servers(servers, PIN_STORE_MAX) : 0;
+    bool covered = url && config_manager_ca_cert_covers(url);
+    cJSON_AddBoolToObject(root, "ca_cert_set", url ? covered : n > 0);
+    cJSON_AddStringToObject(root, "ca_cert_server",
+                            url     ? (covered ? url : "")
+                            : n > 0 ? servers[0]
+                                    : "");
+    cJSON *list = cJSON_AddArrayToObject(root, "ca_cert_servers");
+    for (int i = 0; list && i < n; i++) {
+        cJSON_AddItemToArray(list, cJSON_CreateString(servers[i]));
+    }
+    free(servers);
+}
+
+// A config change that brings in servers puts the pin back if it fails: the
+// two take turns, so this trust isn't undone by one running at the time
+static bool trust_url(const char *url, char *err, size_t err_len)
+{
+    config_manager_lock_writes();
+    bool ok = cert_pin_fetch_and_store(url, err, err_len) == ESP_OK;
+    config_manager_unlock_writes();
+    return ok;
+}
+
+// Re-runs the trust decision for a schedule's URL ({"url": ...}, else the
+// first URL schedule's). Saving an unchanged URL does nothing, so this is the
+// way to accept a self-signed server's new certificate.
 static esp_err_t trust_certificate_handler(httpd_req_t *req)
 {
     cJSON *resp = cJSON_CreateObject();
-    const char *url = config_manager_get_image_url();
+    char wanted[IMAGE_URL_MAX_LEN] = "";
+    const char *body_err = NULL;
+    char body[IMAGE_URL_MAX_LEN + 64];
+    if (req->content_len >= sizeof(body)) {
+        body_err = "Request body too large";
+    } else if (req->content_len > 0) {
+        // The body may come in pieces
+        size_t got = 0;
+        while (got < req->content_len) {
+            int r = httpd_req_recv(req, body + got, req->content_len - got);
+            if (r == HTTPD_SOCK_ERR_TIMEOUT) {
+                continue;
+            }
+            if (r <= 0) {
+                break;
+            }
+            got += r;
+        }
+        body[got] = '\0';
+        cJSON *json = got == req->content_len ? cJSON_Parse(body) : NULL;
+        cJSON *u = cJSON_GetObjectItem(json, "url");
+        if (!cJSON_IsObject(json) || (u && !cJSON_IsString(u))) {
+            body_err = "Invalid JSON";
+        } else if (u) {
+            snprintf(wanted, sizeof(wanted), "%s", u->valuestring);
+        }
+        cJSON_Delete(json);
+    }
+    // Only a URL the owner configured: the pin is trust on first use
+    char url[IMAGE_URL_MAX_LEN] = "";
+    schedule_t *scheds = malloc(sizeof(*scheds) * MAX_CRON_RULES);
+    int sched_n = scheds ? config_manager_copy_schedules(scheds) : 0;
+    for (int i = 0; i < sched_n && url[0] == '\0'; i++) {
+        if (wanted[0] != '\0' ? strcmp(scheds[i].url, wanted) == 0
+                              : scheds[i].source == RULE_SOURCE_URL && scheds[i].url[0] != '\0') {
+            snprintf(url, sizeof(url), "%s", scheds[i].url);
+        }
+    }
+    free(scheds);
     char err[256];
     bool ok = false;
-    if (!url || strncmp(url, "https://", 8) != 0) {
+    if (body_err) {
+        cJSON_AddStringToObject(resp, "message", body_err);
+    } else if (wanted[0] != '\0' && url[0] == '\0') {
+        cJSON_AddStringToObject(resp, "message", "No schedule has that URL");
+    } else if (strncmp(url, "https://", 8) != 0) {
         cJSON_AddStringToObject(resp, "message", "Image URL is not an HTTPS URL");
-    } else if (cert_pin_fetch_and_store(url, err, sizeof(err)) != ESP_OK) {
+    } else if (!trust_url(url, err, sizeof(err))) {
         cJSON_AddStringToObject(resp, "message", err);
     } else {
         ok = true;
-        cJSON_AddBoolToObject(resp, "ca_cert_set", config_manager_has_ca_cert());
+        add_pin_fields(resp, url);
         utils_set_last_fetch_error(NULL);
     }
     cJSON_AddStringToObject(resp, "status", ok ? "success" : "error");
@@ -1336,37 +1408,35 @@ static esp_err_t config_handler(httpd_req_t *req)
             }
         }
         cJSON_AddItemToObject(root, "rotate_cron", cron_arr);
-        const char *rotation_mode_str = "storage";
-        rotation_mode_t rm = config_manager_get_rotation_mode();
-        if (rm == ROTATION_MODE_URL)
-            rotation_mode_str = "url";
-        cJSON_AddStringToObject(root, "rotation_mode", rotation_mode_str);
-
-        // Auto Rotate - SDCARD
+        // Every source setting is the schedule's (#180); a copy, as a config
+        // push on the rotation task may replace them meanwhile
+        schedule_t *scheds = malloc(sizeof(*scheds) * MAX_CRON_RULES);
+        if (scheds) {
+            int sched_n = config_manager_copy_schedules(scheds);
+            cJSON_AddItemToObject(root, "rotate_schedules",
+                                  schedules_to_json(scheds, sched_n, true));
+            free(scheds);
+        }
+        // The first schedule's, for clients that don't know rotate_schedules
+        cJSON_AddStringToObject(
+            root, "rotation_mode",
+            config_manager_get_rotation_mode() == ROTATION_MODE_URL ? "url" : "storage");
         cJSON_AddStringToObject(root, "sd_rotation_mode",
                                 config_manager_get_sd_rotation_mode() == SD_ROTATION_SEQUENTIAL
                                     ? "sequential"
                                     : "random");
+        cJSON_AddStringToObject(root, "image_url", config_manager_get_image_url());
 
-        // Auto Rotate - URL
-        const char *image_url = config_manager_get_image_url();
-        cJSON_AddStringToObject(root, "image_url", image_url ? image_url : "");
-
-        cJSON_AddBoolToObject(root, "ca_cert_set", config_manager_has_ca_cert());
+        add_pin_fields(root, NULL);
 
         const char *fetch_error = utils_get_last_fetch_error();
         if (fetch_error && strlen(fetch_error) > 0) {
             cJSON_AddStringToObject(root, "last_fetch_error", fetch_error);
         }
 
-        const char *access_token = config_manager_get_access_token();
-        cJSON_AddStringToObject(root, "access_token", access_token ? access_token : "");
-        const char *http_header_key = config_manager_get_http_header_key();
-        cJSON_AddStringToObject(root, "http_header_key", http_header_key ? http_header_key : "");
-
-        const char *http_header_value = config_manager_get_http_header_value();
-        cJSON_AddStringToObject(root, "http_header_value",
-                                http_header_value ? http_header_value : "");
+        cJSON_AddStringToObject(root, "access_token", config_manager_get_access_token());
+        cJSON_AddStringToObject(root, "http_header_key", config_manager_get_http_header_key());
+        cJSON_AddStringToObject(root, "http_header_value", config_manager_get_http_header_value());
 
         cJSON_AddBoolToObject(root, "save_downloaded_images",
                               config_manager_get_save_downloaded_images());
@@ -1404,7 +1474,8 @@ static esp_err_t config_handler(httpd_req_t *req)
         return ESP_OK;
     } else if (req->method == HTTP_POST || req->method == HTTP_PATCH) {
         size_t buf_size = req->content_len + 1;
-        if (buf_size > 4096) {
+        // Seven schedules with every setting
+        if (buf_size > 16384) {
             httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Request body too large");
             return ESP_FAIL;
         }
@@ -2222,7 +2293,7 @@ static esp_err_t display_calibration_handler(httpd_req_t *req)
     esp_err_t ret = display_manager_show_calibration();
 
     if (ret == ESP_OK) {
-        config_manager_set_image_etag("");
+        config_manager_clear_image_etag();
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(
             req, "{\"status\":\"success\",\"message\":\"Calibration pattern displayed\"}");

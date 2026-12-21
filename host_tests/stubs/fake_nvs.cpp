@@ -49,6 +49,10 @@ bool power_on()
 }
 std::string g_fail_get_str_key;
 esp_err_t g_fail_get_str_error = ESP_OK;
+std::string g_fail_get_blob_key;
+esp_err_t g_fail_get_blob_error = ESP_OK;
+std::string g_fail_set_blob_key;
+esp_err_t g_fail_set_blob_error = ESP_OK;
 
 Handle *find_handle(nvs_handle_t h)
 {
@@ -166,6 +170,10 @@ void fake_nvs_reset(void)
     g_commit_error = ESP_OK;
     g_fail_get_str_key.clear();
     g_fail_get_str_error = ESP_OK;
+    g_fail_get_blob_key.clear();
+    g_fail_get_blob_error = ESP_OK;
+    g_fail_set_blob_key.clear();
+    g_fail_set_blob_error = ESP_OK;
     g_writes = 0;
     g_writes_left = -1;
 }
@@ -178,6 +186,18 @@ void fake_nvs_fail_open(esp_err_t err)
 void fake_nvs_fail_commit(esp_err_t err)
 {
     g_commit_error = err;
+}
+
+void fake_nvs_fail_set_blob(const char *key, esp_err_t err)
+{
+    g_fail_set_blob_key = key ? key : "";
+    g_fail_set_blob_error = err;
+}
+
+void fake_nvs_fail_get_blob(const char *key, esp_err_t err)
+{
+    g_fail_get_blob_key = key ? key : "";
+    g_fail_get_blob_error = err;
 }
 
 void fake_nvs_fail_get_str(const char *key, esp_err_t err)
@@ -303,6 +323,9 @@ esp_err_t nvs_set_str(nvs_handle_t h, const char *key, const char *value)
 
 esp_err_t nvs_set_blob(nvs_handle_t h, const char *key, const void *value, size_t length)
 {
+    if (g_fail_set_blob_error != ESP_OK && key && g_fail_set_blob_key == key) {
+        return g_fail_set_blob_error;
+    }
     return put(h, key, Type::BLOB, value, length);
 }
 
@@ -336,6 +359,9 @@ esp_err_t nvs_get_str(nvs_handle_t h, const char *key, char *out, size_t *length
 
 esp_err_t nvs_get_blob(nvs_handle_t h, const char *key, void *out, size_t *length)
 {
+    if (g_fail_get_blob_error != ESP_OK && key && g_fail_get_blob_key == key) {
+        return g_fail_get_blob_error;
+    }
     return get_var(h, key, Type::BLOB, out, length);
 }
 
@@ -365,6 +391,11 @@ void fake_nvs_put_str(const std::string &ns, const std::string &key, const std::
 {
     g_store[ns][key] = Entry{Type::STR, std::vector<uint8_t>(v.begin(), v.end())};
     g_store[ns][key].bytes.push_back('\0');
+}
+
+void fake_nvs_erase(const std::string &ns, const std::string &key)
+{
+    g_store[ns].erase(key);
 }
 
 void fake_nvs_put_blob(const std::string &ns, const std::string &key, const std::vector<uint8_t> &v)

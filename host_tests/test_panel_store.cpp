@@ -139,10 +139,13 @@ TEST_F(PanelStoreTest, AnotherPanelForgetsTheImageServersEtag)
 {
     panel_store_select();
     fake_nvs_put_str(NS, NVS_IMAGE_ETAG_KEY, "\"abc\"");
+    // Another schedule's ETag is kept only with its URL (codex review)
+    fake_nvs_put_str(NS, NVS_ETAG_URL_KEY, "http://b/2\n\"def\"");
     EXPECT_EQ(panel_store_save("10in3_ed103tc2"), ESP_OK);  // the one driven
     EXPECT_TRUE(fake_nvs_has(NVS_NAMESPACE, NVS_IMAGE_ETAG_KEY));
     EXPECT_EQ(panel_store_save("10in3_es103tc1"), ESP_OK);
     EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_IMAGE_ETAG_KEY));
+    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_ETAG_URL_KEY));
 }
 
 // #169: a new EE04 with a 7.5" panel can't show its setup screen on the

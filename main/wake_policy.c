@@ -91,8 +91,14 @@ void wake_policy_record_network(bool succeeded, time_t now, uint32_t *failures, 
 }
 
 int wake_policy_sleep_seconds(time_t now, int wake_seconds, uint32_t failures, time_t *retry_after,
-                              const cron_rule_t *rules, int n_rules)
+                              const cron_rule_t *rules, int n_rules, const cron_rule_t *local_rules,
+                              int n_local)
 {
+    // Every slot rotates from storage: nothing to hold off
+    if (n_rules <= 0 && n_local > 0) {
+        return wake_seconds;
+    }
+
     // If the clock was set back since the failure (NTP, an RTC that was
     // ahead), cap the hold to what this failure count earns from now. A clock
     // set forward just ends the hold early.
@@ -107,6 +113,14 @@ int wake_policy_sleep_seconds(time_t now, int wake_seconds, uint32_t failures, t
     if (*retry_after > now) {
         int held = network_backoff_seconds_until_slot(now, *retry_after, rules, n_rules,
                                                       CRON_FALLBACK_SEC);
+        if (n_local > 0) {
+            struct tm at;
+            localtime_r(&now, &at);
+            int local = cron_seconds_until_next(&at, local_rules, n_local);
+            if (local < held) {
+                held = local;
+            }
+        }
         if (held > wake_seconds) {
             ESP_LOGW(TAG, "Network backoff (%lu failed wakes): next attempt in %d s, not %d s",
                      (unsigned long) failures, held, wake_seconds);
@@ -114,6 +128,16 @@ int wake_policy_sleep_seconds(time_t now, int wake_seconds, uint32_t failures, t
         }
     }
     return wake_seconds;
+}
+
+bool wake_policy_url_slot_held(wakeup_source_t source, time_t retry_after, time_t at)
+{
+    return source == WAKEUP_SOURCE_TIMER && retry_after > at;
+}
+
+time_t wake_policy_rotation_time(wakeup_source_t source, time_t boundary, time_t now)
+{
+    return source == WAKEUP_SOURCE_TIMER && boundary != 0 ? boundary : now;
 }
 
 int wake_policy_seconds_until_target(wakeup_source_t source, time_t boundary, time_t now)

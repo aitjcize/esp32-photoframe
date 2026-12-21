@@ -2,6 +2,7 @@
 #define POWER_MANAGER_H
 
 #include <stdbool.h>
+#include <time.h>
 
 #include "esp_err.h"
 
@@ -40,6 +41,10 @@ void power_manager_reset_rotate_timer(void);
 // timer fired early due to RTC drift and the scheduled rotation time hasn't
 // arrived yet. Returns 0 for non-timer wakes or once the boundary is reached.
 int power_manager_get_seconds_until_wake_target(void);
+// The time this wake's rotation is for (wake_policy_rotation_time)
+time_t power_manager_get_rotation_time(void);
+// Whether the network backoff holds a URL rotation at `at` (wake_policy_url_slot_held)
+bool power_manager_url_slot_held(time_t at);
 
 // Outcome of a scheduled wake's network work (#121). A failure arms the
 // backoff (see network_backoff.h) that decides how many scheduled slots the

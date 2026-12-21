@@ -183,10 +183,10 @@ TEST(WakeSleepSeconds, NoBackoffKeepsTheScheduledWait)
 {
     time_t retry_after = 0;
     cron_rule_t every5 = Rule("*/5 * *");
-    EXPECT_EQ(wake_policy_sleep_seconds(kNow, 100, 0, &retry_after, &every5, 1), 100);
+    EXPECT_EQ(wake_policy_sleep_seconds(kNow, 100, 0, &retry_after, &every5, 1, nullptr, 0), 100);
     // A hold already passed changes nothing
     retry_after = kNow - 10;
-    EXPECT_EQ(wake_policy_sleep_seconds(kNow, 100, 1, &retry_after, &every5, 1), 100);
+    EXPECT_EQ(wake_policy_sleep_seconds(kNow, 100, 1, &retry_after, &every5, 1, nullptr, 0), 100);
 }
 
 // With a slot every 5 minutes, a 20-minute hold skips to the first slot at
@@ -198,7 +198,7 @@ TEST(WakeSleepSeconds, HoldSkipsSlotsUntilItHasPassed)
     cron_rule_t every5 = Rule("*/5 * *");
     uint32_t failures = 3;  // 20 minutes
     time_t retry_after = kNow + 20 * 60;
-    int wait = wake_policy_sleep_seconds(kNow, 100, failures, &retry_after, &every5, 1);
+    int wait = wake_policy_sleep_seconds(kNow, 100, failures, &retry_after, &every5, 1, nullptr, 0);
     EXPECT_GE(wait, 20 * 60);
     EXPECT_LT(wait, 20 * 60 + 5 * 60);
     EXPECT_EQ((kNow + wait) % 300, 0);
@@ -212,7 +212,29 @@ TEST(WakeSleepSeconds, HoldNeverBringsTheScheduleForward)
     cron_rule_t every5 = Rule("*/5 * *");
     time_t retry_after = kNow + 5 * 60;
     // The first slot after the hold is at most 10 minutes out
-    EXPECT_EQ(wake_policy_sleep_seconds(kNow, 3600, 1, &retry_after, &every5, 1), 3600);
+    EXPECT_EQ(wake_policy_sleep_seconds(kNow, 3600, 1, &retry_after, &every5, 1, nullptr, 0), 3600);
+}
+
+// Slots that rotate from storage need no network: the hold doesn't skip
+// them (#180)
+TEST(WakeSleepSeconds, StorageSlotsWakeThroughTheHold)
+{
+    setenv("TZ", "UTC0", 1);
+    tzset();
+    cron_rule_t hourly = Rule("0 * *");    // from the URL
+    cron_rule_t at23 = Rule("0 23 *");     // from storage, 46:40 from kNow
+    time_t retry_after = kNow + 6 * 3600;  // the longest hold
+    int wait = wake_policy_sleep_seconds(kNow, 400, 7, &retry_after, &hourly, 1, &at23, 1);
+    EXPECT_EQ(wait, 46 * 60 + 40);
+
+    // A storage slot past the hold changes nothing
+    cron_rule_t at8 = Rule("0 8 *");
+    wait = wake_policy_sleep_seconds(kNow, 400, 7, &retry_after, &hourly, 1, &at8, 1);
+    // 7 failures hold 5:20 (to 03:33:20); the first hourly slot after is 04:00
+    EXPECT_EQ(wait, 5 * 3600 + 46 * 60 + 40);
+
+    // Every slot from storage: no hold at all
+    EXPECT_EQ(wake_policy_sleep_seconds(kNow, 400, 7, &retry_after, nullptr, 0, &at23, 1), 400);
 }
 
 // The clock was set back since the failure: the anchor is capped at the
@@ -220,10 +242,32 @@ TEST(WakeSleepSeconds, HoldNeverBringsTheScheduleForward)
 TEST(WakeSleepSeconds, HoldAheadOfTheClockIsCapped)
 {
     time_t retry_after = kNow + 10 * 3600;
-    int wait = wake_policy_sleep_seconds(kNow, 10, 1, &retry_after, nullptr, 0);
+    int wait = wake_policy_sleep_seconds(kNow, 10, 1, &retry_after, nullptr, 0, nullptr, 0);
     EXPECT_EQ(retry_after, kNow + NETWORK_BACKOFF_BASE_SEC);
     // Without rules the plain delay, but never under the fallback interval
     EXPECT_EQ(wait, CRON_FALLBACK_SEC);
 }
 
 }  // namespace
+
+// A timer wake rotates for the slot it was set for, though a drifting clock
+// reads the next slot already; other wakes rotate for now (codex review)
+TEST(WakeRotationTime, TimerWakesUseTheirSlot)
+{
+    EXPECT_EQ(wake_policy_rotation_time(WAKEUP_SOURCE_TIMER, 1000, 1060), 1000);
+    EXPECT_EQ(wake_policy_rotation_time(WAKEUP_SOURCE_TIMER, 1000, 995), 1000);
+    EXPECT_EQ(wake_policy_rotation_time(WAKEUP_SOURCE_TIMER, 0, 1060), 1060);
+    EXPECT_EQ(wake_policy_rotation_time(WAKEUP_SOURCE_ROTATE_BUTTON, 1000, 1060), 1060);
+    EXPECT_EQ(wake_policy_rotation_time(WAKEUP_SOURCE_NONE, 1000, 1060), 1060);
+}
+
+// A storage rule woke the frame, but an earlier URL schedule shares the
+// minute and wins it: while the backoff holds, no fetch (codex review)
+TEST(WakeUrlSlot, HeldWhileTheBackoffLasts)
+{
+    EXPECT_TRUE(wake_policy_url_slot_held(WAKEUP_SOURCE_TIMER, 2000, 1500));
+    EXPECT_FALSE(wake_policy_url_slot_held(WAKEUP_SOURCE_TIMER, 2000, 2000));
+    EXPECT_FALSE(wake_policy_url_slot_held(WAKEUP_SOURCE_TIMER, 0, 1500));
+    // A press asks for a picture now
+    EXPECT_FALSE(wake_policy_url_slot_held(WAKEUP_SOURCE_ROTATE_BUTTON, 2000, 1500));
+}
