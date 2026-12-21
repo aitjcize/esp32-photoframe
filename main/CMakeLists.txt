@@ -13,6 +13,8 @@ set(SOURCES
     "dns_reply.c"
     "dns_server.c"
     "ha_integration.c"
+    "heap_log.c"
+    "heap_report.c"
     "hostname.c"
     "http_server.c"
     "image_pick.c"

@@ -25,6 +25,7 @@
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "heap_log.h"
 #include "image_pick.h"
 #include "image_routes.h"
 #include "nvs.h"
@@ -266,7 +267,7 @@ esp_err_t display_manager_show_image(const char *filename)
     }
 
     ESP_LOGI(TAG, "Displaying image: %s", filename);
-    ESP_LOGI(TAG, "Free heap before display: %lu bytes", esp_get_free_heap_size());
+    heap_log(TAG, "before display");
 
     ESP_LOGI(TAG, "Clearing display buffer");
     Paint_Clear(display_white_color());
@@ -312,7 +313,7 @@ esp_err_t display_manager_show_image(const char *filename)
     }
 
     ESP_LOGI(TAG, "Starting e-paper display update (this takes ~30 seconds)");
-    ESP_LOGI(TAG, "Free heap before epaper_display: %lu bytes", esp_get_free_heap_size());
+    heap_log(TAG, "before epaper_display");
 
     draw_low_battery_badge();
 
@@ -324,7 +325,7 @@ esp_err_t display_manager_show_image(const char *filename)
     ESP_LOGI(TAG, "epaper_display returned successfully");
 
     ESP_LOGI(TAG, "E-paper display update complete");
-    ESP_LOGI(TAG, "Free heap after display: %lu bytes", esp_get_free_heap_size());
+    heap_log(TAG, "after display");
 
     strncpy(current_image, filename, sizeof(current_image) - 1);
 
@@ -349,7 +350,7 @@ esp_err_t display_manager_show_rgb_buffer(const uint8_t *rgb_buffer, int width, 
     }
 
     ESP_LOGI(TAG, "Displaying RGB buffer: %dx%d", width, height);
-    ESP_LOGI(TAG, "Free heap before display: %lu bytes", esp_get_free_heap_size());
+    heap_log(TAG, "before display");
 
     ESP_LOGI(TAG, "Clearing display buffer");
     Paint_Clear(display_white_color());
@@ -365,7 +366,7 @@ esp_err_t display_manager_show_rgb_buffer(const uint8_t *rgb_buffer, int width, 
     }
 
     ESP_LOGI(TAG, "Starting e-paper display update (this takes ~30 seconds)");
-    ESP_LOGI(TAG, "Free heap before epaper_display: %lu bytes", esp_get_free_heap_size());
+    heap_log(TAG, "before epaper_display");
 
     draw_low_battery_badge();
 
@@ -377,7 +378,7 @@ esp_err_t display_manager_show_rgb_buffer(const uint8_t *rgb_buffer, int width, 
     ESP_LOGI(TAG, "epaper_display returned successfully");
 
     ESP_LOGI(TAG, "E-paper display update complete");
-    ESP_LOGI(TAG, "Free heap after display: %lu bytes", esp_get_free_heap_size());
+    heap_log(TAG, "after display");
 
     current_image[0] = '\0';
 
