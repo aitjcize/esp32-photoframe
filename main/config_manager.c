@@ -121,6 +121,8 @@ static bool debug_log_enabled = false;
 
 // Config sync
 static int64_t config_last_updated = 0;
+// Touches since boot: a server payload applies only if none came after its ask
+static uint32_t config_edits = 0;
 
 // Best-effort cron rule for a legacy rotation interval (seconds)
 static void cron_from_legacy_interval(int seconds, char *out, size_t out_len)
@@ -2261,6 +2263,7 @@ bool config_manager_get_debug_log_enabled(void)
 void config_manager_set_config_last_updated(int64_t timestamp)
 {
     config_last_updated = timestamp;
+    config_edits++;
     nvs_handle_t nvs_handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
         nvs_set_i64(nvs_handle, "cfg_updated", config_last_updated);
@@ -2274,9 +2277,25 @@ int64_t config_manager_get_config_last_updated(void)
     return config_last_updated;
 }
 
+uint32_t config_manager_get_config_edits(void)
+{
+    return config_edits;
+}
+
 void config_manager_touch_config(void)
 {
     time_t now;
     time(&now);
     config_manager_set_config_last_updated((int64_t) now);
+}
+
+void config_manager_touch_config_following(uint32_t *asked)
+{
+    config_manager_lock_writes();
+    bool ours = config_edits == *asked;
+    config_manager_touch_config();
+    if (ours) {
+        *asked = config_edits;
+    }
+    config_manager_unlock_writes();
 }

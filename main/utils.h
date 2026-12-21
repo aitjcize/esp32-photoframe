@@ -13,7 +13,7 @@
 // Handles all config fields including side effects (WiFi, mDNS, timers, etc.).
 // Fields not present in the JSON are left unchanged.
 // Returns ESP_FAIL if WiFi connection fails (other fields still applied up to that point).
-// Does NOT call config_manager_touch_config() - caller is responsible.
+// Touches the config on success unless from_remote, under the write lock.
 // Does NOT take ownership of root - caller must free with cJSON_Delete().
 // from_remote marks config pushed by the image server rather than sent by a
 // client of the device's own API; such config may not touch the device
@@ -22,10 +22,19 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote);
 // The same, for a caller that holds config_manager_lock_writes()
 esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote);
 
+typedef enum {
+    MANAGER_APPLIED,
+    MANAGER_NOT_ALLOWED,  // url's server may not manage the frame
+    MANAGER_SUPERSEDED,   // the frame's config changed since `asked`
+} manager_apply_t;
+
 // Runs apply(arg) with config writes locked, if `url`'s server may manage the
-// frame then: checked under the lock, so a revocation that finished first
-// holds. Returns whether it ran.
-bool config_apply_as_manager(const char *url, void (*apply)(void *), void *arg);
+// frame then and the config wasn't touched since `asked`
+// (config_manager_get_config_edits when its request went): checked under the
+// lock, so a revocation or an edit that finished first holds. apply returns
+// whether it changed anything; the config is touched then.
+manager_apply_t config_apply_as_manager(const char *url, uint32_t asked, bool (*apply)(void *),
+                                        void *arg);
 
 // Get/set the last image fetch error (transient, for UI display)
 void utils_set_last_fetch_error(const char *error);

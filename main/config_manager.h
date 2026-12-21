@@ -271,6 +271,11 @@ bool config_manager_get_debug_log_enabled(void);
 
 void config_manager_set_config_last_updated(int64_t timestamp);
 int64_t config_manager_get_config_last_updated(void);
+// Counts the config's touches since boot (not stored)
+uint32_t config_manager_get_config_edits(void);
 void config_manager_touch_config(void);
+// Touches the config; *asked, the edit count a fetch asked at, follows it
+// unless another edit came first. Takes the write lock.
+void config_manager_touch_config_following(uint32_t *asked);
 
 #endif

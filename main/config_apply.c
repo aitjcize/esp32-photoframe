@@ -155,16 +155,23 @@ static void pin_settle(pin_snapshot_t *p, bool failed)
 
 static esp_err_t apply_config_locked(cJSON *root, bool from_remote);
 
-bool config_apply_as_manager(const char *url, void (*apply)(void *), void *arg)
+manager_apply_t config_apply_as_manager(const char *url, uint32_t asked, bool (*apply)(void *),
+                                        void *arg)
 {
-    // Under the owners' lock: a revocation that finished first holds
+    // Under the owners' lock: a revocation or an edit that finished first holds
     config_manager_lock_writes();
-    bool allowed = config_manager_may_manage(url);
-    if (allowed) {
-        apply(arg);
+    manager_apply_t r = MANAGER_NOT_ALLOWED;
+    if (config_manager_may_manage(url)) {
+        r = MANAGER_SUPERSEDED;
+        if (config_manager_get_config_edits() == asked) {
+            r = MANAGER_APPLIED;
+            if (apply(arg)) {
+                config_manager_touch_config();
+            }
+        }
     }
     config_manager_unlock_writes();
-    return allowed;
+    return r;
 }
 
 esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
@@ -412,6 +419,10 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
 {
     config_manager_lock_writes();
     esp_err_t err = apply_config_locked(root, from_remote);
+    // Under the lock, so a server's payload asked for before it sees the edit
+    if (err == ESP_OK && !from_remote) {
+        config_manager_touch_config();
+    }
     config_manager_unlock_writes();
     return err;
 }

@@ -1544,8 +1544,6 @@ static esp_err_t config_handler(httpd_req_t *req)
             return ESP_FAIL;
         }
 
-        config_manager_touch_config();
-
         cJSON *response = cJSON_CreateObject();
         cJSON_AddStringToObject(response, "status", "success");
 
@@ -2376,14 +2374,18 @@ static esp_err_t processing_settings_handler(httpd_req_t *req)
         processing_settings_from_json(json, &settings);
         cJSON_Delete(json);
 
+        // Stamped under the write lock: a server payload asked for before then
+        // sees the stamp moved and is dropped
+        config_manager_lock_writes();
         esp_err_t err = processing_settings_save(&settings);
+        if (err == ESP_OK) {
+            config_manager_touch_config();
+        }
+        config_manager_unlock_writes();
         if (err != ESP_OK) {
             httpd_resp_send_500(req);
             return ESP_FAIL;
         }
-        // The remote sync only pulls state whose timestamp moved forward; without
-        // this it would push the server's stale settings back
-        config_manager_touch_config();
 
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, "{\"success\":true}");
@@ -2393,12 +2395,18 @@ static esp_err_t processing_settings_handler(httpd_req_t *req)
         processing_settings_t settings;
         processing_settings_get_defaults(&settings);
 
+        // Stamped under the write lock: a server payload asked for before then
+        // sees the stamp moved and is dropped
+        config_manager_lock_writes();
         esp_err_t err = processing_settings_save(&settings);
+        if (err == ESP_OK) {
+            config_manager_touch_config();
+        }
+        config_manager_unlock_writes();
         if (err != ESP_OK) {
             httpd_resp_send_500(req);
             return ESP_FAIL;
         }
-        config_manager_touch_config();
 
         // The shared serializer, so the response can't drift from the saved fields
         char *json_str = processing_settings_to_json(&settings);
@@ -2572,13 +2580,18 @@ static esp_err_t color_palette_handler(httpd_req_t *req)
         color_palette_from_json(json, &palette);
         cJSON_Delete(json);
 
+        // Stamped under the write lock: a server payload asked for before then
+        // sees the stamp moved and is dropped
+        config_manager_lock_writes();
         esp_err_t err = color_palette_save(&palette);
+        if (err == ESP_OK) {
+            config_manager_touch_config();
+        }
+        config_manager_unlock_writes();
         if (err != ESP_OK) {
             httpd_resp_send_500(req);
             return ESP_FAIL;
         }
-        // Same revision rule as the processing settings
-        config_manager_touch_config();
 
         image_processor_reload_palette();
 
@@ -2589,12 +2602,18 @@ static esp_err_t color_palette_handler(httpd_req_t *req)
         color_palette_t palette;
         color_palette_get_defaults(&palette);
 
+        // Stamped under the write lock: a server payload asked for before then
+        // sees the stamp moved and is dropped
+        config_manager_lock_writes();
         esp_err_t err = color_palette_save(&palette);
+        if (err == ESP_OK) {
+            config_manager_touch_config();
+        }
+        config_manager_unlock_writes();
         if (err != ESP_OK) {
             httpd_resp_send_500(req);
             return ESP_FAIL;
         }
-        config_manager_touch_config();
 
         image_processor_reload_palette();
 

@@ -227,7 +227,7 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
 static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigger_t trigger,
                                         bool *not_modified, image_format_t *format,
                                         char **thumbnail_url_out, char **config_payload_out,
-                                        char **etag_out, char *image_id)
+                                        char **etag_out, char *image_id, uint32_t *asked)
 {
     const char *url = sched->url;
     // Set by the header on either a 200 or a 304
@@ -416,6 +416,8 @@ static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigge
             esp_http_client_set_header(client, "If-None-Match", stored_etag);
         }
 
+        // A payload answers this config; an edit after it wins
+        *asked = config_manager_get_config_edits();
         char config_ts[24];
         snprintf(config_ts, sizeof(config_ts), "%lld",
                  (long long) config_manager_get_config_last_updated());
@@ -476,7 +478,7 @@ static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigge
         if (err == ESP_OK && pin_rejected) {
             if (config_manager_clear_ca_cert_der_if_unchanged(url, rejected_pin_generation)) {
                 ESP_LOGW(TAG, "The CA bundle verifies the server; dropped the pinned certificate");
-                config_manager_touch_config();
+                config_manager_touch_config_following(asked);
             } else {
                 ESP_LOGW(TAG, "Pinned certificate was replaced during the fetch; keeping it");
             }
@@ -711,11 +713,10 @@ static bool fetch_promote_thumbnail(void)
 // { "config": {...}, "processing_settings": {...}, "color_palette": {...} }
 typedef struct {
     cJSON *payload;
-    bool applied;
 } remote_apply_t;
 
 // The payload's settings, run with config writes locked
-static void fetch_apply_remote_locked(void *arg)
+static bool fetch_apply_remote_locked(void *arg)
 {
     remote_apply_t *r = arg;
     cJSON *payload = r->payload;
@@ -745,11 +746,11 @@ static void fetch_apply_remote_locked(void *arg)
         image_processor_reload_palette();
         applied = true;
     }
-    r->applied = applied;
+    return applied;
 }
 
 // Applies config the server pushed, if it may manage the frame
-static void fetch_apply_remote_config(const char *config_payload, const char *url)
+static void fetch_apply_remote_config(const char *config_payload, const char *url, uint32_t asked)
 {
     cJSON *payload = cJSON_Parse(config_payload);
     if (!payload) {
@@ -757,11 +758,17 @@ static void fetch_apply_remote_config(const char *config_payload, const char *ur
         return;
     }
     remote_apply_t r = {.payload = payload};
-    if (!config_apply_as_manager(url, fetch_apply_remote_locked, &r)) {
+    switch (config_apply_as_manager(url, asked, fetch_apply_remote_locked, &r)) {
+    case MANAGER_NOT_ALLOWED:
         ESP_LOGW(TAG, "Ignoring config pushed by %s, not allowed to manage the frame", url);
-    } else if (r.applied) {
-        config_manager_touch_config();
-        ESP_LOGI(TAG, "Remote config payload applied successfully");
+        break;
+    case MANAGER_SUPERSEDED:
+        // The next request sends the edit's stamp, and the server takes it
+        ESP_LOGW(TAG, "Ignoring config pushed by %s, edited on the frame since", url);
+        break;
+    case MANAGER_APPLIED:
+        ESP_LOGI(TAG, "Remote config payload applied");
+        break;
     }
     cJSON_Delete(payload);
 }
@@ -1055,8 +1062,10 @@ esp_err_t fetch_and_display_image_from_url(const schedule_t *sched, rotation_tri
     char *etag = NULL;
     char image_id[DOWNLOAD_IMAGE_ID_MAX_LEN + 1] = {0};
     bool was_not_modified = false;
-    esp_err_t err = fetch_perform_download(sched, trigger, &was_not_modified, &image_format,
-                                           &thumbnail_url, &config_payload, &etag, image_id);
+    uint32_t asked = 0;
+    esp_err_t err =
+        fetch_perform_download(sched, trigger, &was_not_modified, &image_format, &thumbnail_url,
+                               &config_payload, &etag, image_id, &asked);
     if (err != ESP_OK) {
         return err;
     }
@@ -1076,7 +1085,7 @@ esp_err_t fetch_and_display_image_from_url(const schedule_t *sched, rotation_tri
 
     // Only a server the owner let manage the frame may change its settings
     if (config_payload && strlen(config_payload) > 0) {
-        fetch_apply_remote_config(config_payload, fetched_url);
+        fetch_apply_remote_config(config_payload, fetched_url, asked);
     }
     free(config_payload);
 

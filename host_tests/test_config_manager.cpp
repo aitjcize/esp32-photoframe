@@ -696,6 +696,33 @@ TEST_F(ConfigManagerTest, TouchConfigStampsTheCurrentTime)
     EXPECT_EQ(stored, stamped);
 }
 
+// Every touch counts, two in the same second too (specs/sync)
+TEST_F(ConfigManagerTest, EveryTouchCountsAsAnEdit)
+{
+    SeedNamespace();
+    Init();
+    uint32_t before = config_manager_get_config_edits();
+    config_manager_touch_config();
+    config_manager_touch_config();
+    EXPECT_EQ(config_manager_get_config_edits(), before + 2);
+}
+
+// The fetch's own touch (a dropped pin) keeps its payload; an edit's doesn't
+TEST_F(ConfigManagerTest, TouchFollowingMovesTheAskedCountIfItWasCurrent)
+{
+    SeedNamespace();
+    Init();
+    uint32_t asked = config_manager_get_config_edits();
+    config_manager_touch_config_following(&asked);
+    EXPECT_EQ(asked, config_manager_get_config_edits());
+
+    uint32_t stale = asked;
+    config_manager_touch_config();
+    config_manager_touch_config_following(&stale);
+    EXPECT_EQ(stale, asked);
+    EXPECT_NE(stale, config_manager_get_config_edits());
+}
+
 // Without persistent storage, storage rotation can't be selected
 TEST_F(ConfigManagerTest, StorageRotationNeedsPersistentStorage)
 {

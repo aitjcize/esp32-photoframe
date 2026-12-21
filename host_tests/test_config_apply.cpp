@@ -721,15 +721,71 @@ TEST_F(ConfigApplyTest, ManagerApplyFollowsThePermission)
          "manage_config":true}]})"),
               ESP_OK);
     int runs = 0;
-    auto count = [](void *arg) { ++*static_cast<int *>(arg); };
-    EXPECT_TRUE(config_apply_as_manager("http://srv/image", count, &runs));
-    EXPECT_FALSE(config_apply_as_manager("http://other/image", count, &runs));
+    auto count = [](void *arg) {
+        ++*static_cast<int *>(arg);
+        return false;
+    };
+    EXPECT_EQ(config_apply_as_manager("http://srv/image", config_manager_get_config_edits(), count,
+                                      &runs),
+              MANAGER_APPLIED);
+    EXPECT_EQ(config_apply_as_manager("http://other/image", config_manager_get_config_edits(),
+                                      count, &runs),
+              MANAGER_NOT_ALLOWED);
     ASSERT_EQ(Apply(R"({"rotate_schedules":[
         {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://srv/image",
          "manage_config":false}]})"),
               ESP_OK);
-    EXPECT_FALSE(config_apply_as_manager("http://srv/image", count, &runs));
+    EXPECT_EQ(config_apply_as_manager("http://srv/image", config_manager_get_config_edits(), count,
+                                      &runs),
+              MANAGER_NOT_ALLOWED);
     EXPECT_EQ(runs, 1);
+}
+
+// A server's payload answers the config its request asked with: an edit on
+// the frame while the picture downloads stays, even in the same second
+// (specs/sync)
+TEST_F(ConfigApplyTest, EditOnTheFrameBeatsAPayloadAskedBefore)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://srv/image",
+         "manage_config":true}]})"),
+              ESP_OK);
+    uint32_t asked = config_manager_get_config_edits();
+    int64_t stamp = config_manager_get_config_last_updated();
+    ASSERT_EQ(Apply(R"({"device_name":"Edited"})"), ESP_OK);
+    // Pinned to the asked stamp: a stamp can't tell an edit in that second
+    config_manager_set_config_last_updated(stamp);
+
+    int runs = 0;
+    auto count = [](void *arg) {
+        ++*static_cast<int *>(arg);
+        return true;
+    };
+    EXPECT_EQ(config_apply_as_manager("http://srv/image", asked, count, &runs), MANAGER_SUPERSEDED);
+    EXPECT_EQ(runs, 0);
+}
+
+// A local edit and an applied payload touch the config; a payload that
+// changed nothing doesn't, nor does a refused edit
+TEST_F(ConfigApplyTest, OnlyAChangeTouchesTheConfig)
+{
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[
+        {"id":"3f9a12c4","cron":["0 8 *"],"source":"url","url":"http://srv/image",
+         "manage_config":true}]})"),
+              ESP_OK);
+    uint32_t edits = config_manager_get_config_edits();
+    ASSERT_EQ(Apply(R"({"rotate_schedules":[{"id":"bad","cron":["nope"]}]})"), ESP_FAIL);
+    EXPECT_EQ(config_manager_get_config_edits(), edits);
+    ASSERT_EQ(Apply(R"({"device_name":"Edited"})"), ESP_OK);
+    EXPECT_EQ(config_manager_get_config_edits(), ++edits);
+
+    auto none = [](void *) { return false; };
+    EXPECT_EQ(config_apply_as_manager("http://srv/image", edits, none, nullptr), MANAGER_APPLIED);
+    EXPECT_EQ(config_manager_get_config_edits(), edits);
+
+    auto some = [](void *) { return true; };
+    EXPECT_EQ(config_apply_as_manager("http://srv/image", edits, some, nullptr), MANAGER_APPLIED);
+    EXPECT_EQ(config_manager_get_config_edits(), edits + 1);
 }
 
 // ca_pins didn't read at boot; a list that then fails restores the pins

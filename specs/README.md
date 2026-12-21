@@ -115,3 +115,8 @@ java -cp ../.tools/tla2tools-*.jar tlc2.TLC -metadir ../.tools/states \
   settings half-changed for itself too, and the return can't tell that apart
   from a deliberate edit.
 
+  The config sync with the image server, `config_last_updated` and which
+  X-Config-Payload the frame applies (`config_apply_as_manager`: none after
+  an edit since the fetch asked), is modelled in the server's repository:
+  `specs/sync/ConfigSync.tla`.
+
