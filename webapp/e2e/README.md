@@ -110,6 +110,24 @@ A frame in deep sleep does not answer: wake it (or turn deep sleep off) first.
 A frame with a device password set needs it in the browser context: the
 device-mode specs do not send one.
 
+## An older image server (opt-in)
+
+`compat-old-server.spec.js` runs the image server v1.24.0, released before
+per-schedule rotation, against the fake frame with two schedules: adding and
+refreshing the frame, its dashboard save, and the config its image response
+pushes. It is skipped unless `OLD_SERVER_BIN` names a build of that server:
+
+```bash
+mkdir -p /tmp/srv-v1.24.0
+git -C ../esp32-photoframe-server archive v1.24.0 | tar -x -C /tmp/srv-v1.24.0
+(cd /tmp/srv-v1.24.0/backend && CGO_ENABLED=1 go build -o photoframe-server .)
+OLD_SERVER_BIN=/tmp/srv-v1.24.0/backend/photoframe-server \
+  npm run test:e2e -- e2e/compat-old-server.spec.js
+```
+
+The server reads `db/migrations` from its working directory, the binary's
+own unless `OLD_SERVER_DIR` names another backend directory.
+
 ## Files
 
 - `mock-frame/`: the fake frame (`server.mjs`), its request guard and auth
