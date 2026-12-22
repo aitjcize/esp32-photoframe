@@ -15,6 +15,7 @@
 #include "freertos/semphr.h"
 #include "nvs.h"
 #include "pin_store.h"
+#include "psram.h"
 #include "storage.h"
 #include "url_util.h"
 
@@ -334,7 +335,7 @@ static void legacy_read(nvs_handle_t h, legacy_settings_t *l)
 static int legacy_apply(const legacy_settings_t *l, schedule_t *s, int *n)
 {
     // Compared with the first schedule as it was: changed rules may drop it
-    schedule_t *first = malloc(sizeof(*first));
+    schedule_t *first = psram_calloc(1, sizeof(*first));
     if (!first) {
         return -1;
     }
@@ -488,7 +489,7 @@ esp_err_t config_manager_init(void)
     // The schedules are built after the read-only handle closes, since
     // migration needs a read-write one.
     if (!scheds) {
-        scheds = calloc(MAX_CRON_RULES, sizeof(*scheds));
+        scheds = psram_calloc(MAX_CRON_RULES, sizeof(*scheds));
     }
     legacy_settings_t *legacy = calloc(1, sizeof(*legacy));
     if (!scheds || !legacy) {
@@ -1303,7 +1304,7 @@ bool config_manager_may_manage(const char *url)
 // A copy of the schedules with `apply` run on each, saved if it fits NVS
 static esp_err_t update_all(void (*apply)(schedule_t *, const void *), const void *arg)
 {
-    schedule_t *copy = malloc(sizeof(*copy) * MAX_CRON_RULES);
+    schedule_t *copy = psram_calloc(MAX_CRON_RULES, sizeof(*copy));
     if (!copy) {
         return ESP_ERR_NO_MEM;
     }
@@ -1331,7 +1332,7 @@ esp_err_t config_manager_set_cron_rules(const char *const *rules, int count)
     if (n == 0) {
         return ESP_ERR_INVALID_ARG;
     }
-    schedule_t *copy = malloc(sizeof(*copy) * MAX_CRON_RULES);
+    schedule_t *copy = psram_calloc(MAX_CRON_RULES, sizeof(*copy));
     if (!copy) {
         return ESP_ERR_NO_MEM;
     }
@@ -1381,7 +1382,7 @@ esp_err_t config_manager_set_schedules(const schedule_t *s, int n)
             return ESP_ERR_INVALID_ARG;
         }
     }
-    schedule_t *copy = malloc(sizeof(*copy) * n);
+    schedule_t *copy = psram_calloc(n, sizeof(*copy));
     if (!copy) {
         return ESP_ERR_NO_MEM;
     }
@@ -1749,7 +1750,7 @@ static bool pins_reread_locked(const char *first_url)
     if (nvs_get_blob(h, NVS_CA_PINS_KEY, NULL, &len) == ESP_OK && len > 0) {
         uint8_t *blob = malloc(len);
         // A pin store is ~4 KB: off the task stack (codex review)
-        pin_store_t *fresh = malloc(sizeof(*fresh));
+        pin_store_t *fresh = psram_calloc(1, sizeof(*fresh));
         if (blob && fresh && nvs_get_blob(h, NVS_CA_PINS_KEY, blob, &len) == ESP_OK &&
             pin_store_parse(fresh, blob, len)) {
             ok = true;
@@ -1791,7 +1792,7 @@ esp_err_t config_manager_set_ca_cert_der(const uint8_t *der, size_t len, const c
     }
     // Put back if it can't be stored: pinned only in memory, it would be gone
     // at the next boot while the schedules needing it stay (codex review)
-    pin_store_t *before = malloc(sizeof(*before));
+    pin_store_t *before = psram_calloc(1, sizeof(*before));
     if (!before || !pin_store_copy(before, &pins)) {
         free(before);
         xSemaphoreGive(ca_cert_lock);
@@ -1904,7 +1905,7 @@ void *config_manager_pins_snapshot(uint32_t *generation)
 {
     char first[IMAGE_URL_MAX_LEN];
     first_schedule_url(first, sizeof(first));
-    pin_store_t *copy = malloc(sizeof(*copy));
+    pin_store_t *copy = psram_calloc(1, sizeof(*copy));
     xSemaphoreTake(ca_cert_lock, portMAX_DELAY);
     // Whole, if the pins read now: restoring a part over them would lose the
     // rest (codex review)

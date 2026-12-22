@@ -15,6 +15,7 @@
 #include "mdns_service.h"
 #include "periodic_tasks.h"
 #include "power_manager.h"
+#include "psram.h"
 #include "remote_config.h"
 #include "storage.h"
 #include "url_util.h"
@@ -183,8 +184,8 @@ esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
 // nothing.
 static bool apply_rotate_schedules(cJSON *item)
 {
-    schedule_t *cur = calloc(MAX_CRON_RULES, sizeof(*cur));
-    schedule_t *out = calloc(MAX_CRON_RULES, sizeof(*out));
+    schedule_t *cur = psram_calloc(MAX_CRON_RULES, sizeof(*cur));
+    schedule_t *out = psram_calloc(MAX_CRON_RULES, sizeof(*out));
     if (!cur || !out) {
         free(cur);
         free(out);
@@ -311,7 +312,7 @@ static bool apply_legacy_rotation(cJSON *root)
         char token[ACCESS_TOKEN_MAX_LEN];
         char key[HTTP_HEADER_KEY_MAX_LEN];
         char value[HTTP_HEADER_VALUE_MAX_LEN];
-    } *was = calloc(1, sizeof(*was));
+    } *was = psram_calloc(1, sizeof(*was));
     if (!was) {
         return false;
     }

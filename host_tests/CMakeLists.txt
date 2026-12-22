@@ -495,6 +495,7 @@ firmware_test(
 # real config_manager, with the modules it drives faked in the test
 firmware_test(
   config_apply_test
+  DEFINES TEST_HEAP_PREFER
   SOURCES test_config_apply.cpp ../main/config_apply.c ../main/config_manager.c ../main/cron.c ../main/rotation_source.c ../main/url_util.c ../main/pin_store.c ../main/download_name.c
           ../main/wifi_mode.c
           ../main/remote_config.c stubs/fake_nvs.cpp stubs/fake_storage.c

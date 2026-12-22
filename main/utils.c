@@ -40,6 +40,7 @@
 #include "periodic_tasks.h"
 #include "power_manager.h"
 #include "processing_settings.h"
+#include "psram.h"
 #include "remote_config.h"
 #include "storage.h"
 #include "tls_error.h"
@@ -254,7 +255,7 @@ static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigge
 
     thumbnail_url_buffer = calloc(512, 1);
     content_type = calloc(128, 1);
-    config_payload_buffer = calloc(REMOTE_CONFIG_MAX_LEN, 1);
+    config_payload_buffer = psram_calloc(REMOTE_CONFIG_MAX_LEN, 1);
     etag_buffer = calloc(HTTP_ETAG_MAX_LEN, 1);
 
     if (!content_type || !thumbnail_url_buffer || !config_payload_buffer || !etag_buffer) {
@@ -1151,7 +1152,7 @@ esp_err_t trigger_image_rotation(rotation_trigger_t trigger)
 esp_err_t trigger_image_rotation_at(rotation_trigger_t trigger, time_t now)
 {
     // A copy: a config request may replace the schedules mid-fetch
-    schedule_t *sched = malloc(sizeof(*sched));
+    schedule_t *sched = psram_calloc(1, sizeof(*sched));
     if (!sched) {
         return ESP_ERR_NO_MEM;
     }

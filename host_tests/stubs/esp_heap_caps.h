@@ -8,11 +8,21 @@
 extern "C" {
 #endif
 
-#define MALLOC_CAP_SPIRAM 0
+#define MALLOC_CAP_SPIRAM (1U << 10)
 #define MALLOC_CAP_INTERNAL 0
 #define MALLOC_CAP_8BIT 0
 #define MALLOC_CAP_DMA 0
-#define MALLOC_CAP_DEFAULT 0
+#define MALLOC_CAP_DEFAULT (1U << 12)
+
+#ifdef TEST_HEAP_PREFER
+void *heap_caps_calloc_prefer(size_t n, size_t size, size_t num, ...);
+#else
+static inline void *heap_caps_calloc_prefer(size_t n, size_t size, size_t num, ...)
+{
+    (void) num;
+    return calloc(n, size);
+}
+#endif
 
 static inline void *heap_caps_malloc(size_t size, unsigned caps)
 {

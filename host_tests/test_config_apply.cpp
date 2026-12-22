@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdarg>
 #include <cstdlib>
 #include <deque>
 #include <string>
@@ -21,11 +22,13 @@ extern "C" {
 #include "config_manager.h"
 #include "debug_log.h"
 #include "display_manager.h"
+#include "esp_heap_caps.h"
 #include "http_auth.h"
 #include "mdns_service.h"
 #include "periodic_tasks.h"
 #include "pin_store.h"
 #include "power_manager.h"
+#include "psram.h"
 #include "utils.h"
 #include "wifi_manager.h"
 
@@ -38,6 +41,9 @@ namespace
 {
 
 struct Calls {
+    size_t reported_bytes = 0;
+    int schedule_arrays = 0;
+    int fail_array = 0;
     int mdns_hostname = 0;
     int wifi_hostname = 0;
     std::vector<std::pair<std::string, std::string>> wifi_connects;
@@ -57,6 +63,24 @@ struct Calls {
 Calls g;
 
 }  // namespace
+
+extern "C" void *heap_caps_calloc_prefer(size_t n, size_t size, size_t num, ...)
+{
+    g.reported_bytes = size;
+    EXPECT_EQ(n, 1u);
+    va_list args;
+    va_start(args, num);
+    EXPECT_EQ(num, 2u);
+    if (num == 2) {
+        EXPECT_EQ(va_arg(args, unsigned), MALLOC_CAP_SPIRAM);
+        EXPECT_EQ(va_arg(args, unsigned), MALLOC_CAP_DEFAULT);
+    }
+    va_end(args);
+    if (n * size == MAX_CRON_RULES * sizeof(schedule_t) && ++g.schedule_arrays == g.fail_array) {
+        return nullptr;
+    }
+    return calloc(n, size);
+}
 
 extern "C" {
 
@@ -467,6 +491,34 @@ TEST_F(ConfigApplyTest, BadScheduleLeavesTheOldOneInPlace)
         EXPECT_EQ(CronRules(), std::vector<std::string>{"0 * *"});
     }
     EXPECT_EQ(g.rotate_timer_resets, 0);
+}
+
+TEST_F(ConfigApplyTest, PreferredAllocationReportsWholeBufferAndRejectsOverflow)
+{
+    void *buf = psram_calloc(REMOTE_CONFIG_MAX_LEN, 1);
+    EXPECT_NE(buf, nullptr);
+    free(buf);
+    EXPECT_EQ(g.reported_bytes, REMOTE_CONFIG_MAX_LEN);
+    g.reported_bytes = 0;
+    EXPECT_EQ(psram_calloc(SIZE_MAX / 2 + 1, 2), nullptr);
+    EXPECT_EQ(g.reported_bytes, 0u);
+}
+
+TEST_F(ConfigApplyTest, ScheduleScratchPrefersPsramAndFailureKeepsOldSchedules)
+{
+    auto before = Schedules();
+    const char *json = R"({"rotate_schedules":[{"cron":["0 8 *"],"source":"storage"}]})";
+    for (int fail : {1, 2}) {
+        g.schedule_arrays = 0;
+        g.fail_array = fail;
+        EXPECT_EQ(Apply(json), ESP_FAIL);
+        EXPECT_EQ(ConfigError(), "Out of memory");
+        EXPECT_EQ(Schedules(), before);
+    }
+    g.fail_array = 0;
+    g.schedule_arrays = 0;
+    EXPECT_EQ(Apply(json), ESP_OK);
+    EXPECT_GE(g.schedule_arrays, 2);
 }
 
 // rotate_schedules (#180): each schedule's rules and every source setting
