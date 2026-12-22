@@ -4,8 +4,8 @@ This guide covers building the firmware from source and advanced configuration o
 
 ## Software Requirements
 
-- ESP-IDF v6.0 or later
-- Python 3.7+ (for build tools)
+- [ESP-IDF v6.1.1](https://github.com/espressif/esp-idf/releases/tag/v6.1.1) to match CI and release builds
+- Python 3.10 or later
 - npm, vite (note: this excludes use under Wayland)
 - ESP Component Manager (comes with ESP-IDF)
 
@@ -21,7 +21,8 @@ cd <path to esp-idf>
 
 ### 2. Build the Project
 
-We provide a `build.py` helper script that handles configuration and building for different boards.
+Use `build.py` to configure and build each board. After switching ESP-IDF versions,
+back up any custom `sdkconfig` settings and pass `--fullclean` to regenerate the file.
 
 ```bash
 cd <path to photoframe-api>
