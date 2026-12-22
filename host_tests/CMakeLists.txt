@@ -564,6 +564,12 @@ firmware_test(
 firmware_test(panel_hint_test SOURCES test_panel_hint.cpp ../main/panel_hint_format.c)
 
 # The battery percentage every board reports, from its voltage
+add_executable(battery_adc_guard_test test_battery_adc_guard.cpp)
+target_include_directories(battery_adc_guard_test PRIVATE
+  stubs ../components/board_hal/src ../components/board_hal/include)
+target_link_libraries(battery_adc_guard_test GTest::gtest_main)
+gtest_discover_tests(battery_adc_guard_test)
+
 firmware_test(
   battery_percent_test
   SOURCES test_battery_percent.cpp ../components/board_hal/src/battery_percent.c
