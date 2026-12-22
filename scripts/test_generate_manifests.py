@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -116,6 +117,36 @@ class PanelManifests(unittest.TestCase):
     def test_none_for_firmware_without_the_panel_partition(self):
         out, _ = self.manifests("seeedstudio_xiao_ee04", OLD_TABLE)
         self.assertEqual(out, {})
+
+
+class LocalMerge(unittest.TestCase):
+    """copy_firmware_to_demo merges a local build the way CI's ci_boards.py does."""
+
+    @staticmethod
+    def merge_args(board):
+        """(chip, flash size, bootloader offset) esptool merges the build at."""
+        with tempfile.TemporaryDirectory() as d:
+            build = Path(d) / "build"
+            for f in [
+                "bootloader/bootloader.bin",
+                "partition_table/partition-table.bin",
+                "esp32-photoframe.bin",
+            ]:
+                (build / f).parent.mkdir(parents=True, exist_ok=True)
+                (build / f).write_bytes(b"\xe9")
+            with mock.patch.object(gm.subprocess, "run") as run:
+                assert gm.copy_firmware_to_demo(build, d, board)
+        cmd = run.call_args.args[0]
+        size = cmd.index("--flash-size")
+        return cmd[cmd.index("--chip") + 1], cmd[size + 1], cmd[size + 2]
+
+    def test_at_the_boards_flash_size(self):
+        self.assertEqual(
+            self.merge_args("seeedstudio_reterminal_e1002"), ("esp32s3", "32MB", "0x0")
+        )
+        self.assertEqual(
+            self.merge_args("m5stack_m5paper_v11"), ("esp32", "16MB", "0x1000")
+        )
 
 
 class BoardPanelsMatchTheFirmware(unittest.TestCase):

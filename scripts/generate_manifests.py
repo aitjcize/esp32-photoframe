@@ -81,7 +81,7 @@ def copy_firmware_to_demo(build_dir, demo_dir, board):
                 "--flash-freq",
                 "80m",
                 "--flash-size",
-                "16MB",
+                boards.board_flash_size(board),
                 bootloader_offset,
                 bootloader,
                 "0x8000",
