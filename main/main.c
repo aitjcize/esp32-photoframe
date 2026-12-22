@@ -344,7 +344,7 @@ static void button_task(void *arg)
                 uint32_t duration = (xTaskGetTickCount() - boot_press_time) * portTICK_PERIOD_MS;
 
                 if (duration > 50 && duration < 3000) {
-                    ESP_LOGI(TAG, "Boot button pressed, resetting sleep timer");
+                    ESP_LOGI(TAG, "%s pressed, resetting sleep timer", BOARD_HAL_WAKEUP_KEY_NAME);
                     power_manager_reset_sleep_timer();
                 }
             }
@@ -820,7 +820,8 @@ void app_main(void)
         break;
 
     case WAKEUP_SOURCE_BOOT_BUTTON:
-        ESP_LOGI(TAG, "BOOT button wakeup detected - starting WiFi and HTTP server");
+        ESP_LOGI(TAG, "%s wakeup detected - starting WiFi and HTTP server",
+                 BOARD_HAL_WAKEUP_KEY_NAME);
         break;
 
     default:

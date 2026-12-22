@@ -668,8 +668,8 @@ export function createMockFrame({ profile = "e1002" } = {}) {
             res,
             {
               error:
-                "Could not join that network. Check the name and password, and that it is a " +
-                "2.4 GHz network.",
+                "Could not join that network. Check the name and password. " +
+                `Use a ${state.provision.info.wifi_bands} network.`,
             },
             400
           );

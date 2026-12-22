@@ -133,6 +133,19 @@ describe("ProvisionPage", () => {
     expect(wrapper.text()).toContain("http://my-frame.local");
   });
 
+  it.each(["2.4 GHz", "2.4 GHz or 5 GHz", undefined])(
+    "uses the frame's supported bands (%s) when a connection fails",
+    async (bands) => {
+      const { wrapper } = await mounted({
+        "GET /api/provision/info": { ...INFO, wifi_bands: bands },
+        "POST /save": textResponse("<h1>WiFi Connection Failed</h1>", 400),
+      });
+      await submit(wrapper, { ssid: "Home" });
+      if (bands) expect(wrapper.text()).toContain(`Use a ${bands} network.`);
+      else expect(wrapper.text()).not.toContain("GHz");
+    }
+  );
+
   it.each([
     [textResponse("<h1>WiFi Connection Failed</h1>", 400), "WiFi Connection Failed. Please check"],
     [textResponse("Missing SSID", 400), "An error occurred. Please try again."],

@@ -332,6 +332,7 @@ static esp_err_t provision_info_handler(httpd_req_t *req)
     cJSON_AddStringToObject(info, "static_netmask", config_manager_get_static_netmask());
     cJSON_AddStringToObject(info, "static_gateway", config_manager_get_static_gateway());
     cJSON_AddStringToObject(info, "dns_server", config_manager_get_dns_server());
+    cJSON_AddStringToObject(info, "wifi_bands", WIFI_STATION_BANDS);
     cJSON_AddStringToObject(info, "wifi_mode", wifi_mode_name(config_manager_get_wifi_op_mode()));
     // The hotspot a phone joined by hand (iOS) can't name: tells hotspot frames apart
     cJSON_AddStringToObject(info, "hotspot_ssid", get_setup_ap_ssid());
@@ -510,12 +511,12 @@ static esp_err_t provision_save_handler(httpd_req_t *req)
         const char *error_response =
             "<html><body><h1>WiFi Connection Failed</h1>"
             "<p>Could not connect to the WiFi network. Please check your credentials and try "
-            "again.</p>"
+            "again. Use a " WIFI_STATION_BANDS
+            " network.</p>"
             "<p>Common issues:</p>"
             "<ul>"
             "<li>Incorrect password</li>"
             "<li>Wrong SSID (network name)</li>"
-            "<li>Network is 5GHz (only 2.4GHz supported)</li>"
             "<li>Network is out of range</li>"
             "</ul>"
             "<p><a href='/'>Go Back</a></p></body></html>";

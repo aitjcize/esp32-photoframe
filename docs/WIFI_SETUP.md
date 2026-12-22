@@ -2,7 +2,8 @@
 
 A frame with no WiFi network saved starts a setup hotspot and shows a
 **Scan to connect WiFi** QR code on its screen. There are three ways to give it
-your network. The frame only joins **2.4 GHz** networks.
+your network. All boards can join **2.4 GHz** networks. The XIAO ESP32-C5
+can also join **5 GHz** networks.
 
 ## Companion app (recommended)
 
@@ -75,11 +76,15 @@ page. The frame then keeps its own hotspot instead:
 
 ## Changing the WiFi network
 
-For a new network or a changed password: while the frame is awake (press the
-wake key once if it is sleeping), hold the wake key for 5 seconds. That is the
-green button on the reTerminal E1002 and E1003, the Refresh button on the E1004,
-Button 3 on the XIAO boards, BOOT on the PhotoPainter, and the centre button on
-the M5Paper.
+To change the network or password, hold the [wake key](../README.md#buttons)
+for 5 seconds while the frame is awake. If the frame is asleep, press and
+release the key once to wake it first.
+
+On the **XIAO EE02, EE03 and EE04**, use Button 3. On the **XIAO ESP32-C5**,
+use the optional button between D0 (GPIO1) and GND. Without a button,
+briefly connect D0 to GND to wake the frame, disconnect it, then reconnect it
+for 5 seconds while the frame is awake. Disconnect it when setup starts.
+The C5's BOOT button cannot wake the frame.
 
 The frame forgets only its WiFi network and password and restarts into the
 setup hotspot above. The app and the setup page fill in its current name and

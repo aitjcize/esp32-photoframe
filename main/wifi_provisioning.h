@@ -5,6 +5,13 @@
 
 #include "esp_err.h"
 #include "esp_http_server.h"
+#include "sdkconfig.h"
+
+#if CONFIG_SOC_WIFI_SUPPORT_5G
+#define WIFI_STATION_BANDS "2.4 GHz or 5 GHz"
+#else
+#define WIFI_STATION_BANDS "2.4 GHz"
+#endif
 
 esp_err_t wifi_provisioning_init(void);
 esp_err_t wifi_provisioning_start_ap(void);

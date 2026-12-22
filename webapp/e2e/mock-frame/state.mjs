@@ -345,6 +345,7 @@ export function createState(profileName = "e1002") {
         { ssid: "CafeOpen", rssi: -58, auth: "OPEN" },
       ],
       info: {
+        wifi_bands: "2.4 GHz",
         device_name: "PhotoFrame",
         ip_mode: "dhcp",
         static_ip: "",

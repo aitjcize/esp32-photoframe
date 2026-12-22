@@ -117,6 +117,7 @@ what you see.
 
 - **Board**: the XIAO ESP32-C5 (ESP32-C5HR8: 8 MB flash, 8 MB quad PSRAM).
 - **Panel**: the 7.3" Spectra 6 (800x480) only.
+- **WiFi**: joins 2.4 GHz or 5 GHz networks.
 - **Wiring**:
 
   | HAT | XIAO ESP32-C5 |
@@ -133,7 +134,8 @@ what you see.
   D9 (MISO) and D5 stay free; the strapping pins (D2, D3, BOOT) are not used.
 - **Buttons**: the wake button is optional: a push button from **D0**
   (GPIO1) to GND. Only GPIO0-6 can wake the ESP32-C5 from deep sleep, so
-  **BOOT** can't. There are no Rotate or Clear buttons.
+  **BOOT** can't. See [WiFi setup without a button](WIFI_SETUP.md#changing-the-wifi-network).
+  There are no Rotate or Clear buttons.
 - **Battery**: read on GPIO6 through the board's 100k/100k divider, which
   GPIO26 switches on only for the reading.
 - **Console**: the log is on the USB port (USB-Serial-JTAG). UART0's pins

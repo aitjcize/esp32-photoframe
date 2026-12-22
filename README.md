@@ -61,7 +61,7 @@ The frame starts a setup hotspot and shows a **Scan to connect WiFi** QR code. E
 - use the **ESP Frame** app ([App Store](https://apps.apple.com/tw/app/esp-frame/id6762510995?l=en-GB), [Google Play](https://play.google.com/store/apps/details?id=com.aitjcize.espframe)): tap **+** and follow the steps, or
 - scan the QR code with your phone's camera to join the hotspot, then pick your network on the setup page that opens.
 
-The frame only joins 2.4 GHz networks. [WiFi Setup](docs/WIFI_SETUP.md) has the details, setup from an SD card, and how to change the network later.
+All boards can join 2.4 GHz networks. The XIAO ESP32-C5 can also join 5 GHz networks. [WiFi Setup](docs/WIFI_SETUP.md) has the details, setup from an SD card, and how to change the network later.
 
 **No WiFi where the frame hangs?** Choose **Hotspot** on the setup page instead. The frame then joins no network: press its wake button and it starts its own hotspot, which your phone remembers from setup, and serves the web interface at `http://192.168.4.1`. The picture stays on the screen. It rotates the photos stored on it, and takes its clock from your phone or computer when you open the web interface. Switch it to your WiFi later under **Settings > General**.
 
@@ -81,7 +81,7 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 | Seeed Studio reTerminal E1004 | Refresh button | Right button | Left button |
 | M5Stack M5Paper | Centre (push) button | Left button | Right button (awake only) |
 | Generic ESP32-S3 | BOOT button | — | — |
-| Seeed Studio XIAO ESP32-C5 | D0 button (optional) | — | — |
+| Seeed Studio XIAO ESP32-C5 | [D0 to GND](docs/WIFI_SETUP.md#changing-the-wifi-network) (optional button) | — | — |
 
 - **Wake**: wakes the frame and keeps it awake with the web interface running
 - **Rotate**: shows the next image (from deep sleep: wakes, rotates, sleeps again)
@@ -155,7 +155,7 @@ The measured palette accounts for the fact that e-paper displays show darker, mo
 
 ## Troubleshooting
 
-- **Can't find the WiFi network / won't connect**: the frame only supports 2.4 GHz networks.
+- **Can't find the WiFi network / won't connect**: check the network name and password. Use 2.4 GHz on all boards except the XIAO ESP32-C5, which also supports 5 GHz.
 - **"Wi-Fi password rejected" on the screen**: the network turned down the saved password and the frame keeps retrying it. If the password changed, hold the wake button for 5 seconds to set up WiFi again.
 - **SD card not detected**: format it as FAT32, or try another card.
 - **Device not detected when flashing**: put it in download mode (on the PhotoPainter: hold BOOT and press PWR).

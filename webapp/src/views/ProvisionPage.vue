@@ -14,6 +14,7 @@ const ICON_PATHS = {
 // joins no network (#90).
 const mode = ref("sta");
 const ssid = ref("");
+const wifiBands = ref("");
 const password = ref("");
 const deviceName = ref("PhotoFrame");
 const showPassword = ref(false);
@@ -37,6 +38,7 @@ async function loadCurrentSettings() {
     const response = await fetch("/api/provision/info");
     if (!response.ok) return;
     const info = await response.json();
+    wifiBands.value = info.wifi_bands || "";
     if (info.device_name) deviceName.value = info.device_name;
     if (info.ip_mode === "static") {
       ipMode.value = "static";
@@ -141,7 +143,8 @@ async function submitForm() {
       const text = await response.text();
       if (text.includes("Connection Failed") || text.includes("connect")) {
         statusMessage.value =
-          "WiFi Connection Failed. Please check your password, SSID, and ensure it's a 2.4GHz network.";
+          "WiFi Connection Failed. Please check your password and network name.";
+        if (wifiBands.value) statusMessage.value += ` Use a ${wifiBands.value} network.`;
       } else {
         statusMessage.value = "An error occurred. Please try again.";
       }

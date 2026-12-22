@@ -265,7 +265,8 @@ esp_err_t power_manager_init(void)
         if (ext0_wake) {
             ESP_LOGI(TAG, "Wakeup caused by wake button (EXT0, GPIO %d)", BOARD_HAL_WAKEUP_KEY);
         } else {
-            ESP_LOGI(TAG, "Wakeup caused by BOOT button (GPIO %d)", BOARD_HAL_WAKEUP_KEY);
+            ESP_LOGI(TAG, "Wakeup caused by %s (GPIO %d)", BOARD_HAL_WAKEUP_KEY_NAME,
+                     BOARD_HAL_WAKEUP_KEY);
         }
         break;
     case WAKEUP_SOURCE_ROTATE_BUTTON:

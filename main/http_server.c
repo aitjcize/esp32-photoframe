@@ -2249,8 +2249,8 @@ static esp_err_t wifi_mode_handler(httpd_req_t *req)
         if (!wifi_provisioning_test_sta(ssid->valuestring, pass)) {
             cJSON_Delete(root);
             send_json_error(req, "400 Bad Request",
-                            "Could not join that network. Check the name and password, and "
-                            "that it is a 2.4 GHz network.");
+                            "Could not join that network. Check the name and password. "
+                            "Use a " WIFI_STATION_BANDS " network.");
             return ESP_OK;
         }
         esp_err_t err = wifi_manager_save_credentials(ssid->valuestring, pass);

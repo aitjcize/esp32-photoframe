@@ -547,8 +547,8 @@ function scrollTo(id) {
         </div>
         <h2 class="section-title">Off-the-shelf boards, <em class="wonk">opened</em> up.</h2>
         <p class="section-lede">
-          Bring your own hardware. Four ESP32-S3 photoframes are supported today, with shared image
-          pipeline and configuration.
+          Choose a ready-made frame or wire your own display. All supported boards share the same
+          image processing and settings.
         </p>
 
         <div class="board-grid">
