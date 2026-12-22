@@ -23,11 +23,14 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import urllib.request
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import generate_manifests as manifests
+
 from boards import SUPPORTED_BOARDS
 
 ALL_BOARDS = list(SUPPORTED_BOARDS.keys())
@@ -62,34 +65,56 @@ def find_available_port(start_port=8000, max_attempts=10):
 
 
 def build_firmware(project_root, board="waveshare_photopainter_73"):
-    """Build firmware using idf.py build."""
-
-    print(f"\nBuilding firmware for {board}...")
-    print("  This may take a few minutes...")
-
+    """Build and package one target without touching the local IDF configuration."""
+    dest = project_root / "demo" / board
+    dest.mkdir(parents=True, exist_ok=True)
+    print(f"Building firmware for {board}...")
     try:
-        result = subprocess.run(
-            [
-                "idf.py",
-                "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;boards/sdkconfig.defaults."
-                + board,
-                "build",
-            ],
-            cwd=project_root,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-
-        print(f"  ✓ {board} firmware built successfully")
+        # CMake reads sdkconfig and writes partitions.csv in the source tree.
+        # Stage sources under the checkout so git version detection still works.
+        with tempfile.TemporaryDirectory(dir=dest) as tmp:
+            stage = Path(tmp)
+            for name in ("CMakeLists.txt", "sdkconfig.defaults"):
+                shutil.copy2(project_root / name, stage)
+            for name in ("boards", "components", "main", "scripts"):
+                shutil.copytree(
+                    project_root / name,
+                    stage / name,
+                    ignore=shutil.ignore_patterns("splash_data", "__pycache__"),
+                )
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(project_root / "scripts/generate_splash.py"),
+                    "--board",
+                    board,
+                    "--output-dir",
+                    "main/splash_data",
+                ],
+                cwd=stage,
+                check=True,
+            )
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(project_root / "build.py"),
+                    "--board",
+                    board,
+                    "--step",
+                    "firmware",
+                ],
+                cwd=stage,
+                check=True,
+            )
+            # Keep the stable download intact even when the dev build fails.
+            if not manifests.copy_firmware_to_demo(stage / "build", stage, board):
+                return False
+            (stage / f"photoframe-firmware-{board}-merged.bin").replace(
+                dest / f"photoframe-firmware-{board}-dev.bin"
+            )
         return True
-    except subprocess.CalledProcessError as e:
-        print(f"  ✗ Error building firmware: {e}")
-        if e.stderr:
-            # Print last few lines of error
-            lines = e.stderr.strip().split("\n")
-            for line in lines[-10:]:
-                print(f"    {line}")
+    except (OSError, subprocess.CalledProcessError) as err:
+        print(f"  ✗ Error building firmware: {err}")
         return False
 
 
@@ -298,7 +323,13 @@ def generate_manifests(project_root, boards=None):
     success = True
     for board in boards:
         board_dir = demo_dir / board
-        board_dir.mkdir(parents=True, exist_ok=True)
+        # A newly supported board may have no stable release or local build.
+        if not any(
+            (board_dir / f"photoframe-firmware-{board}-{variant}.bin").is_file()
+            for variant in ("dev", "merged")
+        ):
+            print(f"  Skipping {board} (no firmware available)")
+            continue
 
         try:
             # Run manifest generation with --dev and --no-copy flags
@@ -432,7 +463,7 @@ def main():
     args = parser.parse_args()
 
     # Get paths
-    script_dir = Path(__file__).parent
+    script_dir = Path(__file__).resolve().parent
     project_root = script_dir.parent
     demo_dir = project_root / "demo"
 
@@ -443,50 +474,20 @@ def main():
     # Determine boards to handle
     selected_boards = [args.board] if args.board != "all" else ALL_BOARDS
 
-    # Build firmware
     if not args.skip_build:
+        # The embedded UI is shared. Each board needs its own splash images.
+        subprocess.run(
+            [sys.executable, "build.py", "--step", "webapp"],
+            cwd=project_root,
+            check=True,
+        )
+        if not (project_root / "process-cli/node_modules").is_dir():
+            subprocess.run(["npm", "ci"], cwd=project_root / "process-cli", check=True)
         for board in selected_boards:
             if not build_firmware(project_root, board):
-                print(f"\n⚠ Warning: Firmware build for {board} failed")
-                response = input("Continue anyway? (y/n): ")
-                if response.lower() != "y":
+                print(f"Firmware build for {board} failed")
+                if input("Continue anyway? (y/n): ").lower() != "y":
                     sys.exit(1)
-
-    # Copy dev firmware from build to demo
-    if not args.skip_build:
-        print("\nCopying dev firmware...")
-
-        for board in selected_boards:
-            board_dir = demo_dir / board
-            board_dir.mkdir(parents=True, exist_ok=True)
-
-            # Use generate_manifests.py to copy and merge firmware
-            try:
-                subprocess.run(
-                    [
-                        "python3",
-                        str(project_root / "scripts" / "generate_manifests.py"),
-                        "--board",
-                        board,
-                        "--demo-dir",
-                        f"demo/{board}",
-                    ],
-                    cwd=project_root,
-                    check=True,
-                    capture_output=True,
-                )
-
-                # Move (not copy) the local build to the dev slot. The merged.bin
-                # name is reserved for the stable release download below; leaving
-                # the local build there would make it the "stable" firmware if the
-                # download later fails — i.e. selecting stable would flash dev.
-                src_firmware = board_dir / f"photoframe-firmware-{board}-merged.bin"
-                dst_firmware = board_dir / f"photoframe-firmware-{board}-dev.bin"
-                if src_firmware.exists():
-                    shutil.move(str(src_firmware), str(dst_firmware))
-                    print(f"  ✓ Prepared dev firmware for {board}")
-            except Exception as e:
-                print(f"  ⚠ Warning: Could not prepare dev firmware for {board}: {e}")
 
     # Download stable firmware (process ALL boards so demo works)
     if not args.skip_download:

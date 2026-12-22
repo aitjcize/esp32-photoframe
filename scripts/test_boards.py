@@ -4,6 +4,7 @@ import contextlib
 import io
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import ci_boards  # noqa: E402
+import launch_demo  # noqa: E402
 
 import boards  # noqa: E402
 
@@ -43,6 +45,64 @@ class ChipDetails(unittest.TestCase):
         self.assertEqual(
             boards.board_flash_size("seeedstudio_reterminal_e1002"), "32MB"
         )
+
+
+class DemoFirmware(unittest.TestCase):
+    def test_local_demo_skips_a_board_with_no_stable_or_dev_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            (root / "scripts/generate_manifests.py").touch()
+            available = "seeedstudio_xiao_ee04"
+            dest = root / "demo" / available
+            dest.mkdir(parents=True)
+            (dest / f"photoframe-firmware-{available}-dev.bin").touch()
+            with mock.patch.object(subprocess, "run") as run:
+                run.return_value.stdout = ""
+                self.assertTrue(launch_demo.generate_manifests(root, [C5, available]))
+                run.assert_called_once()
+                self.assertIn(available, run.call_args.args[0])
+
+    def test_each_target_is_built_and_packaged_in_isolation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("main", "boards", "components", "scripts"):
+                (root / name).mkdir()
+            for name in ("CMakeLists.txt", "sdkconfig.defaults", "sdkconfig"):
+                (root / name).touch()
+            (root / "main/splash_data").mkdir()
+            (root / "main/splash_data/stale").touch()
+
+            def run(cmd, *, cwd, check, **kwargs):
+                self.assertNotEqual(cwd, root)
+                self.assertFalse((cwd / "sdkconfig").exists())
+                self.assertFalse((cwd / "main/splash_data/stale").exists())
+                self.assertEqual(cmd[cmd.index("--board") + 1], board)
+                if "firmware" in cmd:
+                    self.assertEqual(Path(cmd[1]).name, "build.py")
+                    (cwd / "build").mkdir()
+                    (cwd / "build/target").write_text(board)
+
+            def package(build_dir, out_dir, target):
+                self.assertEqual((build_dir / "target").read_text(), target)
+                (out_dir / f"photoframe-firmware-{target}-merged.bin").write_text(
+                    target
+                )
+                return True
+
+            for board in (C5, "seeedstudio_xiao_ee04"):
+                dest = root / "demo" / board
+                dest.mkdir(parents=True)
+                stable = dest / f"photoframe-firmware-{board}-merged.bin"
+                stable.write_text("stable")
+                with mock.patch.object(subprocess, "run", side_effect=run), mock.patch(
+                    "generate_manifests.copy_firmware_to_demo", side_effect=package
+                ):
+                    self.assertTrue(launch_demo.build_firmware(root, board))
+                self.assertEqual(stable.read_text(), "stable")
+                self.assertEqual(
+                    (dest / f"photoframe-firmware-{board}-dev.bin").read_text(), board
+                )
 
 
 class CiBoards(unittest.TestCase):
