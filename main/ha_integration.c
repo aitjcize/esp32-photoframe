@@ -177,6 +177,14 @@ esp_err_t ha_notify_offline(void)
     return ha_send_notification("offline", "Sending offline notification to HA", 3000, NULL, NULL);
 }
 
+esp_err_t ha_notify_key_long_press(void)
+{
+    if (!ha_is_configured()) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return ha_send_notification("key_long_press", "Sending KEY long press to HA", 5000, NULL, NULL);
+}
+
 esp_err_t ha_notify_update(void)
 {
     return ha_send_notification("update", "Sending update notification to HA", 5000, NULL, NULL);

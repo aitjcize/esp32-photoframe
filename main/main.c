@@ -34,6 +34,7 @@
 #include "ha_integration.h"
 #include "http_server.h"
 #include "image_processor.h"
+#include "key_policy.h"
 #include "mdns_service.h"
 #include "memfs.h"
 #include "nvs_flash.h"
@@ -309,6 +310,64 @@ static void late_wifi_task(void *arg)
     vTaskDelete(NULL);
 }
 
+static void blink_led(board_hal_led_t led, int times)
+{
+    for (int i = 0; i < times; i++) {
+        board_hal_led_set(led, true);
+        vTaskDelay(pdMS_TO_TICKS(150));
+        board_hal_led_set(led, false);
+        vTaskDelay(pdMS_TO_TICKS(150));
+    }
+}
+
+// A long press of KEY: Home Assistant's KEY event fires (heart back). Green
+// blinks twice once HA has it, red once if it couldn't be reached.
+static void send_key_long_press(void)
+{
+    esp_err_t err = ha_notify_key_long_press();
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "KEY long press sent to Home Assistant");
+        blink_led(BOARD_HAL_LED_ACTIVITY, 2);
+    } else {
+        ESP_LOGW(TAG, "KEY long press not sent: %s", esp_err_to_name(err));
+        blink_led(BOARD_HAL_LED_POWER, 1);
+    }
+}
+
+// Woken by KEY and it's still down: a long hold only tells Home Assistant and
+// goes back to sleep without a redraw; a short one returns to rotate as ever.
+static void handle_key_wake(void)
+{
+    if (BOARD_HAL_ROTATE_KEY == GPIO_NUM_NC || !ha_is_configured()) {
+        return;
+    }
+    key_wake_kind_t kind;
+    while ((kind = key_wake_kind(gpio_get_level(BOARD_HAL_ROTATE_KEY) == 0,
+                                 (uint32_t) (esp_timer_get_time() / 1000))) == KEY_WAKE_PENDING) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    if (kind != KEY_WAKE_LONG) {
+        return;
+    }
+    ESP_LOGI(TAG, "KEY held at wake: long press");
+    board_hal_led_set(BOARD_HAL_LED_ACTIVITY, true);  // "got it, let go"
+    ESP_ERROR_CHECK(wifi_manager_init());
+    bool connected = connect_to_wifi() == ESP_OK;
+    board_hal_led_set(BOARD_HAL_LED_ACTIVITY, false);
+    if (connected) {
+        send_key_long_press();
+    } else {
+        wifi_manager_stop_connecting();
+        ESP_LOGW(TAG, "No WiFi for the KEY long press");
+        blink_led(BOARD_HAL_LED_POWER, 1);
+    }
+    // A key still held would wake the frame again at once
+    for (int i = 0; i < 100 && gpio_get_level(BOARD_HAL_ROTATE_KEY) == 0; i++) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    power_manager_enter_sleep();
+}
+
 static void button_task(void *arg)
 {
     bool last_boot_state = 1;  // released, so an NC key never triggers
@@ -327,6 +386,7 @@ static void button_task(void *arg)
 
     bool current_boot_state, current_key_state;
     uint32_t key_press_time = 0;
+    bool key_long_lit = false;  // the green LED says a long press is reached
 
     while (1) {
         if (BOARD_HAL_WAKEUP_KEY != GPIO_NUM_NC) {
@@ -353,16 +413,35 @@ static void button_task(void *arg)
         if (BOARD_HAL_ROTATE_KEY != GPIO_NUM_NC) {
             current_key_state = gpio_get_level(BOARD_HAL_ROTATE_KEY);
 
+            uint32_t held = (xTaskGetTickCount() - key_press_time) * portTICK_PERIOD_MS;
             if (current_key_state == 0 && last_key_state == 1) {
                 key_press_time = xTaskGetTickCount();
+            } else if (current_key_state == 0 && last_key_state == 0) {
+                // Light green while the hold counts as a long press
+                bool lit = ha_is_configured() && key_press_kind(held) == KEY_PRESS_LONG;
+                if (lit != key_long_lit) {
+                    board_hal_led_set(BOARD_HAL_LED_ACTIVITY, lit);
+                    key_long_lit = lit;
+                }
             } else if (current_key_state == 1 && last_key_state == 0) {
-                uint32_t duration = (xTaskGetTickCount() - key_press_time) * portTICK_PERIOD_MS;
-
-                if (duration > 50 && duration < 3000) {
+                if (key_long_lit) {
+                    board_hal_led_set(BOARD_HAL_LED_ACTIVITY, false);
+                    key_long_lit = false;
+                }
+                key_press_kind_t kind = key_press_kind(held);
+                // Without Home Assistant a long press rotates, as it always did
+                if (kind == KEY_PRESS_LONG && !ha_is_configured()) {
+                    kind = held < 3000 ? KEY_PRESS_SHORT : KEY_PRESS_IGNORED;
+                }
+                if (kind == KEY_PRESS_SHORT) {
                     ESP_LOGI(TAG, "Key button pressed, triggering rotation");
                     power_manager_reset_sleep_timer();
                     trigger_image_rotation(ROTATION_TRIGGER_ROTATE_BUTTON);
                     ha_notify_update();
+                } else if (kind == KEY_PRESS_LONG) {
+                    ESP_LOGI(TAG, "Key button held, telling Home Assistant");
+                    power_manager_reset_sleep_timer();
+                    send_key_long_press();
                 }
             }
             last_key_state = current_key_state;
@@ -491,6 +570,9 @@ static void start_standalone_hotspot(void)
 void deep_sleep_wake_main(wakeup_source_t wakeup_src)
 {
     bool is_button_wake = (wakeup_src == WAKEUP_SOURCE_ROTATE_BUTTON);
+    if (is_button_wake) {
+        handle_key_wake();  // doesn't return after a long press
+    }
     // An automatic update waits until after the rotation; one installed during this
     // wake takes effect with its deep sleep
     ota_defer_to_wake();

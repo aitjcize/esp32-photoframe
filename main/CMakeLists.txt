@@ -21,6 +21,7 @@ set(SOURCES
     "image_processor.c"
     "image_routes.c"
     "jpeg_header.c"
+    "key_policy.c"
     "main.c"
     "mdns_service.c"
     "network_backoff.c"

@@ -33,4 +33,10 @@ esp_err_t ha_notify_offline(void);
 // @return ESP_OK on success, ESP_FAIL on error
 esp_err_t ha_notify_update(void);
 
+// Tell Home Assistant the KEY button was held (its KEY event entity fires)
+//
+// @return ESP_OK once HA accepted it, ESP_ERR_INVALID_STATE when HA isn't
+//         configured, another error when it couldn't be reached
+esp_err_t ha_notify_key_long_press(void);
+
 #endif
