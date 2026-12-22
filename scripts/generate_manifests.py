@@ -249,8 +249,6 @@ def generate_manifests(
 
     # Generate dev manifest if in dev mode
     if dev_mode:
-        # Get dev version (commit hash)
-        dev_version = version_module.get_dev_version()
         dev_manifest_path = demo_path / "manifest-dev.json"
         # Dev manifest points to dev firmware file
         dev_firmware_file = f"photoframe-firmware-{board}-dev.bin"
@@ -261,6 +259,16 @@ def generate_manifests(
             )
             dev_firmware_file = firmware_file
         parts = split_merged_firmware(demo_path, dev_firmware_file, board)
+        # On a tag deployment both channels carry the release image. OTA
+        # compares the manifest with esp_app_desc_t.version before installing.
+        with (demo_path / dev_firmware_file).open("rb") as image:
+            image.seek(APP_OFFSET + 32)  # image and first segment headers
+            desc = image.read(48)
+        if len(desc) != 48 or desc[:4] != bytes.fromhex("3254cdab"):
+            raise ValueError(f"{dev_firmware_file} has no ESP-IDF app descriptor")
+        dev_version = desc[16:48].split(b"\0", 1)[0].decode("ascii")
+        if not dev_version:
+            raise ValueError(f"{dev_firmware_file} has no firmware version")
         generate_manifest(dev_manifest_path, dev_version, parts, board, is_dev=True)
         generate_panel_manifests(demo_path, parts, dev_version, board, is_dev=True)
 

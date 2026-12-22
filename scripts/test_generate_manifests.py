@@ -148,6 +148,32 @@ class ChipLayouts(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.split("seeedstudio_xiao_ee04", self.merged(0x2000))
 
+    def test_dev_manifest_reports_the_embedded_version_even_on_a_tag(self):
+        board = "seeedstudio_xiao_esp32c5"
+        with tempfile.TemporaryDirectory() as d:
+            dest = Path(d)
+            for version in ("dev-0123abc", "v2.27.0"):
+                app = bytearray(112)
+                app[0] = 0xE9
+                app[32:36] = bytes.fromhex("3254cdab")
+                app[48:80] = version.encode().ljust(32, b"\0")
+                app[80:112] = b"esp32-photoframe".ljust(32, b"\0")
+                (dest / f"photoframe-firmware-{board}-dev.bin").write_bytes(
+                    self.merged(0x2000)[: gm.APP_OFFSET] + app
+                )
+                with mock.patch.object(
+                    gm.version_module, "get_dev_version", return_value="dev-fffffff"
+                ):
+                    self.assertTrue(
+                        gm.generate_manifests(
+                            dest, board, dev_mode=True, stable_version="v2.26.0"
+                        )
+                    )
+                self.assertEqual(
+                    json.loads((dest / "manifest-dev.json").read_text())["version"],
+                    version,
+                )
+
     def test_the_c5_manifest_names_its_chip(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "manifest.json"
