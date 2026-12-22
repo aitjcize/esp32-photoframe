@@ -329,7 +329,11 @@ esp_err_t power_manager_init(void)
         if (BOARD_HAL_CLEAR_KEY != GPIO_NUM_NC) {
             gpio_hold_en(BOARD_HAL_CLEAR_KEY);
         }
+// On chips that hold single pads through deep sleep (ESP32-C5/C6),
+// gpio_hold_en() alone does it and this call does not exist
+#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
         gpio_deep_sleep_hold_en();
+#endif
 #endif
     }
 

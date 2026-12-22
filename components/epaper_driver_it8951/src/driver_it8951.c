@@ -549,7 +549,11 @@ static void it8951_enter_deepsleep(void)
         // Latch it, or the TPS65185 enable floats up in deep sleep and the bias
         // rail draws milliamps all night
         gpio_hold_en(s_pin_enable);
+// On chips that hold single pads through deep sleep (ESP32-C5/C6),
+// gpio_hold_en() alone does it and this call does not exist
+#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
         gpio_deep_sleep_hold_en();
+#endif
     }
 #ifdef CONFIG_PM_ENABLE
     if (pm_lock) {

@@ -389,7 +389,11 @@ static void gca_enter_deepsleep(void)
         if (g_cfg.pin_cs1 >= 0) {
             gpio_hold_en(g_cfg.pin_cs1);
         }
+// On chips that hold single pads through deep sleep (ESP32-C5/C6),
+// gpio_hold_en() alone does it and this call does not exist
+#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
         gpio_deep_sleep_hold_en();
+#endif
     }
 
 #ifdef CONFIG_PM_ENABLE
