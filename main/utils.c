@@ -30,6 +30,7 @@
 #include "esp_tls.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "heap_log.h"
 #include "http_auth.h"
 #include "http_upload.h"
 #include "image_processor.h"
@@ -521,6 +522,7 @@ static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigge
             ESP_LOGI(TAG, "Downloaded %d bytes (content_length: %d), content_type: %s in %d ms",
                      total_downloaded, content_length, content_type,
                      (int) ((esp_timer_get_time() - fetch_start_us) / 1000));
+            heap_log(TAG, "after download");
             break;
         }
 
@@ -772,6 +774,7 @@ static void fetch_apply_remote_config(const char *config_payload, const char *ur
         break;
     case MANAGER_APPLIED:
         ESP_LOGI(TAG, "Remote config payload applied");
+        heap_log(TAG, "after config");
         break;
     }
     cJSON_Delete(payload);
@@ -1055,6 +1058,7 @@ esp_err_t fetch_and_display_image_from_url(const schedule_t *sched, rotation_tri
         return ESP_ERR_INVALID_STATE;
     }
     ESP_LOGI(TAG, "Fetching image from URL: %s", url);
+    heap_log(TAG, "before fetch");
 
     // `url` is normally the configured one, which a config push may replace
     char fetched_url[IMAGE_URL_MAX_LEN];

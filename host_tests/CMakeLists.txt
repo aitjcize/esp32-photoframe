@@ -626,3 +626,13 @@ firmware_test(wifi_mode_test SOURCES test_wifi_mode.cpp ../main/wifi_mode.c)
 
 # The captive portal DNS answer
 firmware_test(dns_reply_test SOURCES test_dns_reply.cpp ../main/dns_reply.c)
+
+# The heap line: internal RAM and PSRAM apart
+add_executable(
+  heap_report_test
+  test_heap_report.cpp
+  ../main/heap_report.c
+)
+target_link_libraries(heap_report_test GTest::gtest_main)
+target_include_directories(heap_report_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../main)
+gtest_discover_tests(heap_report_test)
