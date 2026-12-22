@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, FRAME_URL, pinAtRisk, test } from "./support/fixtures.js";
 import { startDns, TEST_DOMAIN } from "./support/dns.mjs";
 import {
+  bootUpdateCheckDone,
   FRAME_SERIAL,
   frameAnswers,
   isNativeUsb,
@@ -39,21 +40,6 @@ test.describe("HTTPS from the real frame @device", () => {
     "save_downloaded_images",
     "rotate_schedules",
   ];
-
-  // Waits out a cold boot's update check, which starts up to 15 s after the
-  // frame answers (the saved status can't tell). False if it never ends.
-  async function bootUpdateCheckDone(request) {
-    await new Promise((resolve) => setTimeout(resolve, 40_000));
-    const deadline = Date.now() + 60_000;
-    while (Date.now() < deadline) {
-      const res = await request.get("/api/ota/status").catch(() => null);
-      if (res?.ok() && (await res.json()).state !== "checking") {
-        return true;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-    }
-    return false;
-  }
 
   async function rotate(request) {
     const res = await request.post("/api/rotate", { timeout: 150_000 });

@@ -211,7 +211,7 @@ export class CertFactory {
 // is {"rotate": true}. `requests` lists what it was asked, `tlsErrors` the
 // handshakes that failed (a frame refusing the certificate); use() swaps the
 // certificate for the next connections.
-export async function startServer({ image, tls }) {
+export async function startServer({ image, tls, configPayload }) {
   const requests = [];
   const tlsErrors = [];
   const handler = (req, res) => {
@@ -223,6 +223,8 @@ export async function startServer({ image, tls }) {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ rotate: true }));
       } else {
+        const payload = configPayload?.(req.url);
+        if (payload) res.setHeader("X-Config-Payload", JSON.stringify(payload));
         res.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": image.length });
         res.end(image);
       }

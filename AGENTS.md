@@ -15,7 +15,9 @@
 
 ## Test on a real frame before a firmware release
 
-- Build the release candidate for the reTerminal E1002 (`./build.py --board seeedstudio_reterminal_e1002 --fullclean`: without `--fullclean` a build directory left by another board keeps that board's sdkconfig), flash it, and run the device suite on the E1002 (`reterminal-photoframe.local`): `cd webapp && E2E_MODE=device FRAME_HOST=<ip> FRAME_SERIAL=<its USB serial port> npm run test:e2e`. All of it passes before the release is tagged.
+- Build the release candidate for the reTerminal E1002 (`./build.py --board seeedstudio_reterminal_e1002 --fullclean`: without `--fullclean` a build directory left by another board keeps that board's sdkconfig), flash it, and run the device suite on the E1002 (`reterminal-photoframe.local`). Back up NVS before testing and restore it afterward. See [device prerequisites](webapp/e2e/README.md#scheduled-wake-and-debug-logging-186).
+- Run `cd webapp && FRAME_HOST=<ip> FRAME_SERIAL=<its USB serial port> npm run test:e2e:release` without filters. Require the suite to pass before tagging, including one scheduled HTTP wake with logging off and one HTTPS wake with logging on (#186).
+- For changes to Wi-Fi, memory, TLS, scheduling or logging, also run `FRAME_HOST=<ip> FRAME_SERIAL=<its USB serial port> npm run test:e2e:wake-extra` from `webapp`. This adds HTTP with logging and three consecutive HTTPS wakes. Keep them out of routine release runs.
 - A change to a panel driver is also tested on a board with that driver when one is at hand.
 - A test driven by hand on a frame becomes a device test (`webapp/e2e/`, tagged `@device`).
 - Afterwards put the frame back on the firmware it ran and a picture of its own: the firmware install test does it, alone (the other `@destructive` tests factory-reset and format): `E2E_DESTRUCTIVE=1 FIRMWARE_BIN=<the release's .bin> FIRMWARE_VERSION=<its version> npm run test:e2e -- -g "installs a firmware file"`.

@@ -9,6 +9,9 @@ const device = process.env.E2E_MODE === "device";
 if (device && !process.env.FRAME_HOST) {
   throw new Error("E2E_MODE=device needs FRAME_HOST, e.g. FRAME_HOST=192.168.0.125");
 }
+if (device && process.env.E2E_RELEASE === "1" && !process.env.FRAME_SERIAL) {
+  throw new Error("Release tests need FRAME_SERIAL for scheduled wakes");
+}
 
 const MOCK_PORT = Number(process.env.MOCK_PORT || 4810);
 const UI_PORT = Number(process.env.UI_PORT || 5199);
@@ -40,6 +43,10 @@ if (!device) {
 
 export default defineConfig({
   testDir: "e2e",
+  testIgnore:
+    device && process.env.E2E_RELEASE !== "1" && process.env.E2E_EXTRA_WAKES === "1"
+      ? []
+      : ["**/scheduled-wake-optional.spec.js"],
   // Loads the app once so the dev server's first compile isn't timed by a test
   globalSetup: "./e2e/support/warm-up.js",
   // The fake frame is one shared, stateful server, and a real frame is one

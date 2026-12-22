@@ -228,7 +228,7 @@ boot. Check the backtrace before drawing a conclusion about the cause.
 For URL rotations, enable debug logging to see internal RAM, largest block,
 low water mark, PSRAM and failures around the download, after configuration
 and at sleep. The scheduled HTTPS test in [the device suite](../webapp/e2e/README.md#scheduled-wake-and-debug-logging-186)
-checks these readings over three timer wakes.
+checks these readings on one timer wake. The optional stress test runs three in a row.
 
 To turn the addresses into source lines:
 
