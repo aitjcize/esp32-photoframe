@@ -47,6 +47,7 @@
 #include "power_manager.h"
 #include "processing_settings.h"
 #include "request_guard.h"
+#include "reset_reason.h"
 #include "rtc_clock.h"
 #include "sdcard.h"
 #include "storage.h"
@@ -1917,6 +1918,17 @@ static esp_err_t system_info_handler(httpd_req_t *req)
     cJSON_AddStringToObject(response, "compile_time", app_desc->time);
     cJSON_AddStringToObject(response, "compile_date", app_desc->date);
     cJSON_AddStringToObject(response, "idf_version", app_desc->idf_ver);
+    cJSON_AddStringToObject(response, "reset_reason", reset_reason_name(esp_reset_reason()));
+    // Internal RAM apart from PSRAM: Wi-Fi, esp_timer and task stacks need it,
+    // and the total hides it running out (#186)
+    const uint32_t internal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    cJSON_AddNumberToObject(response, "heap_internal_free", heap_caps_get_free_size(internal));
+    cJSON_AddNumberToObject(response, "heap_internal_largest",
+                            heap_caps_get_largest_free_block(internal));
+    cJSON_AddNumberToObject(response, "heap_internal_min_free",
+                            heap_caps_get_minimum_free_size(internal));
+    cJSON_AddNumberToObject(response, "heap_psram_free",
+                            heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     add_last_crash(response);
 
     char *json_str = cJSON_Print(response);

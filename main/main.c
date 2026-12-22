@@ -25,6 +25,7 @@
 #include "esp_vfs_dev.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "reset_reason.h"
 
 #ifdef CONFIG_EXT_RTC_ENABLED
 #include "ext_rtc.h"
@@ -664,37 +665,7 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
 
 void app_main(void)
 {
-    esp_reset_reason_t reset_reason = esp_reset_reason();
-    const char *reset_reason_str;
-    switch (reset_reason) {
-    case ESP_RST_POWERON:
-        reset_reason_str = "Power-on reset";
-        break;
-    case ESP_RST_SW:
-        reset_reason_str = "Software reset";
-        break;
-    case ESP_RST_PANIC:
-        reset_reason_str = "Exception/panic";
-        break;
-    case ESP_RST_INT_WDT:
-        reset_reason_str = "Interrupt watchdog";
-        break;
-    case ESP_RST_TASK_WDT:
-        reset_reason_str = "Task watchdog";
-        break;
-    case ESP_RST_WDT:
-        reset_reason_str = "Other watchdog";
-        break;
-    case ESP_RST_DEEPSLEEP:
-        reset_reason_str = "Deep sleep wake";
-        break;
-    case ESP_RST_BROWNOUT:
-        reset_reason_str = "Brownout reset";
-        break;
-    default:
-        reset_reason_str = "Unknown";
-        break;
-    }
+    const char *reset_reason_str = reset_reason_name(esp_reset_reason());
     ESP_LOGI(TAG, "PhotoFrame starting...");
 
     ESP_LOGI(TAG, "Free heap: %lu bytes, Largest free block: %lu bytes", esp_get_free_heap_size(),

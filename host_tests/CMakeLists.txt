@@ -176,6 +176,21 @@ target_include_directories(
   ${CMAKE_CURRENT_SOURCE_DIR}/../main
 )
 
+# The reset reason in /api/system-info and the boot log
+add_executable(
+  reset_reason_test
+  test_reset_reason.cpp
+  ../main/reset_reason.c
+)
+target_link_libraries(reset_reason_test GTest::gtest_main)
+target_include_directories(
+  reset_reason_test
+  PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+  ${CMAKE_CURRENT_SOURCE_DIR}/../main
+)
+gtest_discover_tests(reset_reason_test)
+
 # Station reconnect policy: only an AP that keeps rejecting the credentials
 # fails a connect; an absent one never does
 add_executable(

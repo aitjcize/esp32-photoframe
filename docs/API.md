@@ -128,6 +128,11 @@ Get device system information.
   "has_flash_storage": false,
   "storage_total": 31914983424,
   "storage_used": 1048576,
+  "reset_reason": "deepsleep",
+  "heap_internal_free": 41236,
+  "heap_internal_largest": 30720,
+  "heap_internal_min_free": 18044,
+  "heap_psram_free": 7340032,
   "last_crash": null
 }
 ```
@@ -147,6 +152,16 @@ takes, as an `Accept` header would, EPDGZ first: a server pushing pictures to
 the frame picks one from it. It is the `Accept` the frame sends when it
 fetches a picture ([Request Headers](#request-headers)). Firmware before
 v2.26.0 omits it.
+
+`reset_reason` is why the chip last reset: `deepsleep` for a scheduled or
+button wake, `poweron`, `software` (a restart), `panic`, `task_wdt`,
+`int_wdt`, `wdt`, `brownout`, or another of ESP-IDF's reasons (`external`,
+`sdio`, `usb`, `jtag`, `efuse`, `power_glitch`, `cpu_lockup`); `unknown`
+if the firmware can't tell. The `heap_internal_*` fields are internal RAM, in
+bytes: free now, the largest free block, and the lowest free since the reset.
+Wi-Fi, timers and task stacks need internal RAM, and running out of it aborts
+the frame even with PSRAM to spare. `heap_psram_free` is free PSRAM, `0` on a
+board without it. Firmware before v2.27.0 omits these.
 
 `last_crash` is `null` until the frame recovers from a crash, then describes
 the newest one (see [Decoding a crash report](DEV.md#decoding-a-crash-report)):

@@ -49,6 +49,7 @@ set(SOURCES
     "shown_history.c"
     "random_rotation.c"
     "remote_config.c"
+    "reset_reason.c"
     "tls_error.c"
     "url_util.c"
     "version.c"
