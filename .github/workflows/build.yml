@@ -60,7 +60,7 @@ jobs:
       contents: write
     strategy:
       matrix:
-        target: [esp32s3, esp32]
+        target: [esp32s3, esp32, esp32c5]
       fail-fast: false
 
     steps:
@@ -239,6 +239,8 @@ jobs:
           firmware-artifacts/esp32-photoframe-m5stack_m5paper_v11.bin
           firmware-artifacts/photoframe-firmware-generic_esp32s3-merged.bin
           firmware-artifacts/esp32-photoframe-generic_esp32s3.bin
+          firmware-artifacts/photoframe-firmware-seeedstudio_xiao_esp32c5-merged.bin
+          firmware-artifacts/esp32-photoframe-seeedstudio_xiao_esp32c5.bin
           elf-artifacts/waveshare_photopainter_73-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_xiao_ee02-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_reterminal_e1001-${{ github.ref_name }}.elf
@@ -249,6 +251,7 @@ jobs:
           elf-artifacts/seeedstudio_xiao_ee03-${{ github.ref_name }}.elf
           elf-artifacts/m5stack_m5paper_v11-${{ github.ref_name }}.elf
           elf-artifacts/generic_esp32s3-${{ github.ref_name }}.elf
+          elf-artifacts/seeedstudio_xiao_esp32c5-${{ github.ref_name }}.elf
         body: |
           ## What's New
 
@@ -275,13 +278,17 @@ jobs:
           - `photoframe-firmware-seeedstudio_xiao_ee03-merged.bin`: For Seeed XIAO EE03 (10.3" grayscale)
           - `photoframe-firmware-m5stack_m5paper_v11-merged.bin`: For M5Stack M5Paper v1.0/v1.1 (4.7" grayscale)
           - `photoframe-firmware-generic_esp32s3-merged.bin`: For an ESP32-S3 dev board with a Waveshare e-Paper HAT
+          - `photoframe-firmware-seeedstudio_xiao_esp32c5-merged.bin`: For a Seeed XIAO ESP32-C5 with a Waveshare 7.3" e-Paper HAT (E)
 
           ```bash
-          # ESP32-S3 boards (everything except the M5Paper)
+          # ESP32-S3 boards (everything except the M5Paper and the XIAO ESP32-C5)
           esptool.py --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 photoframe-firmware-[board]-merged.bin
 
           # M5Stack M5Paper (ESP32)
           esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 photoframe-firmware-m5stack_m5paper_v11-merged.bin
+
+          # Seeed XIAO ESP32-C5
+          esptool.py --chip esp32c5 --port /dev/ttyACM0 --baud 921600 write_flash 0x0 photoframe-firmware-seeedstudio_xiao_esp32c5-merged.bin
           ```
 
           The `[board]-[version].elf` files are debug symbols for decoding crash reports; they are not needed to install.
@@ -359,7 +366,7 @@ jobs:
         fi
         echo "Stable version: ${STABLE_TAG:-none}"
 
-        BOARDS="waveshare_photopainter_73 seeedstudio_xiao_ee02 seeedstudio_reterminal_e1002 seeedstudio_xiao_ee04 seeedstudio_reterminal_e1004 seeedstudio_reterminal_e1003 seeedstudio_xiao_ee03 m5stack_m5paper_v11 seeedstudio_reterminal_e1001 generic_esp32s3"
+        BOARDS="waveshare_photopainter_73 seeedstudio_xiao_ee02 seeedstudio_reterminal_e1002 seeedstudio_xiao_ee04 seeedstudio_reterminal_e1004 seeedstudio_reterminal_e1003 seeedstudio_xiao_ee03 m5stack_m5paper_v11 seeedstudio_reterminal_e1001 generic_esp32s3 seeedstudio_xiao_esp32c5"
 
         for board in $BOARDS; do
           mkdir -p "demo/$board"

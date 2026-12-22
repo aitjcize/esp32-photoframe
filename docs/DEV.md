@@ -61,6 +61,9 @@ cd ..
 # Generic ESP32-S3 (N16R8) + Waveshare e-Paper HAT (7.3" 6-color or 7.5" grayscale)
 ./build.py --board generic_esp32s3
 
+# Seeed Studio XIAO ESP32-C5 + Waveshare 7.3" e-Paper HAT (E) (ESP32-C5, RISC-V)
+./build.py --board seeedstudio_xiao_esp32c5
+
 # Clean build (optional)
 ./build.py --board waveshare_photopainter_73 --fullclean
 ```
@@ -69,7 +72,8 @@ The script automatically:
 1. Builds the frontend webapp (`webapp/`)
 2. Sets the correct `sdkconfig.defaults` for the selected board
 3. Passes the board's target chip via `-DIDF_TARGET` (`esp32s3` for every board
-   except the M5Paper, which is a plain `esp32`)
+   except the M5Paper, which is a plain `esp32`, and the XIAO ESP32-C5, an
+   `esp32c5`)
 4. Runs `idf.py build` OR `idf.py build` with correct options
 
 ### 3. Flash and Monitor
@@ -98,15 +102,19 @@ instead, download the merged binary for your board from
 0x0 resets every setting, WiFi included (stored photos are kept):
 
 ```bash
-# ESP32-S3 boards (everything except the M5Paper)
+# ESP32-S3 boards (everything except the M5Paper and the XIAO ESP32-C5)
 esptool.py --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 photoframe-firmware-<board>-merged.bin
 
 # M5Stack M5Paper (ESP32)
 esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 photoframe-firmware-m5stack_m5paper_v11-merged.bin
+
+# Seeed XIAO ESP32-C5
+esptool.py --chip esp32c5 --port /dev/ttyACM0 --baud 921600 write_flash 0x0 photoframe-firmware-seeedstudio_xiao_esp32c5-merged.bin
 ```
 
 If the board isn't detected, put it in download mode first (on the
-PhotoPainter: hold BOOT and press PWR).
+PhotoPainter: hold BOOT and press PWR; on the XIAO ESP32-C5: hold BOOT and
+tap RESET).
 
 ## Configuration Options
 

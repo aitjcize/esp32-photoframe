@@ -119,6 +119,49 @@ class PanelManifests(unittest.TestCase):
         self.assertEqual(out, {})
 
 
+class ChipLayouts(unittest.TestCase):
+    """Each chip's bootloader offset, in the merged image and the manifest."""
+
+    def merged(self, bootloader_offset):
+        image = bytearray(b"\xff" * (gm.APP_OFFSET + 16))
+        image[bootloader_offset] = 0xE9
+        image[
+            gm.PARTITION_TABLE_OFFSET : gm.PARTITION_TABLE_OFFSET + len(NEW_TABLE)
+        ] = NEW_TABLE
+        image[gm.APP_OFFSET] = 0xE9
+        return bytes(image)
+
+    def split(self, board, image):
+        with tempfile.TemporaryDirectory() as d:
+            demo = Path(d)
+            (demo / "fw-merged.bin").write_bytes(image)
+            parts = gm.split_merged_firmware(demo, "fw-merged.bin", board)
+            sizes = {p["path"]: (demo / p["path"]).stat().st_size for p in parts}
+            return parts, sizes
+
+    def test_the_c5_bootloader_starts_at_0x2000(self):
+        parts, sizes = self.split("seeedstudio_xiao_esp32c5", self.merged(0x2000))
+        self.assertEqual(parts[0], {"path": "fw-bootloader.bin", "offset": 0x2000})
+        self.assertEqual(sizes["fw-bootloader.bin"], gm.PARTITION_TABLE_OFFSET - 0x2000)
+
+    def test_a_c5_image_is_not_split_at_another_chips_offset(self):
+        with self.assertRaises(ValueError):
+            self.split("seeedstudio_xiao_ee04", self.merged(0x2000))
+
+    def test_the_c5_manifest_names_its_chip(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "manifest.json"
+            gm.generate_manifest(path, "v9.9.9", [], "seeedstudio_xiao_esp32c5")
+            build = json.loads(path.read_text())["builds"][0]
+        self.assertEqual(build["chipFamily"], "ESP32-C5")
+
+    def test_a_local_c5_merge(self):
+        self.assertEqual(
+            LocalMerge.merge_args("seeedstudio_xiao_esp32c5"),
+            ("esp32c5", "8MB", "0x2000"),
+        )
+
+
 class LocalMerge(unittest.TestCase):
     """copy_firmware_to_demo merges a local build the way CI's ci_boards.py does."""
 

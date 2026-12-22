@@ -13,6 +13,7 @@ is in the [README](../README.md#supported-hardware).
 | Seeed Studio reTerminal E1001 / E1002 / E1003 / E1004 | SHT40 | PCF8563 | ADC, SY6974B charger |
 | M5Stack M5Paper v1.1 | SHT30 | BM8563 | ADC |
 | Generic ESP32-S3 + Waveshare HAT | — | — | — (always on external power) |
+| Seeed Studio XIAO ESP32-C5 + Waveshare HAT | — | — | ADC |
 
 ## Choosing the panel
 
@@ -52,6 +53,7 @@ Every board except the Waveshare PhotoPainter and the M5Paper keeps photos in
 its internal flash. On the reTerminal an inserted SD card takes priority, with
 internal flash as the fallback. The PhotoPainter and the M5Paper use their whole
 16 MB flash for the two firmware slots, so they store photos on their SD card.
+The XIAO ESP32-C5 has 8 MB of flash, which leaves about 2.9 MB for photos.
 
 ## M5Stack M5Paper
 
@@ -100,6 +102,45 @@ what you see.
   on the DevKitC-1 v1.1) lights up white at power-on; the firmware turns it
   off. Don't wire anything else to those two pins.
 
+## Seeed Studio XIAO ESP32-C5 + Waveshare e-Paper HAT
+
+For a frame you build yourself: a Seeed Studio
+[XIAO ESP32-C5](https://wiki.seeedstudio.com/xiao_esp32c5_getting_started/)
+wired to a Waveshare 7.3" e-Paper HAT (E), with a LiPo on the XIAO's battery
+pads. This is the only supported board built on an **ESP32-C5** (RISC-V);
+when flashing by hand, pass `--chip esp32c5` to esptool (see
+[DEV.md](DEV.md#flashing-a-release-binary-by-hand)). It has been tested on
+one frame; deep sleep on battery, the D0 wake button and OTA updates haven't
+been tested yet: please
+[open an issue](https://github.com/aitjcize/esp32-photoframe/issues) with
+what you see.
+
+- **Board**: the XIAO ESP32-C5 (ESP32-C5HR8: 8 MB flash, 8 MB quad PSRAM).
+- **Panel**: the 7.3" Spectra 6 (800x480) only.
+- **Wiring**:
+
+  | HAT | XIAO ESP32-C5 |
+  |-----|---------------|
+  | VCC | 3V3 |
+  | GND | GND |
+  | DIN | D10 (GPIO10) |
+  | CLK | D8 (GPIO8) |
+  | CS | D1 (GPIO0) |
+  | DC | D6 (GPIO11) |
+  | RST | D4 (GPIO23) |
+  | BUSY | D7 (GPIO12) |
+
+  D9 (MISO) and D5 stay free; the strapping pins (D2, D3, BOOT) are not used.
+- **Buttons**: the wake button is optional: a push button from **D0**
+  (GPIO1) to GND. Only GPIO0-6 can wake the ESP32-C5 from deep sleep, so
+  **BOOT** can't. There are no Rotate or Clear buttons.
+- **Battery**: read on GPIO6 through the board's 100k/100k divider, which
+  GPIO26 switches on only for the reading.
+- **Console**: the log is on the USB port (USB-Serial-JTAG). UART0's pins
+  are D6 and D7, which drive the panel.
+- **Download mode**: hold **BOOT** and tap **RESET**.
+- **Storage**: photos are kept in internal flash.
+
 ## Known issues
 
 - **PhotoPainter v1 restarts on USB and battery together**: the v1
@@ -114,10 +155,10 @@ what you see.
   - The **reTerminal E1001 and E1002 (V1.2 and later), E1003 and E1004** read
     their SY6974B charger, and the **PhotoPainter** its power management IC, so
     any USB input keeps them awake: a computer, a charger or a power bank.
-  - The **XIAO EE02, EE03 and EE04**, and **reTerminal E1001 and E1002 boards
-    older than V1.2** (with the ETA6003 charger), can only detect a USB
-    connection to a **computer**. A charger or power bank does not keep them
-    awake.
+  - The **XIAO EE02, EE03, EE04 and ESP32-C5**, and **reTerminal E1001 and
+    E1002 boards older than V1.2** (with the ETA6003 charger), can only detect
+    a USB connection to a **computer**. A charger or power bank does not keep
+    them awake.
   - The **M5Paper** cannot detect USB power at all.
 
   **Workaround** (for the last two groups): to keep the frame reachable on a

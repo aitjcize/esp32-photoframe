@@ -20,16 +20,16 @@ BOARD_WAKE_KEY = {b["id"]: b["wake_key"] for b in BOARDS}
 # the default). Used to pick the dithering palette for splash generation, etc.
 BOARD_DISPLAY_TYPE = {b["id"]: b.get("display_type", "spectra6") for b in BOARDS}
 
-# ESP-IDF target chip per board. All boards are ESP32-S3 except the M5Paper,
-# which is a plain ESP32 (ESP32-D0WDQ6-V3). Used to pass -DIDF_TARGET to
-# idf.py and to pick the esptool --chip / bootloader offset.
+# ESP-IDF target chip per board: ESP32-S3 unless boards.json says otherwise
+# (the M5Paper is a plain ESP32, the XIAO ESP32-C5 a RISC-V ESP32-C5). Used to
+# pass -DIDF_TARGET to idf.py and to pick the esptool --chip / bootloader offset.
 BOARD_TARGET = {b["id"]: b.get("target", "esp32s3") for b in BOARDS}
 
 # Flash offset of the 2nd-stage bootloader, which differs per chip family.
-_BOOTLOADER_OFFSET = {"esp32": "0x1000"}
+_BOOTLOADER_OFFSET = {"esp32": "0x1000", "esp32c5": "0x2000"}
 
 # ESP Web Tools chipFamily string per IDF target.
-_CHIP_FAMILY = {"esp32": "ESP32", "esp32s3": "ESP32-S3"}
+_CHIP_FAMILY = {"esp32": "ESP32", "esp32s3": "ESP32-S3", "esp32c5": "ESP32-C5"}
 
 
 def board_chip_family(board):

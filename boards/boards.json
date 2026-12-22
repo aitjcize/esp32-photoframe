@@ -107,5 +107,15 @@
     ],
     "storage": "Internal flash",
     "url": "https://github.com/aitjcize/esp32-photoframe/blob/main/docs/BOARDS.md#generic-esp32-s3--waveshare-e-paper-hat"
+  },
+  {
+    "id": "seeedstudio_xiao_esp32c5",
+    "label": "Seeed Studio XIAO ESP32-C5 + Waveshare e-Paper HAT",
+    "target": "esp32c5",
+    "wake_key": "D0 button",
+    "display": "7.3\" 6-color",
+    "resolution": [800, 480],
+    "storage": "Internal flash",
+    "url": "https://github.com/aitjcize/esp32-photoframe/blob/main/docs/BOARDS.md#seeed-studio-xiao-esp32-c5--waveshare-e-paper-hat"
   }
 ]
