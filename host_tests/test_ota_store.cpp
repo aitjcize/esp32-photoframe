@@ -4,6 +4,7 @@
 
 #include "fake_nvs.h"
 extern "C" {
+#include "config_manager.h"
 #include "ota_store.h"
 }
 
@@ -29,6 +30,29 @@ TEST(OtaStore, LegacyOfferIsStableAndBusyStatesCannotSurviveABoot)
     EXPECT_EQ(boot().state, OTA_STATE_IDLE);
     fake_nvs_put_u8("ota", "dev_channel", 2);
     EXPECT_FALSE(boot().dev_channel);
+}
+
+TEST(OtaStore, ChannelAndAutoUpdateKeepTheirOriginalNamespaces)
+{
+    fake_nvs_reset();
+    fake_nvs_put_u8("photoframe", "auto_update", 1);
+    fake_nvs_put_u8("photoframe", "dev_channel", 1);
+    fake_nvs_put_u8("ota", "dev_channel", 0);
+    ASSERT_EQ(config_manager_init(), ESP_OK);
+    EXPECT_TRUE(config_manager_get_auto_update());
+    EXPECT_FALSE(boot().dev_channel);
+    ASSERT_EQ(ota_store_switch(true), ESP_OK);
+    uint8_t value = 0;
+    ASSERT_TRUE(fake_nvs_get_u8_value("ota", "dev_channel", &value));
+    EXPECT_EQ(value, 1);
+    config_manager_set_auto_update(false);
+    ASSERT_TRUE(fake_nvs_get_u8_value("photoframe", "auto_update", &value));
+    EXPECT_EQ(value, 0);
+    EXPECT_TRUE(boot().dev_channel);
+    ASSERT_EQ(ota_store_switch(false), ESP_OK);
+    ASSERT_TRUE(fake_nvs_get_u8_value("photoframe", "dev_channel", &value));
+    EXPECT_EQ(value, 1);
+    EXPECT_EQ(fake_nvs_open_handles(), 0);
 }
 
 TEST(OtaStore, SwitchClearsPreviousOffersAndCachesOnlyForThisChannel)

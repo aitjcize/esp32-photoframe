@@ -2,11 +2,10 @@
 
 #include <stdint.h>
 
+#include "config_manager.h"
 #include "nvs.h"
 #include "ota_policy.h"
 
-#define NS "ota"
-#define CHANNEL_KEY "dev_channel"
 // Keep Dev offers out of the keys read by older, Stable-only firmware.
 #define LATEST(dev) ((dev) ? "dev_latest" : "latest_ver")
 #define STATE(dev) ((dev) ? "dev_state" : "state")
@@ -17,11 +16,11 @@ void ota_store_load(ota_status_t *status)
     status->latest_version[0] = '\0';
     status->state = OTA_STATE_IDLE;
     nvs_handle_t h;
-    if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) {
+    if (nvs_open(NVS_OTA_NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
         return;
     }
-    uint8_t channel = 0, state = 0;
-    bool dev = nvs_get_u8(h, CHANNEL_KEY, &channel) == ESP_OK && channel == 1;
+    uint8_t state = 0;
+    bool dev = config_manager_get_dev_channel(h);
     status->dev_channel = dev;
     size_t len = sizeof(status->latest_version);
     if (nvs_get_str(h, LATEST(dev), status->latest_version, &len) != ESP_OK) {
@@ -36,7 +35,7 @@ void ota_store_load(ota_status_t *status)
 esp_err_t ota_store_save_offer(const ota_status_t *status)
 {
     nvs_handle_t h;
-    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+    esp_err_t err = nvs_open(NVS_OTA_NAMESPACE, NVS_READWRITE, &h);
     if (err != ESP_OK) {
         return err;
     }
@@ -54,7 +53,7 @@ esp_err_t ota_store_save_offer(const ota_status_t *status)
 esp_err_t ota_store_switch(bool dev)
 {
     nvs_handle_t h;
-    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+    esp_err_t err = nvs_open(NVS_OTA_NAMESPACE, NVS_READWRITE, &h);
     if (err != ESP_OK) {
         return err;
     }
@@ -62,7 +61,7 @@ esp_err_t ota_store_switch(bool dev)
     // resurrect an old offer or mix channels.
     err = nvs_set_str(h, LATEST(dev), "");
     if (err == ESP_OK) {
-        err = nvs_set_u8(h, CHANNEL_KEY, dev);
+        err = config_manager_set_dev_channel(h, dev);
     }
     if (err == ESP_OK) {
         err = nvs_commit(h);

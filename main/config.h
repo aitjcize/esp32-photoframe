@@ -6,10 +6,6 @@
 // Uncomment to debug deep sleep wake
 // #define DEBUG_DEEP_SLEEP_WAKE
 
-typedef enum { ROTATION_MODE_STORAGE = 0, ROTATION_MODE_URL = 1 } rotation_mode_t;
-
-typedef enum { SD_ROTATION_RANDOM = 0, SD_ROTATION_SEQUENTIAL = 1 } sd_rotation_mode_t;
-
 typedef enum {
     DISPLAY_ORIENTATION_LANDSCAPE = 0,
     DISPLAY_ORIENTATION_PORTRAIT = 1
@@ -18,6 +14,10 @@ typedef enum {
 // IP configuration mode (#43): DHCP (default) or a static address. The DNS
 // override is independent — it applies in both modes (empty = automatic).
 typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
+
+typedef enum { ROTATION_MODE_STORAGE = 0, ROTATION_MODE_URL = 1 } rotation_mode_t;
+
+typedef enum { SD_ROTATION_RANDOM = 0, SD_ROTATION_SEQUENTIAL = 1 } sd_rotation_mode_t;
 
 // Setting sizes and defaults, grouped as the settings are (see NVS below)
 // General
@@ -39,6 +39,15 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 
 // Auto Rotate
 #define ROTATION_MODE_MAX_LEN 16
+
+// Default rotation schedule for fresh / factory-reset devices: every 12 hours.
+// Simplified 3-field cron: "minute hour day-of-week".
+#define DEFAULT_ROTATE_CRON "0 */12 *"
+#define MAX_CRON_RULES 7
+#define CRON_RULE_MAX_LEN 64
+
+// Auto Rotate - storage
+#define DEFAULT_ALBUM_NAME "Default"
 
 // Auto Rotate - URL
 #define IMAGE_URL_MAX_LEN 256
@@ -62,8 +71,6 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 #define LOW_BATTERY_THRESHOLD_DEFAULT 10
 #define LOW_BATTERY_THRESHOLD_MIN 5
 #define LOW_BATTERY_THRESHOLD_MAX 50
-
-#define DEFAULT_ALBUM_NAME "Default"
 
 #include "board_hal.h"
 
@@ -135,12 +142,6 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 // Pause between fetch attempts; counted against FETCH_RETRY_BUDGET_MS.
 #define FETCH_RETRY_DELAY_MS 3000
 
-// Default rotation schedule for fresh / factory-reset devices: every 12 hours.
-// Simplified 3-field cron: "minute hour day-of-week".
-#define DEFAULT_ROTATE_CRON "0 */12 *"
-#define MAX_CRON_RULES 7
-#define CRON_RULE_MAX_LEN 64
-
 // NVS: the settings namespace, then each group's keys in the order the
 // settings are kept in config_manager
 #define NVS_NAMESPACE "photoframe"
@@ -173,11 +174,11 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 #define NVS_WIFI_OP_MODE_KEY "wifi_op_mode"
 // The standalone hotspot's WPA2 password: drawn once, kept so phones rejoin
 #define NVS_HOTSPOT_PASS_KEY "hotspot_pass"
-// Set while that password still has to be shown as a join QR on the panel
-#define NVS_HOTSPOT_QR_KEY "hotspot_qr"
 // The setup hotspot's password, kept until setup finishes so the QR left on
 // the panel of a frame that fell asleep mid-setup still works
 #define NVS_SETUP_PASS_KEY "setup_pass"
+// Set while the standalone hotspot's password still has to be shown on the panel
+#define NVS_HOTSPOT_QR_KEY "hotspot_qr"
 // Set by the wake-key hold until setup completes: the owner asked for setup,
 // so wifi.txt on the card is not imported meanwhile
 #define NVS_WIFI_SKIP_SD_KEY "wifi_skip_sd"
@@ -200,7 +201,7 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 #define NVS_SLEEP_SCHEDULE_START_KEY "sleep_start"
 #define NVS_SLEEP_SCHEDULE_END_KEY "sleep_end"
 
-// Auto Rotate - SDCard
+// Auto Rotate - storage
 #define NVS_SD_ROTATION_MODE_KEY "sd_rot_mode"
 #define NVS_LAST_INDEX_KEY "last_idx"
 #define NVS_ENABLED_ALBUMS_KEY "enabled_albums"
@@ -208,16 +209,16 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 // Auto Rotate - URL
 #define NVS_IMAGE_URL_KEY "image_url"
 #define NVS_CA_CERT_KEY "ca_cert"
+#define NVS_CA_CERT_SUM_KEY "ca_cert_sum"  // ca_cert's checksum, to spot one older firmware wrote
+#define NVS_CA_CERT_SERVER_KEY "ca_cert_srv"  // the server ca_cert is pinned for
+#define NVS_CA_PINS_KEY "ca_pins"             // every server's pin, see pin_store.h
 #define NVS_ACCESS_TOKEN_KEY "access_token"
 #define NVS_HTTP_HEADER_KEY_KEY "http_hdr_key"
 #define NVS_HTTP_HEADER_VALUE_KEY "http_hdr_val"
 #define NVS_SAVE_DOWNLOADED_KEY "save_dl"
 #define NVS_IMAGE_ETAG_KEY "image_etag"
-#define NVS_ETAG_URL_KEY "etag_url"        // "<url>\n<etag>": the URL image_etag came from
-#define NVS_CA_CERT_SUM_KEY "ca_cert_sum"  // ca_cert's checksum, to spot one older firmware wrote
-#define NVS_CA_CERT_SERVER_KEY "ca_cert_srv"  // the server ca_cert is pinned for
-#define NVS_DOWNLOAD_SCOPE0_KEY "dl_scope0"   // the server Downloads copies before scopes came from
-#define NVS_CA_PINS_KEY "ca_pins"             // every server's pin, see pin_store.h
+#define NVS_ETAG_URL_KEY "etag_url"          // "<url>\n<etag>": the URL image_etag came from
+#define NVS_DOWNLOAD_SCOPE0_KEY "dl_scope0"  // the server Downloads copies before scopes came from
 #define NVS_LAST_FETCH_ERROR_KEY "last_fetch_err"
 
 // Home Assistant
@@ -232,12 +233,17 @@ typedef enum { IP_MODE_DHCP = 0, IP_MODE_STATIC = 1 } ip_mode_t;
 #define NVS_LOW_BATT_IND_KEY "low_batt_ind"
 #define NVS_LOW_BATT_THR_KEY "low_batt_thr"
 
-// Firmware updates
-#define NVS_AUTO_UPDATE_KEY "auto_update"
+// Firmware updates. The channel shares the OTA namespace with its cached offer.
+#define NVS_OTA_NAMESPACE "ota"
+#define NVS_OTA_DEV_CHANNEL_KEY "dev_channel"
+#define NVS_AUTO_UPDATE_KEY "auto_update"  // NVS_NAMESPACE
 
 // Debugging
 #define NVS_DEBUG_LOG_KEY "debug_log"
 #define NVS_LAST_CRASH_KEY "last_crash"
+
+// Config sync
+#define NVS_CONFIG_LAST_UPDATED_KEY "cfg_updated"
 
 // OTA Configuration
 #define GITHUB_API_URL "https://api.github.com/repos/aitjcize/esp32-photoframe/releases/latest"

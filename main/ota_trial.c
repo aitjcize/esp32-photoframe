@@ -12,7 +12,6 @@
 
 static const char *TAG = "ota_trial";
 
-#define OTA_NVS_NAMESPACE "ota"
 #define TRIAL_FROM_KEY "trial_from"
 #define TRIAL_FROM_VER_KEY "trial_from_ver"
 #define TRIAL_VER_KEY "trial_ver"
@@ -72,7 +71,7 @@ void ota_trial_boot(const ota_trial_boot_t *b)
 {
     s_pending = false;
     nvs_handle_t h;
-    if (nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
+    if (nvs_open(NVS_OTA_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
         return;
     }
     for (int i = 0; i < 2; i++) {
@@ -182,7 +181,7 @@ void ota_trial_boot(const ota_trial_boot_t *b)
 esp_err_t ota_trial_start(const char *from_label, const char *from_version, const char *version)
 {
     nvs_handle_t h;
-    esp_err_t err = nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &h);
+    esp_err_t err = nvs_open(NVS_OTA_NAMESPACE, NVS_READWRITE, &h);
     if (err != ESP_OK) {
         return err;
     }
@@ -213,7 +212,7 @@ esp_err_t ota_trial_start(const char *from_label, const char *from_version, cons
 void ota_trial_cancel(void)
 {
     nvs_handle_t h;
-    if (nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
+    if (nvs_open(NVS_OTA_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
         end_trial(h);
         nvs_commit(h);
         nvs_close(h);
@@ -226,7 +225,7 @@ bool ota_trial_mark_healthy(const char *current_version)
     if (s_rolled_back[dev][0] && strcmp(current_version, s_rolled_back[dev]) == 0) {
         // Installed again by hand, and it works
         nvs_handle_t h;
-        if (nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
+        if (nvs_open(NVS_OTA_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
             nvs_erase_key(h, rollback_keys[dev]);
             nvs_commit(h);
             nvs_close(h);

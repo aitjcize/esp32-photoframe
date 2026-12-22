@@ -8,6 +8,7 @@
 #include "config.h"
 #include "cron.h"
 #include "esp_err.h"
+#include "nvs.h"
 #include "rotation_source.h"
 #include "wifi_mode.h"
 
@@ -107,15 +108,15 @@ const char *config_manager_get_cron_rule(int index);
 esp_err_t config_manager_set_cron_rules(const char *const *rules, int count);
 esp_err_t config_manager_set_cron_rules_from_interval(int seconds);
 
+// Held across a whole config change (read, merge, save) by its writers
+void config_manager_lock_writes(void);
+void config_manager_unlock_writes(void);
 // Replaces the schedules (#180), giving those without a valid id one. The
 // caller validates them (schedules_from_json). ESP_ERR_INVALID_ARG for none,
 // a schedule without rules or too many rules; ESP_ERR_INVALID_SIZE when they
 // don't fit in NVS.
 esp_err_t config_manager_set_schedules(const schedule_t *s, int count);
 int config_manager_get_schedule_count(void);
-// Held across a whole config change (read, merge, save) by its writers
-void config_manager_lock_writes(void);
-void config_manager_unlock_writes(void);
 // The schedules into `out` (room for MAX_CRON_RULES); returns the count
 int config_manager_copy_schedules(schedule_t *out);
 // schedules_may_manage over the current schedules
@@ -137,6 +138,11 @@ esp_err_t config_manager_set_rotation_mode(rotation_mode_t mode);
 // What the first schedule runs: in hotspot mode always STORAGE (wifi_mode.h)
 rotation_mode_t config_manager_get_rotation_mode(void);
 
+// Compiles the rules into those whose slots fetch from a URL and those that
+// rotate from storage, so the network backoff can spare the latter
+void config_manager_get_rules_by_source(cron_rule_t *url, int *n_url, cron_rule_t *storage,
+                                        int *n_storage);
+
 // The schedule for a rotation at `now`: the one with the latest slot
 // (EARLY_WAKE_TOLERANCE_SEC ahead counts, as a wake may come that early); the
 // first with auto-rotate off or when none matches
@@ -147,13 +153,8 @@ rotation_mode_t config_manager_copy_schedule_at(time_t now, schedule_t *out);
 // What that schedule runs; *schedule (may be NULL) is its index
 rotation_mode_t config_manager_get_rotation_mode_at(time_t now, int *schedule);
 
-// Compiles the rules into those whose slots fetch from a URL and those that
-// rotate from storage, so the network backoff can spare the latter
-void config_manager_get_rules_by_source(cron_rule_t *url, int *n_url, cron_rule_t *storage,
-                                        int *n_storage);
-
 // ============================================================================
-// Auto Rotate - SDCARD
+// Auto Rotate - storage
 // ============================================================================
 
 esp_err_t config_manager_set_sd_rotation_mode(sd_rotation_mode_t mode);
@@ -186,14 +187,14 @@ int config_manager_get_ca_cert_servers(char (*out)[IMAGE_URL_MAX_LEN], int max);
 uint8_t *config_manager_copy_ca_cert_der(const char *url, size_t *out_len, uint32_t *generation);
 // Unpins `url`'s server only if no pin changed since `generation`.
 bool config_manager_clear_ca_cert_der_if_unchanged(const char *url, uint32_t generation);
-// A copy of every pin before a change that may pin servers, NULL when out of
-// memory; settle frees it, putting it back when `restore` and the pins
-// changed since.
-void *config_manager_pins_snapshot(uint32_t *generation);
 // A save keeps only the servers of these n URLs: until its schedules are
 // stored (or the pins settle), new pins need room only beside those servers'
 // pins. Nothing is dropped before then, so a reset meanwhile loses no pin.
 void config_manager_keep_pins_for(const char *const *urls, int n);
+// A copy of every pin before a change that may pin servers, NULL when out of
+// memory; settle frees it, putting it back when `restore` and the pins
+// changed since.
+void *config_manager_pins_snapshot(uint32_t *generation);
 void config_manager_pins_settle(void *snapshot, uint32_t generation, bool restore);
 
 esp_err_t config_manager_set_access_token(const char *token);
@@ -213,14 +214,15 @@ bool config_manager_get_save_downloaded_images(void);
 void config_manager_set_image_etag(const char *etag, const char *url);
 // Anything else drawn forgets it
 void config_manager_clear_image_etag(void);
+// The ETag for a fetch of `url`: "" unless it came from there
+const char *config_manager_get_image_etag(const char *url);
+
 // A boot other than a deep-sleep wake: the ETag goes, as a reset may have
 // come between a picture drawn and its ETag stored, or older firmware run
 void config_manager_note_reset_boot(void);
 // The download scope (download_name.h) of the image URL a frame had when it
 // moved to schedules: Downloads copies saved before scopes are its; "" none
 const char *config_manager_get_legacy_download_scope(void);
-// The ETag for a fetch of `url`: "" unless it came from there
-const char *config_manager_get_image_etag(const char *url);
 
 // ============================================================================
 // Home Assistant
@@ -255,6 +257,11 @@ int config_manager_get_low_battery_threshold(void);
 // Firmware updates
 // ============================================================================
 
+// ota_store supplies the OTA handle so the channel and offer share a commit.
+// Change the live setting through ota_set_channel(), which holds the OTA mutex.
+esp_err_t config_manager_set_dev_channel(nvs_handle_t ota, bool dev);
+bool config_manager_get_dev_channel(nvs_handle_t ota);
+
 void config_manager_set_auto_update(bool enabled);
 bool config_manager_get_auto_update(void);
 
@@ -266,7 +273,7 @@ void config_manager_set_debug_log_enabled(bool enabled);
 bool config_manager_get_debug_log_enabled(void);
 
 // ============================================================================
-// Config Sync
+// Config sync
 // ============================================================================
 
 void config_manager_set_config_last_updated(int64_t timestamp);

@@ -154,8 +154,6 @@ static void pin_settle(pin_snapshot_t *p, bool failed)
     config_manager_pins_settle(p->snapshot, p->generation, failed);
 }
 
-static esp_err_t apply_config_locked(cJSON *root, bool from_remote);
-
 manager_apply_t config_apply_as_manager(const char *url, uint32_t asked, bool (*apply)(void *),
                                         void *arg)
 {
@@ -173,11 +171,6 @@ manager_apply_t config_apply_as_manager(const char *url, uint32_t asked, bool (*
     }
     config_manager_unlock_writes();
     return r;
-}
-
-esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
-{
-    return apply_config_locked(root, from_remote);
 }
 
 // rotate_schedules (#180). Everything is validated first; a bad list changes
@@ -412,14 +405,12 @@ static bool apply_legacy_rotation(cJSON *root)
     return ok;
 }
 
-static esp_err_t apply_config_locked(cJSON *root, bool from_remote);
-
 // The HTTP task and a server push on the rotation task apply one at a time:
 // a schedule edit reads, merges and saves, and must not undo the other's
 esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
 {
     config_manager_lock_writes();
-    esp_err_t err = apply_config_locked(root, from_remote);
+    esp_err_t err = apply_config_from_json_locked(root, from_remote);
     // Under the lock, so a server's payload asked for before it sees the edit
     if (err == ESP_OK && !from_remote) {
         config_manager_touch_config();
@@ -428,7 +419,7 @@ esp_err_t apply_config_from_json(cJSON *root, bool from_remote)
     return err;
 }
 
-static esp_err_t apply_config_locked(cJSON *root, bool from_remote)
+esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
 {
     cJSON *item;
     // A rejected field is reported (last message wins); the rest still apply.
@@ -710,7 +701,7 @@ static esp_err_t apply_config_locked(cJSON *root, bool from_remote)
         }
     }
 
-    // Firmware updates: auto_update takes effect at the next daily check
+    // Firmware updates. Only /api/ota/channel can switch the channel and clear its offer.
     item = cJSON_GetObjectItem(root, "auto_update");
     if (item && cJSON_IsBool(item)) {
         config_manager_set_auto_update(cJSON_IsTrue(item));

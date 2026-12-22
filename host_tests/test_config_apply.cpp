@@ -1135,6 +1135,18 @@ TEST_F(ConfigApplyTest, OwnerCanSetWhatTheServerCannot)
     EXPECT_STREQ(config_manager_get_ntp_server(), "ntp.lan");
 }
 
+TEST_F(ConfigApplyTest, GenericConfigCannotSwitchFirmwareChannels)
+{
+    fake_nvs_put_u8("ota", "dev_channel", 0);
+    for (bool remote : {false, true}) {
+        ASSERT_EQ(Apply(R"({"channel":"dev","dev_channel":true})", remote), ESP_OK);
+        uint8_t channel = 1;
+        ASSERT_TRUE(fake_nvs_get_u8_value("ota", "dev_channel", &channel));
+        EXPECT_EQ(channel, 0);
+        EXPECT_FALSE(fake_nvs_get_u8_value(NS, "dev_channel", &channel));
+    }
+}
+
 TEST_F(ConfigApplyTest, RemainingStringAndBoolSettings)
 {
     EXPECT_EQ(Apply(R"({

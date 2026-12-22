@@ -41,22 +41,12 @@ static char hotspot_password[SETUP_AP_PASSWORD_LEN + 1] = {0};
 static char setup_password[SETUP_AP_PASSWORD_LEN + 1] = {0};
 static bool hotspot_qr_pending = false;
 
-static void load_ap_password(nvs_handle_t nvs_handle, const char *key, char *dest)
-{
-    size_t len = SETUP_AP_PASSWORD_LEN + 1;
-    if (nvs_get_str(nvs_handle, key, dest, &len) != ESP_OK ||
-        strlen(dest) != SETUP_AP_PASSWORD_LEN) {
-        dest[0] = '\0';
-    }
-}
-
 // Device API password
 static char http_password[HTTP_PASSWORD_MAX_LEN] = {0};
 
 // Auto Rotate
 static bool auto_rotate_enabled = false;
-// The schedules (#180), allocated once at init so a pointer from
-// config_manager_get_schedules() stays valid
+// Allocate once so pointers into the first schedule stay valid.
 static schedule_t *scheds = NULL;
 static int sched_count = 0;
 static SemaphoreHandle_t sched_lock;
@@ -96,11 +86,11 @@ static int keep_n = -1;
 static uint32_t ca_cert_generation = 0;  // Bumped by every change, see config_manager.h
 // The server whose pin ca_cert holds for firmware before schedules
 static char ca_cert_mirror[IMAGE_URL_MAX_LEN] = {0};
-static char legacy_download_scope[DOWNLOAD_SCOPE_LEN + 1];
 static uint32_t ca_cert_mirror_sum;  // its certificate's checksum
 static bool ca_cert_mirror_stale;    // a write to it was cut short
 static char image_etag[HTTP_ETAG_MAX_LEN] = {0};
 static char etag_url[IMAGE_URL_MAX_LEN] = {0};  // the URL image_etag came from
+static char legacy_download_scope[DOWNLOAD_SCOPE_LEN + 1];
 
 // Home Assistant
 static char ha_url[HA_URL_MAX_LEN] = {0};
@@ -115,7 +105,7 @@ static bool low_battery_indicator = true;  // Badge on the picture when the batt
 static int low_battery_threshold = LOW_BATTERY_THRESHOLD_DEFAULT;
 
 // Firmware updates
-static bool auto_update = false;  // Install releases found by the daily check
+static bool auto_update = false;  // Install updates from the selected channel
 
 // Debugging
 static bool debug_log_enabled = false;
@@ -124,6 +114,15 @@ static bool debug_log_enabled = false;
 static int64_t config_last_updated = 0;
 // Touches since boot: a server payload applies only if none came after its ask
 static uint32_t config_edits = 0;
+
+static void load_ap_password(nvs_handle_t nvs_handle, const char *key, char *dest)
+{
+    size_t len = SETUP_AP_PASSWORD_LEN + 1;
+    if (nvs_get_str(nvs_handle, key, dest, &len) != ESP_OK ||
+        strlen(dest) != SETUP_AP_PASSWORD_LEN) {
+        dest[0] = '\0';
+    }
+}
 
 // Best-effort cron rule for a legacy rotation interval (seconds)
 static void cron_from_legacy_interval(int seconds, char *out, size_t out_len)
@@ -771,7 +770,7 @@ esp_err_t config_manager_init(void)
         ESP_LOGI(TAG, "Low battery badge: %s, threshold %d%%", low_battery_indicator ? "on" : "off",
                  low_battery_threshold);
 
-        // Firmware updates
+        // Firmware updates. ota_store loads the channel with its cached offer.
         uint8_t stored_auto_update = 0;
         if (nvs_get_u8(nvs_handle, NVS_AUTO_UPDATE_KEY, &stored_auto_update) == ESP_OK) {
             auto_update = (stored_auto_update != 0);
@@ -786,7 +785,8 @@ esp_err_t config_manager_init(void)
                      debug_log_enabled ? "enabled" : "disabled");
         }
 
-        if (nvs_get_i64(nvs_handle, "cfg_updated", &config_last_updated) == ESP_OK) {
+        // Config sync
+        if (nvs_get_i64(nvs_handle, NVS_CONFIG_LAST_UPDATED_KEY, &config_last_updated) == ESP_OK) {
             ESP_LOGI(TAG, "Loaded config_last_updated: %lld", (long long) config_last_updated);
         }
 
@@ -1284,23 +1284,6 @@ const char *config_manager_get_cron_rule(int index)
     return cron_rules_store[index];
 }
 
-int config_manager_copy_schedules(schedule_t *out)
-{
-    SCHEDS_LOCK();
-    int n = sched_count;
-    memcpy(out, scheds, sizeof(*out) * n);
-    SCHEDS_UNLOCK();
-    return n;
-}
-
-bool config_manager_may_manage(const char *url)
-{
-    SCHEDS_LOCK();
-    bool may = schedules_may_manage(scheds, sched_count, url);
-    SCHEDS_UNLOCK();
-    return may;
-}
-
 // A copy of the schedules with `apply` run on each, saved if it fits NVS
 static esp_err_t update_all(void (*apply)(schedule_t *, const void *), const void *arg)
 {
@@ -1372,6 +1355,16 @@ static void drop_unused_pins(const schedule_t *s, int n)
     }
 }
 
+void config_manager_lock_writes(void)
+{
+    xSemaphoreTake(write_lock, portMAX_DELAY);
+}
+
+void config_manager_unlock_writes(void)
+{
+    xSemaphoreGive(write_lock);
+}
+
 esp_err_t config_manager_set_schedules(const schedule_t *s, int n)
 {
     if (n < 1 || n > MAX_CRON_RULES || schedules_rule_count(s, n) > MAX_CRON_RULES) {
@@ -1413,19 +1406,26 @@ esp_err_t config_manager_set_schedules(const schedule_t *s, int n)
     return ESP_OK;
 }
 
-void config_manager_lock_writes(void)
-{
-    xSemaphoreTake(write_lock, portMAX_DELAY);
-}
-
-void config_manager_unlock_writes(void)
-{
-    xSemaphoreGive(write_lock);
-}
-
 int config_manager_get_schedule_count(void)
 {
     return sched_count;
+}
+
+int config_manager_copy_schedules(schedule_t *out)
+{
+    SCHEDS_LOCK();
+    int n = sched_count;
+    memcpy(out, scheds, sizeof(*out) * n);
+    SCHEDS_UNLOCK();
+    return n;
+}
+
+bool config_manager_may_manage(const char *url)
+{
+    SCHEDS_LOCK();
+    bool may = schedules_may_manage(scheds, sched_count, url);
+    SCHEDS_UNLOCK();
+    return may;
 }
 
 bool config_manager_copy_schedule(int index, schedule_t *out)
@@ -2045,6 +2045,16 @@ void config_manager_set_image_etag(const char *etag, const char *url)
     }
 }
 
+void config_manager_clear_image_etag(void)
+{
+    config_manager_set_image_etag("", NULL);
+}
+
+const char *config_manager_get_image_etag(const char *url)
+{
+    return url && etag_url[0] != '\0' && strcmp(url, etag_url) == 0 ? image_etag : "";
+}
+
 void config_manager_note_reset_boot(void)
 {
     // A reset may have cut in between a picture drawn and its ETag stored, or
@@ -2055,16 +2065,6 @@ void config_manager_note_reset_boot(void)
 const char *config_manager_get_legacy_download_scope(void)
 {
     return legacy_download_scope;
-}
-
-void config_manager_clear_image_etag(void)
-{
-    config_manager_set_image_etag("", NULL);
-}
-
-const char *config_manager_get_image_etag(const char *url)
-{
-    return url && etag_url[0] != '\0' && strcmp(url, etag_url) == 0 ? image_etag : "";
 }
 
 // ============================================================================
@@ -2215,6 +2215,17 @@ int config_manager_get_low_battery_threshold(void)
 // Firmware updates
 // ============================================================================
 
+esp_err_t config_manager_set_dev_channel(nvs_handle_t ota, bool dev)
+{
+    return nvs_set_u8(ota, NVS_OTA_DEV_CHANNEL_KEY, dev);
+}
+
+bool config_manager_get_dev_channel(nvs_handle_t ota)
+{
+    uint8_t channel = 0;
+    return nvs_get_u8(ota, NVS_OTA_DEV_CHANNEL_KEY, &channel) == ESP_OK && channel == 1;
+}
+
 void config_manager_set_auto_update(bool enabled)
 {
     auto_update = enabled;
@@ -2267,7 +2278,7 @@ void config_manager_set_config_last_updated(int64_t timestamp)
     config_edits++;
     nvs_handle_t nvs_handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_i64(nvs_handle, "cfg_updated", config_last_updated);
+        nvs_set_i64(nvs_handle, NVS_CONFIG_LAST_UPDATED_KEY, config_last_updated);
         nvs_commit(nvs_handle);
         nvs_close(nvs_handle);
     }

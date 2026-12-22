@@ -1448,7 +1448,7 @@ static esp_err_t config_handler(httpd_req_t *req)
         cJSON_AddNumberToObject(root, "low_battery_threshold",
                                 config_manager_get_low_battery_threshold());
 
-        // Firmware updates
+        // Firmware updates. The channel and its offer are returned by /api/ota/status.
         cJSON_AddBoolToObject(root, "auto_update", config_manager_get_auto_update());
 
         // Debugging

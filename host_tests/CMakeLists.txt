@@ -512,7 +512,9 @@ firmware_test(
 firmware_test(
   ota_store_test
   SOURCES test_ota_store.cpp ../main/ota_store.c ../main/ota_policy.c ../main/version.c
-          stubs/fake_nvs.cpp
+          ../main/config_manager.c ../main/cron.c ../main/rotation_source.c ../main/wifi_mode.c
+          ../main/url_util.c ../main/pin_store.c ../main/download_name.c
+          stubs/fake_nvs.cpp stubs/fake_storage.c
 )
 
 # What a boot writes for firmware on trial, and when (specs/ota)

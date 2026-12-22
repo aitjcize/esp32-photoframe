@@ -36,7 +36,6 @@
 #include "wifi_manager.h"
 
 static const char *TAG = "ota_manager";
-#define OTA_NVS_NAMESPACE "ota"
 // Set by a scheduled wake that installed an update and restarts into it
 #define OTA_NVS_SLEEP_AFTER_KEY "sleep_after"
 #define OTA_CHECK_INTERVAL_SECONDS (24 * 60 * 60)
@@ -1127,7 +1126,7 @@ void ota_restart_if_installed(void)
     // the old image's RTC variables. The restarted boot goes back to sleep rather
     // than staying up on battery as an interactive boot would.
     nvs_handle_t nvs_handle;
-    if (nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+    if (nvs_open(NVS_OTA_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
         nvs_set_u8(nvs_handle, OTA_NVS_SLEEP_AFTER_KEY, 1);
         nvs_commit(nvs_handle);
         nvs_close(nvs_handle);
@@ -1142,7 +1141,7 @@ void ota_restart_if_installed(void)
 bool ota_take_sleep_after_update(void)
 {
     nvs_handle_t nvs_handle;
-    if (nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) != ESP_OK) {
+    if (nvs_open(NVS_OTA_NAMESPACE, NVS_READWRITE, &nvs_handle) != ESP_OK) {
         return false;
     }
     uint8_t flag = 0;

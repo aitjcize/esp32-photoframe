@@ -19,7 +19,7 @@
 // client of the device's own API; such config may not touch the device
 // password.
 esp_err_t apply_config_from_json(cJSON *root, bool from_remote);
-// The same, for a caller that holds config_manager_lock_writes()
+// The caller holds the write lock and is responsible for touching the config.
 esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote);
 
 typedef enum {
