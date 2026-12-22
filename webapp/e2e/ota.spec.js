@@ -23,6 +23,46 @@ test.describe("firmware update card", () => {
     expect(await mock.requests({ method: "POST", path: "/api/ota/check" })).toHaveLength(1);
   });
 
+  test("switching channels persists, clears the previous offer and never installs @mock", async ({
+    page,
+    mock,
+  }) => {
+    await mock.patch({ ota: { release: "2.22.0", devRelease: "dev-012abcd" } });
+    await openApp(page);
+    const card = otaCard(page);
+    const check = card.getByRole("button", { name: "Check" });
+    await check.click();
+    await expect(version(card, "Latest Version")).toHaveText("2.22.0");
+    await card.getByText("Dev", { exact: true }).click();
+    await expect(card.getByRole("button", { name: "Install" })).toHaveCount(0);
+    await page.reload();
+    await expect(card.getByRole("radio", { name: "Dev" })).toBeChecked();
+    await check.click();
+    await expect(version(card, "Latest Version")).toHaveText("dev-012abcd");
+    await card.getByText("Stable", { exact: true }).click();
+    await expect(version(card, "Latest Version")).toHaveText("-");
+    await check.click();
+    await expect(version(card, "Latest Version")).toHaveText("2.22.0");
+    expect((await mock.state()).otaInstalls).toBe(0);
+  });
+
+  test("a stale tab cannot install another channel's offer @mock @destructive", async ({
+    page,
+    mock,
+  }) => {
+    await mock.patch({
+      ota: { state: "update_available", channel: "stable", latest_version: "2.22.0" },
+    });
+    await openApp(page);
+    const card = otaCard(page);
+    const install = card.getByRole("button", { name: "Install" });
+    await expect(install).toBeVisible();
+    await mock.patch({ ota: { channel: "dev", latest_version: "dev-abcdef0" } });
+    await install.click();
+    await expect(card).toContainText("Check again.");
+    expect((await mock.state()).otaInstalls).toBe(0);
+  });
+
   test("installs a newer release and follows its progress @mock @destructive", async ({
     page,
     mock,
@@ -81,11 +121,17 @@ test.describe("firmware update card", () => {
   });
 
   test("explains a release the frame went back from @mock", async ({ page, mock }) => {
-    await mock.patch({ ota: { rolled_back_version: "2.22.0" } });
+    await mock.patch({
+      ota: { rolled_back_version: "2.22.0", other_rolled_back_version: "dev-abcdef0" },
+    });
     await openApp(page);
-    await expect(otaCard(page)).toContainText(
-      "Firmware 2.22.0 didn't start properly, so the frame went back to 2.21.0"
-    );
+    const card = otaCard(page);
+    await expect(version(card, "Current Version")).toHaveText("2.21.0");
+    for (const failed of ["2.22.0", "dev-abcdef0"]) {
+      await expect(card).toContainText(
+        "Firmware " + failed + " didn't start properly. The frame won't install it automatically."
+      );
+    }
   });
 
   test("auto update is saved as soon as it is switched @mock", async ({ page, mock }) => {

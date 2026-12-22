@@ -60,6 +60,55 @@ describe("OtaUpdate", () => {
     else expect(alert.text()).toBe(message);
   });
 
+  it("changes the channel without installing or keeping the old offer", async () => {
+    const fetch = frame([status("update_available", { channel: "stable" })], {
+      "PUT /api/ota/channel": { status: "success" },
+    });
+    const wrapper = await mounted();
+    await wrapper.get('input[value="dev"]').setValue(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch.to("PUT /api/ota/channel")[0].body).toEqual({ channel: "dev" });
+    expect(buttonNamed(wrapper, "Install")).toBeUndefined();
+    expect(wrapper.text()).not.toContain("2.22.0");
+    expect(fetch.to("POST /api/ota/update")).toHaveLength(0);
+    expect(fetch.to("POST /api/ota/check")).toHaveLength(0);
+  });
+
+  it("ignores an old status poll that finishes after saving a new channel", async () => {
+    let finish;
+    const delayed = new Promise((resolve) => (finish = resolve));
+    frame([status("idle", { channel: "stable" }), status("idle", { channel: "stable" }), delayed], {
+      "PUT /api/ota/channel": { status: "success" },
+    });
+    const wrapper = await mounted();
+    await buttonNamed(wrapper, "Check").trigger("click");
+    await vi.advanceTimersByTimeAsync(1000);
+    await wrapper.get('input[value="dev"]').setValue(true);
+    await vi.advanceTimersByTimeAsync(0);
+    finish(status("update_available", { channel: "stable" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.get('input[value="dev"]').element.checked).toBe(true);
+    expect(buttonNamed(wrapper, "Install")).toBeUndefined();
+  });
+
+  it("keeps the saved selection if the frame is busy", async () => {
+    frame([status("idle", { channel: "dev" })], {
+      "PUT /api/ota/channel": textResponse("Busy", 409),
+    });
+    const wrapper = await mounted();
+    await wrapper.get('input[value="stable"]').setValue(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.get('input[value="dev"]').element.checked).toBe(true);
+    expect(wrapper.text()).toContain("Failed to save the release channel");
+  });
+
+  it("disables channel changes during an install and hides them on older firmware", async () => {
+    frame([status("installing", { channel: "dev" })]);
+    expect((await mounted()).get('input[value="stable"]').element.disabled).toBe(true);
+    frame([status("idle")]);
+    expect((await mounted()).find('input[value="dev"]').exists()).toBe(false);
+  });
+
   it("shows the frame's reason for a failure", async () => {
     frame([status("error", { error_message: "Download failed" })]);
     const wrapper = await mounted();
@@ -140,6 +189,27 @@ describe("OtaUpdate", () => {
     await buttonNamed(wrapper, "Check").trigger("click");
     await vi.advanceTimersByTimeAsync(0);
     expect(wrapper.find(".v-alert").text()).toBe("Failed to check for updates: HTTP 500");
+  });
+
+  it("keeps warnings for both failed builds when switching channels", async () => {
+    frame(
+      [
+        status("idle", {
+          channel: "stable",
+          rolled_back_version: "2.22.0",
+          other_rolled_back_version: "dev-abcdef0",
+        }),
+      ],
+      {
+        "PUT /api/ota/channel": { status: "success" },
+      }
+    );
+    const wrapper = await mounted();
+    await wrapper.get('input[value="dev"]').setValue(true);
+    await vi.advanceTimersByTimeAsync(0);
+    for (const version of ["2.22.0", "dev-abcdef0"]) {
+      expect(wrapper.text()).toContain("Firmware " + version + " didn't start properly");
+    }
   });
 
   it("names a release the frame went back from", async () => {

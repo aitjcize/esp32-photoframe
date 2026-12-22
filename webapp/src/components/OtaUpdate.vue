@@ -9,7 +9,10 @@ const latestVersion = ref("-");
 const otaState = ref("idle");
 const progress = ref(0);
 const errorMessage = ref("");
-const rolledBackVersion = ref("");
+const rolledBackVersions = ref([]);
+const channel = ref(null);
+let savedChannel = null;
+const savingChannel = ref(false);
 const autoUpdate = ref(false);
 const savingAutoUpdate = ref(false);
 // The frame has no "up to date" state: a check that finds nothing leaves it
@@ -25,6 +28,7 @@ const firmwareFileName = computed(
 );
 
 let statusPollInterval = null;
+let channelRevision = 0;
 
 const updateAvailable = computed(() => otaState.value === "update_available");
 const checking = computed(() => otaState.value === "checking");
@@ -75,21 +79,53 @@ const statusType = computed(() => {
 });
 
 async function loadOTAStatus() {
+  if (savingChannel.value) return;
+  const revision = channelRevision;
   try {
     const response = await fetch("/api/ota/status");
     if (!response.ok) return;
 
     const data = await response.json();
 
+    if (revision !== channelRevision) return;
+    savedChannel = channel.value = data.channel || null;
     currentVersion.value = data.current_version || "Unknown";
     latestVersion.value = data.latest_version || "-";
     const state = data.state || "idle";
     otaState.value = state === "idle" && checkRequested.value ? "up_to_date" : state;
     progress.value = data.progress_percent || 0;
     errorMessage.value = data.error_message || "";
-    rolledBackVersion.value = data.rolled_back_version || "";
+    rolledBackVersions.value = [data.rolled_back_version, data.other_rolled_back_version].filter(
+      Boolean
+    );
   } catch (error) {
     console.error("Failed to load OTA status:", error);
+  }
+}
+
+async function saveChannel(value) {
+  if (savingChannel.value || savedChannel === value) return;
+  savingChannel.value = true;
+  channelRevision++;
+  stopStatusPolling();
+  checkRequested.value = false;
+  try {
+    const response = await fetch("/api/ota/channel", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channel: value }),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    savedChannel = value;
+    latestVersion.value = "-";
+    otaState.value = "idle";
+    errorMessage.value = "";
+  } catch (error) {
+    channel.value = savedChannel;
+    errorMessage.value = "Failed to save the release channel: " + error.message;
+    otaState.value = "error";
+  } finally {
+    savingChannel.value = false;
   }
 }
 
@@ -127,6 +163,7 @@ async function saveAutoUpdate(enabled) {
 
 async function checkForUpdate() {
   checkRequested.value = false;
+  otaState.value = "checking";
   try {
     const response = await fetch("/api/ota/check", { method: "POST" });
     if (!response.ok) {
@@ -147,7 +184,10 @@ async function checkForUpdate() {
 
 async function installUpdate() {
   try {
-    const response = await fetch("/api/ota/update", { method: "POST" });
+    const headers = channel.value
+      ? { "X-OTA-Channel": channel.value, "X-OTA-Version": latestVersion.value }
+      : {};
+    const response = await fetch("/api/ota/update", { method: "POST", headers });
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
@@ -228,7 +268,9 @@ function stopStatusPolling() {
 }
 
 onMounted(() => {
-  loadOTAStatus();
+  loadOTAStatus().then(() => {
+    if (checking.value || installing.value) startStatusPolling();
+  });
   loadAutoUpdate();
 });
 
@@ -245,9 +287,25 @@ onUnmounted(() => {
     </v-card-title>
 
     <v-card-text>
-      <p class="text-body-2 text-grey mb-4">
-        Check for and install firmware updates from GitHub releases.
-      </p>
+      <v-radio-group
+        v-if="channel"
+        v-model="channel"
+        label="Release channel"
+        inline
+        color="primary"
+        :disabled="savingChannel || checking || installing || uploading || otaState === 'success'"
+        :hint="
+          channel === 'dev'
+            ? 'Dev follows the web flasher’s development build. It may be unstable. Automatic updates also use this channel.'
+            : 'Stable follows published releases. To return from a Dev build, use Check and then Install.'
+        "
+        persistent-hint
+        class="mb-4"
+        @update:model-value="saveChannel"
+      >
+        <v-radio label="Stable" value="stable" />
+        <v-radio label="Dev" value="dev" />
+      </v-radio-group>
 
       <v-row align="center">
         <v-col cols="12" md="4">
@@ -271,7 +329,13 @@ onUnmounted(() => {
         </v-col>
 
         <v-col cols="12" md="4" class="d-flex flex-wrap justify-end gap-2">
-          <v-btn variant="outlined" :loading="checking" class="mr-2" @click="checkForUpdate">
+          <v-btn
+            variant="outlined"
+            :loading="checking"
+            :disabled="savingChannel || installing || uploading"
+            class="mr-2"
+            @click="checkForUpdate"
+          >
             <v-icon icon="mdi-refresh" start />
             Check
           </v-btn>
@@ -280,6 +344,7 @@ onUnmounted(() => {
             v-if="updateAvailable"
             color="primary"
             :loading="installing"
+            :disabled="savingChannel"
             @click="installUpdate"
           >
             <v-icon icon="mdi-download" start />
@@ -295,7 +360,7 @@ onUnmounted(() => {
         class="mt-2"
         :loading="savingAutoUpdate"
         :disabled="savingAutoUpdate"
-        hint="Installs new firmware releases on its own when the frame checks for updates, once a day. A frame that sleeps installs on a scheduled wake, after showing the next picture."
+        hint="Checks the selected channel daily and installs available updates. A frame that sleeps installs on a scheduled wake, after showing the next picture."
         persistent-hint
         @update:model-value="saveAutoUpdate"
       />
@@ -333,7 +398,11 @@ onUnmounted(() => {
             <v-btn
               color="primary"
               :loading="uploading"
-              :disabled="!firmwareFile || (Array.isArray(firmwareFile) && !firmwareFile.length)"
+              :disabled="
+                savingChannel ||
+                !firmwareFile ||
+                (Array.isArray(firmwareFile) && !firmwareFile.length)
+              "
               @click="uploadFirmware"
             >
               Install file
@@ -343,15 +412,15 @@ onUnmounted(() => {
       </v-expand-transition>
 
       <v-alert
-        v-if="rolledBackVersion"
+        v-for="rolledBackVersion in rolledBackVersions"
+        :key="rolledBackVersion"
         type="warning"
         variant="tonal"
         class="mt-4"
         density="compact"
       >
-        Firmware {{ rolledBackVersion }} didn't start properly, so the frame went back to
-        {{ currentVersion }}. It won't install {{ rolledBackVersion }} automatically, but you can
-        still install it here.
+        Firmware {{ rolledBackVersion }} didn't start properly. The frame won't install it
+        automatically. You can retry it manually.
       </v-alert>
 
       <!-- Progress Bar -->

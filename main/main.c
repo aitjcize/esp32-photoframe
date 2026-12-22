@@ -262,12 +262,13 @@ static void startup_online_work(void)
     // No rotation gate on this path; an install queued in HA is honored
     ESP_LOGI(TAG, "Sending online notification to Home Assistant");
     bool install_requested = false;
+    uint32_t generation = ota_channel_generation();
     ha_notify_online(NULL, &install_requested);
 
     // Delay OTA check to avoid competing with boot-time network activity
     vTaskDelay(pdMS_TO_TICKS(10000));
     if (install_requested) {
-        ota_install_latest();
+        ota_install_latest(generation);
     } else {
         ota_check_for_update_automatic();
     }
@@ -582,11 +583,12 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
 
         // A ROTATE press always rotates. Otherwise fail closed: WiFi is up but HA
         // couldn't be asked, so don't rotate. (No WiFi at all rotates as normal.)
+        uint32_t generation = ota_channel_generation();
         esp_err_t notify_err =
             ha_notify_online(is_button_wake ? NULL : &should_rotate, &install_requested);
         if (install_requested) {
             // Started after the rotation, or before sleeping if HA vetoed it
-            ota_request_install();
+            ota_request_install(generation);
         }
         if (!is_button_wake && notify_err != ESP_OK) {
             ESP_LOGW(TAG, "Could not reach Home Assistant to check rotation; skipping");

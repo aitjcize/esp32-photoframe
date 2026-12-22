@@ -12,12 +12,96 @@
 
 extern "C" {
 #include "config.h"
+#include "http_header.h"
 #include "ota_policy.h"
 #include "version.h"
 }
 
+extern "C" esp_err_t httpd_req_get_hdr_value_str(httpd_req_t *req, const char *key, char *buf,
+                                                 size_t size)
+{
+    const char *value = strcmp(key, "X-OTA-Channel") == 0 ? req->channel : req->version;
+    if (!value) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    if (strlen(value) >= size) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    strcpy(buf, value);
+    return ESP_OK;
+}
+
 namespace
 {
+
+TEST(OtaChannel, OnlyOmittedHttpHeadersAllowALegacyInstall)
+{
+    auto accepted = [](httpd_req_t req) {
+        char channel[8], version[32];
+        ota_target_t target = {};
+        target.channel =
+            get_header(&req, "X-OTA-Channel", channel, sizeof(channel)) ? channel : nullptr;
+        target.version =
+            get_header(&req, "X-OTA-Version", version, sizeof(version)) ? version : nullptr;
+        return ota_target_matches(&target, true, "dev-abcdef0", 1);
+    };
+    EXPECT_TRUE(accepted({nullptr, nullptr}));
+    EXPECT_TRUE(accepted({"dev", "dev-abcdef0"}));
+    EXPECT_FALSE(accepted({"", ""}));
+    EXPECT_FALSE(accepted({"", nullptr}));
+    EXPECT_FALSE(accepted({"dev", nullptr}));
+    EXPECT_FALSE(accepted({"too-long", "dev-abcdef0"}));
+}
+
+TEST(OtaChannel, RequiresOneCompleteChannelName)
+{
+    bool dev = false;
+    auto parse = [&](std::string json) {
+        return ota_parse_channel(json.c_str(), json.size(), &dev);
+    };
+    EXPECT_TRUE(parse(R"({"channel":"dev"})"));
+    EXPECT_TRUE(dev);
+    EXPECT_TRUE(parse(R"({"channel":"stable"})"));
+    EXPECT_FALSE(dev);
+    EXPECT_FALSE(parse(R"({"channel":"dev\u0000invalid"})"));
+    EXPECT_FALSE(parse(R"({"channel\u0000other":"dev"})"));
+    EXPECT_FALSE(parse(R"({"channel":"dev","channel":"stable"})"));
+    EXPECT_FALSE(parse(R"({"channel":"beta"})"));
+    EXPECT_FALSE(parse(R"({"channel":"dev"})" + std::string(1, '\0')));
+    EXPECT_FALSE(parse("null"));
+}
+
+TEST(OtaChannel, OnlyInstallsTheDisplayedOffer)
+{
+    const ota_target_t shown = {"stable", "v2.1.0", 0};
+    const ota_target_t legacy = {};
+    const ota_target_t partial = {"stable", nullptr, 0};
+    EXPECT_TRUE(ota_target_matches(&shown, false, "v2.1.0", 3));
+    EXPECT_FALSE(ota_target_matches(&shown, true, "v2.1.0", 3));
+    EXPECT_FALSE(ota_target_matches(&shown, false, "v2.2.0", 3));
+    EXPECT_FALSE(ota_target_matches(&partial, false, "v2.1.0", 3));
+    EXPECT_TRUE(ota_target_matches(&legacy, true, "dev-abcdef0", 3));
+}
+
+TEST(OtaChannel, SwitchCancelsHaInstallDuringBootDelayOrWakeRotation)
+{
+    const ota_target_t request = {nullptr, nullptr, 1};
+    EXPECT_TRUE(ota_target_matches(&request, false, "v2.1.0", 1));
+    EXPECT_FALSE(ota_target_matches(&request, true, "dev-abcdef0", 2));
+    EXPECT_FALSE(ota_target_matches(&request, false, "v2.1.0", 3));
+}
+
+TEST(OtaChannel, DevDescriptorMustMatchCheckedProjectAndVersion)
+{
+    auto matches = [](const char *project, const char *version) {
+        return ota_image_matches(project, version, "esp32-photoframe", "dev-abcdef0");
+    };
+    EXPECT_TRUE(matches("esp32-photoframe", "dev-abcdef0"));
+    EXPECT_FALSE(matches("other", "dev-abcdef0"));
+    EXPECT_FALSE(matches("esp32-photoframe", "dev-abcdef1"));
+    EXPECT_FALSE(matches("esp32-photoframe", "dev-abcdef01"));
+    EXPECT_FALSE(matches("esp32-photoframe", "v2.1.0"));
+}
 
 struct Parsed {
     bool ok;
@@ -129,27 +213,28 @@ TEST(OtaAutoInstall, OnlyAutomaticChecksOfNewerReleasesWithAutoUpdateOn)
 {
     struct Case {
         bool automatic;
-        int cmp;
+        const char *latest;
         bool enabled;
         bool installs;
     } cases[] = {
-        {true, -1, true, true}, {false, -1, true, false}, {true, 0, true, false},
-        {true, 1, true, false}, {true, -1, false, false}, {false, -1, false, false},
+        {true, "v2.0.0", true, true},   {false, "v2.0.0", true, false},
+        {true, "v1.9.0", true, false},  {true, "v1.8.0", true, false},
+        {true, "v2.0.0", false, false}, {false, "v2.0.0", false, false},
     };
     for (const Case &c : cases) {
-        EXPECT_EQ(ota_should_auto_install(c.automatic, "v1.9.0", c.cmp, c.enabled, "v2.0.0", ""),
+        EXPECT_EQ(ota_should_auto_install(c.automatic, "v1.9.0", false, c.enabled, c.latest, ""),
                   c.installs)
-            << c.automatic << " " << c.cmp << " " << c.enabled;
+            << c.automatic << " " << c.latest << " " << c.enabled;
     }
 }
 
 // A release this frame rolled back from is left for the owner to install
 TEST(OtaAutoInstall, SkipsTheVersionThisFrameRolledBackFrom)
 {
-    EXPECT_FALSE(ota_should_auto_install(true, "v1.9.0", -1, true, "v2.0.0", "v2.0.0"));
-    EXPECT_FALSE(ota_should_auto_install(true, "v1.9.0", -1, true, "v2.0.0", "2.0.0"));
+    EXPECT_FALSE(ota_should_auto_install(true, "v1.9.0", false, true, "v2.0.0", "v2.0.0"));
+    EXPECT_FALSE(ota_should_auto_install(true, "v1.9.0", false, true, "v2.0.0", "2.0.0"));
     // A later release is installed again
-    EXPECT_TRUE(ota_should_auto_install(true, "v1.9.0", -1, true, "v2.0.1", "v2.0.0"));
+    EXPECT_TRUE(ota_should_auto_install(true, "v1.9.0", false, true, "v2.0.1", "v2.0.0"));
 }
 
 // A dev build counts as older than every release, so with auto update on a
@@ -157,10 +242,10 @@ TEST(OtaAutoInstall, SkipsTheVersionThisFrameRolledBackFrom)
 // the owner can still install the release from the web UI or Home Assistant.
 TEST(OtaAutoInstall, NeverReplacesADevelopmentBuild)
 {
-    EXPECT_FALSE(ota_should_auto_install(true, "dev-c0f1925", -1, true, "v2.21.0", ""));
-    EXPECT_FALSE(ota_should_auto_install(true, "dev-c0f1925-dirty", -1, true, "v2.21.0", ""));
+    EXPECT_FALSE(ota_should_auto_install(true, "dev-c0f1925", false, true, "v2.21.0", ""));
+    EXPECT_FALSE(ota_should_auto_install(true, "dev-c0f1925-dirty", false, true, "v2.21.0", ""));
     // A release named with a "dev" in it is still a release
-    EXPECT_TRUE(ota_should_auto_install(true, "v2.20.0-devfix", -1, true, "v2.21.0", ""));
+    EXPECT_TRUE(ota_should_auto_install(true, "v2.20.0-devfix", false, true, "v2.21.0", ""));
 }
 
 TEST(VersionIsDev, NamesOnlyDevelopmentBuilds)
@@ -170,6 +255,55 @@ TEST(VersionIsDev, NamesOnlyDevelopmentBuilds)
     EXPECT_FALSE(version_is_dev("2.21.0"));
     EXPECT_FALSE(version_is_dev("v2.21.0-dev"));
     EXPECT_FALSE(version_is_dev(""));
+}
+
+TEST(OtaChannel, DevManifestSelectsOnlyTheBoardsApp)
+{
+    const auto parse = [](std::string name, std::string path, int offset, size_t cap = 256) {
+        std::string json = R"({"version":")" + name +
+                           R"(","builds":[{"parts":[)"
+                           R"({"path":"bootloader.bin","offset":0},{"path":")" +
+                           path + R"(","offset":)" + std::to_string(offset) + "}]}]}";
+        char version[32], url[256];
+        bool ok = ota_dev_parse(json.c_str(), "ee02", version, sizeof(version), url, cap);
+        if (ok) {
+            EXPECT_EQ(version, name);
+            EXPECT_STREQ(url, OTA_PAGES_URL "ee02/photoframe-firmware-ee02-dev-app.bin");
+        }
+        return ok;
+    };
+    const char *app = "photoframe-firmware-ee02-dev-app.bin";
+    EXPECT_TRUE(parse("dev-17911d4", app, 131072));
+    EXPECT_TRUE(parse("v2.27.0", app, 131072));
+    EXPECT_FALSE(parse("dev-17911d4", app, 0));
+    EXPECT_FALSE(parse("dev-17911d4", app, 131072, 8));
+    EXPECT_FALSE(parse("dev-17911d4", "photoframe-firmware-ee04-dev-app.bin", 131072));
+    EXPECT_FALSE(parse("dev-17911d4", "photoframe-firmware-ee02-merged.bin", 131072));
+    EXPECT_FALSE(parse("dev-17911d4", "https://other/app.bin", 131072));
+    for (auto v :
+         {"", "dev-", "dev-unknown", "v1.2.", "v1.2.3abc", "dev-012345678901234567890123456789"}) {
+        EXPECT_FALSE(parse(v, app, 131072));
+    }
+}
+
+TEST(OtaChannel, DevUsesIdentityAndOnlyExplicitOptInMayAutoInstallIt)
+{
+    EXPECT_TRUE(ota_update_available(true, "v2.26.0", "dev-0000001"));
+    EXPECT_TRUE(ota_update_available(true, "dev-fffffff", "dev-0000001"));
+    EXPECT_FALSE(ota_update_available(true, "dev-0000001", "dev-0000001"));
+    EXPECT_FALSE(ota_update_available(false, "v2.26.0", "dev-fffffff"));
+    EXPECT_FALSE(ota_update_available(true, "dev-fffffff", ""));
+    EXPECT_TRUE(ota_update_available(false, "dev-fffffff", "v2.26.0"));
+    EXPECT_TRUE(ota_should_auto_install(true, "dev-fffffff", true, true, "dev-0000001", ""));
+    EXPECT_FALSE(ota_should_auto_install(false, "dev-fffffff", true, true, "dev-0000001", ""));
+    EXPECT_FALSE(
+        ota_should_auto_install(true, "v2.26.0", true, true, "dev-0000001", "dev-0000001"));
+}
+
+TEST(OtaChannel, DevRollbackSurvivesAStableOrDifferentDevBoot)
+{
+    EXPECT_FALSE(ota_rolled_back_is_stale("v2.26.0", "dev-aaaaaaa"));
+    EXPECT_FALSE(ota_rolled_back_is_stale("dev-fffffff", "dev-aaaaaaa"));
 }
 
 TEST(OtaAutoInstall, BatteryVoltageGuard)

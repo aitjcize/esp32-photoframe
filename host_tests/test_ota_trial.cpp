@@ -119,7 +119,7 @@ TEST_F(OtaTrialBoot, RollingBackRemembersTheVersionBeforeSwitching)
 
     EXPECT_EQ(g.calls, (std::vector<std::string>{"set_boot ota_0", "restart"}));
     EXPECT_EQ(g.rolled_back_at_switch, "v2.1.0");
-    EXPECT_STREQ(ota_trial_rolled_back(), "v2.1.0");
+    EXPECT_STREQ(ota_trial_rolled_back(false), "v2.1.0");
     // Kept for the previous firmware to drop, so a reset that undoes the switch
     // finds the trial again
     EXPECT_TRUE(Has("trial_from"));
@@ -163,7 +163,7 @@ TEST_F(OtaTrialBoot, NothingToGoBackToKeepsTheFirmware)
     EXPECT_EQ(g.calls, (std::vector<std::string>{"set_boot ota_0"}));
     EXPECT_FALSE(Has("trial_from"));
     EXPECT_FALSE(Has("rolled_back"));
-    EXPECT_STREQ(ota_trial_rolled_back(), "");
+    EXPECT_STREQ(ota_trial_rolled_back(false), "");
 }
 
 TEST_F(OtaTrialBoot, NothingToGoBackToKeepsTheVersionRememberedBefore)
@@ -176,7 +176,63 @@ TEST_F(OtaTrialBoot, NothingToGoBackToKeepsTheVersionRememberedBefore)
     }
     EXPECT_EQ(g.rolled_back_at_switch, "v2.1.0");
     EXPECT_EQ(Str("rolled_back"), "v2.2.0");
-    EXPECT_STREQ(ota_trial_rolled_back(), "v2.2.0");
+    EXPECT_STREQ(ota_trial_rolled_back(false), "v2.2.0");
+}
+
+TEST_F(OtaTrialBoot, MigratesOldDevRollbackBeforeRecordingARelease)
+{
+    fake_nvs_put_str(kNs, "rolled_back", "dev-abcdef0");
+    g.invalid = true;
+    Boot("ota_0", "v2.0.0");
+    Boot("ota_0", "v2.0.0");
+    EXPECT_STREQ(ota_trial_rolled_back(false), "v2.1.0");
+    EXPECT_STREQ(ota_trial_rolled_back(true), "dev-abcdef0");
+    Boot("ota_0", "v2.2.0");
+    EXPECT_STREQ(ota_trial_rolled_back(false), "");
+    EXPECT_STREQ(ota_trial_rolled_back(true), "dev-abcdef0");
+}
+
+TEST_F(OtaTrialBoot, LegacyDevRollbackIsNewerThanAnExistingDevSlot)
+{
+    fake_nvs_put_str(kNs, "dev_rollback", "dev-aaaaaaa");
+    fake_nvs_put_str(kNs, "rolled_back", "dev-bbbbbbb");
+    Boot("ota_0", "v2.0.0");
+    EXPECT_EQ(Str("dev_rollback"), "dev-bbbbbbb");
+    EXPECT_FALSE(Has("rolled_back"));
+    Boot("ota_0", "v2.0.0");
+    EXPECT_STREQ(ota_trial_rolled_back(true), "dev-bbbbbbb");
+}
+
+TEST_F(OtaTrialBoot, ExcludesBothFailuresIncludingAReleaseServedOnDev)
+{
+    fake_nvs_put_str(kNs, "rolled_back", "v2.1.0");
+    fake_nvs_put_str(kNs, "dev_rollback", "dev-abcdef0");
+    Boot("ota_0", "v2.0.0");
+    auto install = [](bool dev, const char *latest) {
+        return ota_trial_should_auto_install(true, "v2.0.0", dev, true, latest);
+    };
+    EXPECT_FALSE(install(false, "v2.1.0"));
+    EXPECT_FALSE(install(true, "v2.1.0"));
+    EXPECT_FALSE(install(true, "dev-abcdef0"));
+    EXPECT_TRUE(install(true, "dev-abcdef1"));
+    EXPECT_TRUE(install(false, "v2.2.0"));
+}
+
+TEST_F(OtaTrialBoot, DevRollbackPreservesFailedRelease)
+{
+    g.invalid = true;
+    Boot("ota_0", "v2.0.0");
+    ASSERT_EQ(Str("rolled_back"), "v2.1.0");
+    ASSERT_EQ(ota_trial_start("ota_0", "v2.0.0", "dev-abcdef0"), ESP_OK);
+    Boot("ota_0", "v2.0.0");
+    Boot("ota_0", "v2.0.0");
+    EXPECT_EQ(Str("rolled_back"), "v2.1.0");
+    EXPECT_EQ(Str("dev_rollback"), "dev-abcdef0");
+    Boot("ota_1", "dev-abcdef0");
+    EXPECT_TRUE(ota_trial_awaits_health("dev-abcdef0"));
+    ota_trial_mark_healthy("dev-abcdef0");
+    EXPECT_FALSE(Has("dev_rollback"));
+    EXPECT_EQ(Str("rolled_back"), "v2.1.0");
 }
 
 TEST_F(OtaTrialBoot, BootloaderRollbackIsRemembered)
@@ -252,9 +308,9 @@ TEST(OtaTrialBootRolledBack, ForgottenOnceRunningNewer)
     fake_nvs_reset();
     fake_nvs_put_str(kNs, "rolled_back", "v2.1.0");
     Boot("ota_0", "v2.0.0");
-    EXPECT_STREQ(ota_trial_rolled_back(), "v2.1.0");
+    EXPECT_STREQ(ota_trial_rolled_back(false), "v2.1.0");
     Boot("ota_1", "v2.2.0");
-    EXPECT_STREQ(ota_trial_rolled_back(), "");
+    EXPECT_STREQ(ota_trial_rolled_back(false), "");
     EXPECT_FALSE(fake_nvs_has(kNs, "rolled_back"));
 }
 
@@ -266,14 +322,14 @@ TEST(OtaTrialBootRolledBack, RunningItAgainForgetsItOnlyOnceHealthy)
     fake_nvs_reset();
     fake_nvs_put_str(kNs, "rolled_back", "v2.1.0");
     Boot("ota_1", "v2.1.0");
-    EXPECT_STREQ(ota_trial_rolled_back(), "v2.1.0");
+    EXPECT_STREQ(ota_trial_rolled_back(false), "v2.1.0");
     EXPECT_TRUE(fake_nvs_has(kNs, "rolled_back"));
     // Flashed over USB, no trial: the health timer still runs for it
     EXPECT_FALSE(ota_trial_pending());
     EXPECT_TRUE(ota_trial_awaits_health("v2.1.0"));
     EXPECT_FALSE(ota_trial_mark_healthy("v2.1.0"));
     EXPECT_FALSE(ota_trial_awaits_health("v2.1.0"));
-    EXPECT_STREQ(ota_trial_rolled_back(), "");
+    EXPECT_STREQ(ota_trial_rolled_back(false), "");
     EXPECT_FALSE(fake_nvs_has(kNs, "rolled_back"));
 }
 
@@ -284,7 +340,7 @@ TEST(OtaTrialBootRolledBack, HealthyOtherFirmwareKeepsIt)
     Boot("ota_0", "v2.0.0");
     EXPECT_FALSE(ota_trial_awaits_health("v2.0.0"));
     ota_trial_mark_healthy("v2.0.0");
-    EXPECT_STREQ(ota_trial_rolled_back(), "v2.1.0");
+    EXPECT_STREQ(ota_trial_rolled_back(false), "v2.1.0");
     EXPECT_TRUE(fake_nvs_has(kNs, "rolled_back"));
 }
 

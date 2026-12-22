@@ -1050,13 +1050,29 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       }
       const body = {
         state: ota.state,
+        channel: ota.channel,
         current_version: ota.current_version,
         latest_version: ota.latest_version,
         progress_percent: ota.progress_percent,
       };
       if (ota.rolled_back_version) body.rolled_back_version = ota.rolled_back_version;
+      if (ota.other_rolled_back_version)
+        body.other_rolled_back_version = ota.other_rolled_back_version;
       if (ota.state === "error" && ota.error_message) body.error_message = ota.error_message;
       sendJson(res, body);
+    },
+    "PUT /api/ota/channel": async (req, res) => {
+      const { channel } = parseJson(await readBody(req)) || {};
+      const ota = state.ota;
+      if (!["stable", "dev"].includes(channel))
+        return sendJson(res, { error: "Invalid channel" }, 400);
+      if (["checking", "downloading", "installing", "success"].includes(ota.state)) {
+        return sendJson(res, { error: "Firmware update busy" }, 409);
+      }
+      if (ota.channel !== channel) {
+        Object.assign(ota, { channel, latest_version: "", state: "idle", progress_percent: 0 });
+      }
+      sendJson(res, { status: "success" });
     },
     "POST /api/ota/check": (req, res) => {
       const ota = state.ota;
@@ -1064,13 +1080,22 @@ export function createMockFrame({ profile = "e1002" } = {}) {
         sendJson(res, { status: "error", message: "Failed to check for updates" });
         return;
       }
-      ota.latest_version = ota.release || ota.current_version;
-      const available = ota.release !== "" && ota.release !== ota.current_version;
+      const release = ota.channel === "dev" ? ota.devRelease : ota.release;
+      ota.latest_version = release || ota.current_version;
+      const available = ota.latest_version !== ota.current_version;
       ota.state = available ? "update_available" : "idle";
       sendJson(res, { update_available: available, status: "success" });
     },
     "POST /api/ota/update": (req, res) => {
       const ota = state.ota;
+      const channel = req.headers["x-ota-channel"];
+      const version = req.headers["x-ota-version"];
+      if (
+        (channel !== undefined || version !== undefined) &&
+        (channel !== ota.channel || version !== ota.latest_version)
+      ) {
+        return sendJson(res, { status: "error", message: "Firmware offer changed. Check again." });
+      }
       if (ota.state !== "update_available") {
         sendJson(res, {
           status: "error",

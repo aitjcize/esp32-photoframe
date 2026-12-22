@@ -9,6 +9,14 @@ pinned `tla2tools.jar` into `specs/.tools/`).
 - `OtaPolicy.tla`: the decisions of `main/ota_policy.c`. `OtaPolicyTable.tla`
   prints its answers into `host_tests/fixtures/ota_policy_table.txt`, and
   `host_tests/test_ota_policy_spec.cpp` checks the C against every row.
+- `OtaChannel.tla` follows the two NVS writes in `ota_store_switch` and
+  the OTA mutex in `ota_manager.c`. A channel switch or reboot may
+  interrupt a queued install. Only an offer checked on the selected
+  channel during this boot can start a download. Failed tags and hashes
+  remain excluded from automatic installs independently.
+- `OtaRollback.tla` checks the two rollback keys across resets during
+  migration from older firmware, including a newer Dev failure in the
+  legacy key and a release tag available on both channels.
 - `OtaUpdate.tla`: updates, the trial of new firmware and rollback
   (`main/ota_manager.c`, `main/ota_trial.c`) with the bootloader's otadata,
   deep sleep, crashes and power loss between any two flash writes (an otadata

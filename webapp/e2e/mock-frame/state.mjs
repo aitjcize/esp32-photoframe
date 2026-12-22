@@ -319,6 +319,8 @@ export function createState(profileName = "e1002") {
     timeSyncFails: false,
     debugLog: "I (1234) main: boot\nI (2345) wifi: connected\n",
     ota: {
+      channel: "stable",
+      devRelease: "dev-abcdef0",
       state: "idle",
       current_version: "2.21.0",
       latest_version: "",

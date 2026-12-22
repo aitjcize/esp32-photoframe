@@ -18,16 +18,30 @@ TrialDecide(running, current, from, fromVer, trialVer, hasInvalid, ran, crash, c
     ELSE LET c == IF crash /\ crashes < 255 THEN crashes + 1 ELSE crashes
          IN [act |-> IF c < MaxCrashes THEN "CONTINUE" ELSE "ROLL_BACK", crashes |-> c]
 
-\* ota_should_auto_install, for release builds (never a dev- build)
-ShouldAutoInstall(automatic, current, latest, enabled, rolledBack) ==
-    /\ automatic
-    /\ current < latest
-    /\ enabled
-    /\ ~(rolledBack # 0 /\ latest = rolledBack)
+\* Dev build identities are unordered. A tag deploy can put a release on
+\* both channels. Only an explicit Dev opt-in can auto-replace a test build.
+Offers(dev, curDev, nextDev, current, latest) ==
+    IF nextDev THEN dev /\ (~curDev \/ current # latest)
+    ELSE latest # 0 /\ (curDev \/ current < latest)
 
-\* ota_rolled_back_is_stale: a newer version runs. Running the rolled-back
-\* version itself (installed again by hand) only forgets it once it proves
-\* healthy (ota_trial_mark_healthy).
-RolledBackIsStale(current, rolledBack) == current > rolledBack
+ChannelInstall(dev, curDev, nextDev, automatic, current, latest, enabled, blocked) ==
+    /\ automatic /\ enabled /\ ~blocked
+    /\ dev \/ ~curDev
+    /\ Offers(dev, curDev, nextDev, current, latest)
+
+(* Optional request fields use zero when absent. *)
+TargetMatches(shown, version, requested, channel, latest, generation) ==
+    /\ requested = 0 \/ requested = generation
+    /\ (shown = 0 /\ version = 0) \/ (shown = channel /\ version = latest)
+
+ShouldAutoInstall(automatic, current, latest, enabled, rolledBack) ==
+    ChannelInstall(FALSE, FALSE, FALSE, automatic, current, latest, enabled,
+                   rolledBack # 0 /\ latest = rolledBack)
+
+\* Only ordered release versions can supersede a rollback warning at boot.
+CanForget(curDev, badDev, current, rolledBack) ==
+    ~curDev /\ ~badDev /\ current > rolledBack
+
+RolledBackIsStale(current, rolledBack) == CanForget(FALSE, FALSE, current, rolledBack)
 
 =============================================================================

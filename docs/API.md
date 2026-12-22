@@ -348,7 +348,7 @@ Get current device configuration.
 - `ntp_server`: NTP server address
 - `display_orientation`: `"landscape"` or `"portrait"`
 - `display_rotation_deg`: Display rotation in degrees (0, 90, 180, 270)
-- `auto_update`: Install new firmware releases found by the device's own
+- `auto_update`: Install builds from the selected channel found by the device's own
   update check (at boot and once a day), off by default. A frame that sleeps
   installs on a scheduled wake after rotating, restarts into the new firmware
   and goes straight back to sleep; an awake frame reboots into it. On battery
@@ -761,6 +761,7 @@ Get OTA update status. `progress_percent` only moves while the state is
 ```json
 {
   "state": "update_available",
+  "channel": "stable",
   "current_version": "2.19.0",
   "latest_version": "2.20.0",
   "progress_percent": 0
@@ -771,18 +772,40 @@ Get OTA update status. `progress_percent` only moves while the state is
   `"update_available"`, `"downloading"`, `"installing"`, `"success"` (the new
   firmware is written and the device is about to reboot) or `"error"`
 - `current_version`: Firmware running on the device
-- `latest_version`: Newest release found by the last check (empty before the
-  first check)
+- `channel` is `"stable"` by default. Older firmware omits this field.
+- `latest_version` is the version found by the last successful check on
+  this channel. It is empty after a channel change.
 - `progress_percent`: Download/install progress, 0–100
 - `error_message`: Reason for the last failure (only when `state` is `"error"`)
 - `rolled_back_version`: A release this frame installed and then went back
   from because it kept crashing (only when there is one). Automatic updates
-  skip it; `POST /api/ota/update` still installs it. Cleared once the frame
-  runs that version or a newer one.
+  skip it. A manual install can retry it. A healthy retry clears the warning.
+  Failed release tags and Dev hashes are remembered separately. A newer
+  release clears a rolled-back release. A tag served on Dev shares the
+  Stable exclusion. Dev hashes are unordered. If both a release and a Dev
+  build failed, `rolled_back_version` names the release and
+  `other_rolled_back_version` names the Dev build, regardless of channel.
+
+### `PUT /api/ota/channel`
+
+Send `{"channel":"stable"}` or `{"channel":"dev"}`. The setting survives
+sleep and reboot. A change clears the previous offer and any pending
+automatic or queued Home Assistant install on this boot. It leaves `auto_update` unchanged and starts no check
+or installation. The response is `{"status":"success"}`. Invalid channels
+return 400, an active check or install returns 409, and storage errors
+return 500.
+
+- **Stable** follows GitHub Releases. Switching back from a running
+  `dev-…` build requires a manual check and install even with automatic
+  updates enabled.
+- **Dev** follows the web flasher's board-specific `manifest-dev.json`.
+  A different commit hash is an update. A tag deployment may serve the
+  same release on both channels. Only the application image is installed.
+  If the image changed after the check, check again before installing.
 
 ### `POST /api/ota/check`
 
-Check GitHub for a newer release. Synchronous: the response is sent once the
+Check the selected channel. The response is sent once the
 check has finished, or after 30 seconds if it has not.
 
 **Response:**
@@ -796,7 +819,12 @@ a day; `GET /api/ota/status` reports the outcome either way.
 
 ### `POST /api/ota/update`
 
-Install the release found by the last check. The download runs in the
+Install the build found by the last check during this boot. Send both
+`X-OTA-Channel` and `X-OTA-Version` from the displayed offer to reject
+stale requests if another client changed the channel or checked a newer
+build. Legacy clients may omit both headers. Empty values are rejected.
+
+The download runs in the
 background; follow it with `GET /api/ota/status`. The device reboots into the
 new firmware after a successful install. During a scheduled wake from deep
 sleep the wake waits up to 5 minutes for the install, then restarts into the

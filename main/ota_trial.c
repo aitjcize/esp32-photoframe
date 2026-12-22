@@ -8,6 +8,7 @@
 #include "esp_log.h"
 #include "nvs.h"
 #include "ota_policy.h"
+#include "version.h"
 
 static const char *TAG = "ota_trial";
 
@@ -19,10 +20,11 @@ static const char *TAG = "ota_trial";
 // Set by the trial firmware's first boot: back where the update started, the
 // frame went back from it even if the bootloader's record of that was lost
 #define TRIAL_RAN_KEY "trial_ran"
-#define ROLLED_BACK_KEY "rolled_back"
+// A release tag served on both channels is still the same failed image.
+static const char *const rollback_keys[] = {"rolled_back", "dev_rollback"};
 
 static bool s_pending = false;
-static char s_rolled_back[32] = "";
+static char s_rolled_back[2][32];
 
 bool ota_trial_pending(void)
 {
@@ -31,12 +33,20 @@ bool ota_trial_pending(void)
 
 bool ota_trial_awaits_health(const char *current_version)
 {
-    return s_pending || (s_rolled_back[0] && strcmp(current_version, s_rolled_back) == 0);
+    const char *failed = ota_trial_rolled_back(version_is_dev(current_version));
+    return s_pending || (failed[0] && strcmp(current_version, failed) == 0);
 }
 
-const char *ota_trial_rolled_back(void)
+const char *ota_trial_rolled_back(bool dev_build)
 {
-    return s_rolled_back;
+    return s_rolled_back[dev_build];
+}
+
+bool ota_trial_should_auto_install(bool automatic, const char *current, bool dev_channel,
+                                   bool enabled, const char *latest)
+{
+    return ota_should_auto_install(automatic, current, dev_channel, enabled, latest,
+                                   ota_trial_rolled_back(version_is_dev(latest)));
 }
 
 static void end_trial(nvs_handle_t h)
@@ -48,10 +58,11 @@ static void end_trial(nvs_handle_t h)
     nvs_erase_key(h, TRIAL_RAN_KEY);
 }
 
-static void record_rolled_back(nvs_handle_t h, const char *version)
+static esp_err_t record_rolled_back(nvs_handle_t h, const char *version)
 {
-    nvs_set_str(h, ROLLED_BACK_KEY, version);
-    snprintf(s_rolled_back, sizeof(s_rolled_back), "%s", version);
+    bool dev = version_is_dev(version);
+    snprintf(s_rolled_back[dev], sizeof(s_rolled_back[dev]), "%s", version);
+    return nvs_set_str(h, rollback_keys[dev], version);
 }
 
 // Each crash on trial counts (deep-sleep wakes and restarts don't); the last one
@@ -64,20 +75,31 @@ void ota_trial_boot(const ota_trial_boot_t *b)
     if (nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
         return;
     }
-    size_t len = sizeof(s_rolled_back);
-    if (nvs_get_str(h, ROLLED_BACK_KEY, s_rolled_back, &len) != ESP_OK) {
-        s_rolled_back[0] = '\0';
-    } else if (ota_rolled_back_is_stale(b->current_version, s_rolled_back)) {
-        // Since installed by hand, or passed by a newer release
-        nvs_erase_key(h, ROLLED_BACK_KEY);
+    for (int i = 0; i < 2; i++) {
+        size_t len = sizeof(s_rolled_back[i]);
+        if (nvs_get_str(h, rollback_keys[i], s_rolled_back[i], &len) != ESP_OK) {
+            s_rolled_back[i][0] = '\0';
+        }
+    }
+    // Older firmware could record a manually uploaded Dev image in the only slot.
+    if (version_is_dev(s_rolled_back[0])) {
+        if (!strcmp(s_rolled_back[1], s_rolled_back[0]) ||
+            (record_rolled_back(h, s_rolled_back[0]) == ESP_OK && nvs_commit(h) == ESP_OK)) {
+            nvs_erase_key(h, rollback_keys[0]);
+            nvs_commit(h);
+        }
+        s_rolled_back[0][0] = '\0';
+    }
+    if (s_rolled_back[0][0] && ota_rolled_back_is_stale(b->current_version, s_rolled_back[0])) {
+        nvs_erase_key(h, rollback_keys[0]);
         nvs_commit(h);
-        s_rolled_back[0] = '\0';
+        s_rolled_back[0][0] = '\0';
     }
 
     char from[17] = {0};
     char from_version[32] = {0};
     char version[32] = {0};
-    len = sizeof(from);
+    size_t len = sizeof(from);
     if (nvs_get_str(h, TRIAL_FROM_KEY, from, &len) != ESP_OK) {
         nvs_close(h);
         return;
@@ -131,8 +153,9 @@ void ota_trial_boot(const ota_trial_boot_t *b)
     // Remembered before the switch, which a power loss could otherwise beat. The
     // trial stays until the previous firmware boots and drops it, so a reset that
     // reverts the switch finds it again.
-    char previous[sizeof(s_rolled_back)];
-    snprintf(previous, sizeof(previous), "%s", s_rolled_back);
+    bool dev = version_is_dev(version);
+    char previous[sizeof(s_rolled_back[dev])];
+    memcpy(previous, s_rolled_back[dev], sizeof(previous));
     record_rolled_back(h, version);
     nvs_commit(h);
     if (!b->set_boot(from)) {
@@ -142,8 +165,8 @@ void ota_trial_boot(const ota_trial_boot_t *b)
         if (previous[0]) {
             record_rolled_back(h, previous);
         } else {
-            nvs_erase_key(h, ROLLED_BACK_KEY);
-            s_rolled_back[0] = '\0';
+            nvs_erase_key(h, rollback_keys[dev]);
+            s_rolled_back[dev][0] = '\0';
         }
         end_trial(h);
         nvs_commit(h);
@@ -199,14 +222,15 @@ void ota_trial_cancel(void)
 
 bool ota_trial_mark_healthy(const char *current_version)
 {
-    if (s_rolled_back[0] && strcmp(current_version, s_rolled_back) == 0) {
+    bool dev = version_is_dev(current_version);
+    if (s_rolled_back[dev][0] && strcmp(current_version, s_rolled_back[dev]) == 0) {
         // Installed again by hand, and it works
         nvs_handle_t h;
         if (nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
-            nvs_erase_key(h, ROLLED_BACK_KEY);
+            nvs_erase_key(h, rollback_keys[dev]);
             nvs_commit(h);
             nvs_close(h);
-            s_rolled_back[0] = '\0';
+            s_rolled_back[dev][0] = '\0';
         }
     }
     if (!s_pending) {

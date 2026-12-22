@@ -6,7 +6,7 @@
 
 // The trial of newly installed firmware, kept in the "ota" NVS namespace: the
 // partition and version an update started from, the version installed and its
-// crashes so far, and the last version this frame rolled back from. Free of
+// crashes so far, and failed Dev and release versions. Free of
 // ESP-IDF partition calls (passed in) so it is host-tested; the write order is
 // what specs/ota/OtaUpdate.tla checks against power loss.
 
@@ -34,8 +34,12 @@ bool ota_trial_pending(void);
 // rolled back from (installed again by hand); ota_trial_mark_healthy ends it
 bool ota_trial_awaits_health(const char *current_version);
 
-// The version this frame rolled back from, or ""
-const char *ota_trial_rolled_back(void);
+// Last failed Dev hash or release tag, or "" if there is none.
+const char *ota_trial_rolled_back(bool dev_build);
+
+// Check the offered image against its own rollback record, even on tag deployments.
+bool ota_trial_should_auto_install(bool automatic, const char *current, bool dev_channel,
+                                   bool enabled, const char *latest);
 
 // Put the version about to be installed on trial, before the boot partition
 // switches to it; ends a trial of the running firmware

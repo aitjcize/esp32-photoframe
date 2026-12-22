@@ -54,6 +54,8 @@ check() {
 
 check ota OtaUpdate
 check ota OtaWake
+check ota OtaChannel
+check ota OtaRollback
 check wifi WifiSetup
 check wifi WifiLink
 check display CurrentImage

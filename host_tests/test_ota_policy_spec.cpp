@@ -83,6 +83,8 @@ TEST(OtaPolicySpec, TableCoversEveryDecision)
     }
     EXPECT_EQ(kinds["trial"], 3456);
     EXPECT_EQ(kinds["auto"], 144);
+    EXPECT_EQ(kinds["channel"], 64);
+    EXPECT_EQ(kinds["target"], 54);
     EXPECT_EQ(kinds["stale"], 9);
 }
 
@@ -124,11 +126,45 @@ TEST(OtaPolicySpec, ShouldAutoInstallMatches)
         const std::string current = Version(std::stoi(r[2]));
         const std::string latest = Version(std::stoi(r[3]));
         const std::string rolled_back = Version(std::stoi(r[5]));
-        const int cmp = version_compare(current.c_str(), latest.c_str());
-        EXPECT_EQ(ota_should_auto_install(Bool(r[1]), current.c_str(), cmp, Bool(r[4]),
+        EXPECT_EQ(ota_should_auto_install(Bool(r[1]), current.c_str(), false, Bool(r[4]),
                                           latest.c_str(), rolled_back.c_str()),
                   Bool(r[6]))
             << r[1] << " " << current << " " << latest << " " << r[4] << " " << rolled_back;
+    }
+}
+
+TEST(OtaPolicySpec, InstallTargetMatches)
+{
+    const char *channels[] = {nullptr, "stable", "dev"};
+    const char *versions[] = {nullptr, "v1.0.0", "v2.0.0"};
+    for (const auto &r : Rows()) {
+        if (r[0] != "target") {
+            continue;
+        }
+        ASSERT_EQ(r.size(), 6u);
+        const ota_target_t target = {channels[std::stoi(r[1])], versions[std::stoi(r[2])],
+                                     static_cast<uint32_t>(std::stoi(r[3]))};
+        EXPECT_EQ(ota_target_matches(&target, r[4] == "2", versions[1], 2), Bool(r[5]));
+    }
+}
+
+TEST(OtaPolicySpec, ChannelDecisionsMatch)
+{
+    const char *versions[] = {"", "v1.0.0", "v2.0.0", "dev-fffffff", "dev-0000001"};
+    for (const auto &r : Rows()) {
+        if (r[0] != "channel") {
+            continue;
+        }
+        ASSERT_EQ(r.size(), 8u);
+        const bool dev = Bool(r[1]);
+        const char *current = versions[std::stoi(r[2])];
+        const char *latest = versions[std::stoi(r[3])];
+        SCOPED_TRACE(::testing::Message() << dev << " " << current << " " << latest);
+        EXPECT_EQ(ota_update_available(dev, current, latest), Bool(r[5]));
+        EXPECT_EQ(
+            ota_should_auto_install(true, current, dev, true, latest, Bool(r[4]) ? latest : ""),
+            Bool(r[6]));
+        EXPECT_EQ(ota_rolled_back_is_stale(current, latest), Bool(r[7]));
     }
 }
 

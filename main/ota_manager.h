@@ -2,6 +2,8 @@
 #define OTA_MANAGER_H
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #include "esp_err.h"
 
@@ -17,12 +19,14 @@ typedef enum {
 
 typedef struct {
     ota_state_t state;
+    bool dev_channel;
     char current_version[32];
     char latest_version[32];
     char error_message[128];
     int progress_percent;
     // A version this frame rolled back from; automatic updates skip it
     char rolled_back_version[32];
+    char other_rolled_back_version[32];
 } ota_status_t;
 
 // Count a crash against firmware on trial after an update, and go back
@@ -34,7 +38,10 @@ void ota_trial_on_boot(void);
 
 esp_err_t ota_manager_init(void);
 
-// Check GitHub for a newer release and wait for the answer
+// Save the channel and discard the previous offer. Refused during a check or install.
+esp_err_t ota_set_channel(bool dev);
+
+// Check the selected channel and wait for the answer
 //
 // A check already running (the boot, wake or daily one) answers instead,
 // unless it fails. The timeout (seconds) covers the whole wait; running out
@@ -54,6 +61,9 @@ esp_err_t ota_check_for_update_automatic(void);
 // finished install leaves the restart to ota_restart_if_installed().
 void ota_defer_to_wake(void);
 
+// Capture before notifying HA. A channel switch invalidates a delayed request.
+uint32_t ota_channel_generation(void);
+
 // Install the latest release, as someone asked for it
 //
 // Waits for a check already running, then checks itself, each up to
@@ -62,12 +72,12 @@ void ota_defer_to_wake(void);
 //
 // @return ESP_OK if the install started, ESP_ERR_NOT_FOUND if there is nothing
 //         newer, another error if the check or install could not start
-esp_err_t ota_install_latest(void);
+esp_err_t ota_install_latest(uint32_t generation);
 
 // Have this wake install the latest release (Home Assistant queued it)
 //
 // The install starts in ota_wake_start_pending_update().
-void ota_request_install(void);
+void ota_request_install(uint32_t generation);
 
 // Install what this wake's automatic check found, if auto_update is on,
 // or the latest release if ota_request_install() asked for it
@@ -101,12 +111,12 @@ bool ota_take_sleep_after_update(void);
 // frame that stays up OTA_TRIAL_HEALTHY_SEC marks itself.
 void ota_mark_healthy(void);
 
-// Download and install the release a check found, then restart
+// Install the displayed channel and version, or pass NULL for both for a legacy request.
 //
 // @return ESP_ERR_NOT_FINISHED while this firmware is still on trial (an
 //         install would overwrite the partition it goes back to),
 //         ESP_ERR_INVALID_STATE with nothing to install or an update running
-esp_err_t ota_start_update(void);
+esp_err_t ota_start_update(const char *channel, const char *version);
 
 // What a refused install says while the firmware is on trial
 extern const char *const kOnTrialMessage;

@@ -100,7 +100,11 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 
 **Low battery badge**: when the battery drops below the threshold in **Settings > Power** (10% by default), a small empty-battery icon appears in the picture's top-right corner. It is never shown on USB power or while charging, and can be turned off.
 
-**Firmware updates**: the frame checks GitHub for a new release once a day; install it from the **Firmware Update** card at the bottom of the web interface. With **Update firmware automatically** on (off by default), a sleeping frame installs a release on a scheduled wake after showing the next picture, but waits for a later day if the battery is below 3.6 V. Firmware that keeps crashing after an update is rolled back, and the frame won't install that version on its own again.
+**Firmware updates**
+
+Choose a release channel in the **Firmware Update (OTA)** card. **Stable** (the default) tracks published GitHub releases. **Dev** tracks the development build for your board in the [web flasher](https://aitjcize.github.io/esp32-photoframe/#flash) and may be unstable. Changing the channel saves your preference and clears the previous offer. Select **Check**, then **Install** to update now.
+
+**Update firmware automatically** is off by default. When enabled, the frame checks the selected channel daily. A sleeping frame installs after showing its next picture on a scheduled wake. If the battery is below 3.6 V, it waits for a later day. To return from a Dev build to Stable, select **Stable** and use **Check** and **Install**. The frame rolls back firmware that repeatedly crashes and skips that build on automatic updates.
 
 ## AI Image Generation 🤖
 

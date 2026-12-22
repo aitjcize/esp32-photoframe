@@ -36,12 +36,14 @@
 #include "ha_integration.h"
 #include "heap_watch.h"
 #include "http_auth.h"
+#include "http_header.h"
 #include "http_upload.h"
 #include "image_processor.h"
 #include "image_routes.h"
 #include "lwip/sockets.h"
 #include "nvs_flash.h"
 #include "ota_manager.h"
+#include "ota_policy.h"
 #include "panel_store.h"
 #include "periodic_tasks.h"
 #include "pin_store.h"
@@ -148,20 +150,6 @@ static auth_result_t http_auth_check(httpd_req_t *req, int64_t *retry_after_ms)
         ESP_LOGW(TAG, "Wrong device password from a client");
     }
     return ok ? AUTH_OK : AUTH_DENIED;
-}
-
-// Copy a request header into buf. Returns false when the request has none; one
-// too long for buf comes back empty, which neither check accepts.
-static bool get_header(httpd_req_t *req, const char *name, char *buf, size_t size)
-{
-    size_t len = httpd_req_get_hdr_value_len(req, name);
-    if (len == 0) {
-        return false;
-    }
-    if (len >= size || httpd_req_get_hdr_value_str(req, name, buf, size) != ESP_OK) {
-        buf[0] = '\0';
-    }
-    return true;
 }
 
 // Refuse requests a web page made rather than the owner (DNS rebinding or a
@@ -1982,9 +1970,14 @@ static esp_err_t ota_status_handler(httpd_req_t *req)
     cJSON_AddStringToObject(response, "state", state_str);
     cJSON_AddStringToObject(response, "current_version", status.current_version);
     cJSON_AddStringToObject(response, "latest_version", status.latest_version);
+    cJSON_AddStringToObject(response, "channel", status.dev_channel ? "dev" : "stable");
     cJSON_AddNumberToObject(response, "progress_percent", status.progress_percent);
     if (status.rolled_back_version[0] != '\0') {
         cJSON_AddStringToObject(response, "rolled_back_version", status.rolled_back_version);
+    }
+    if (status.other_rolled_back_version[0]) {
+        cJSON_AddStringToObject(response, "other_rolled_back_version",
+                                status.other_rolled_back_version);
     }
 
     if (status.error_message[0] != '\0') {
@@ -2064,7 +2057,11 @@ static esp_err_t ota_upload_handler(httpd_req_t *req)
 static esp_err_t ota_update_handler(httpd_req_t *req)
 {
     if (req->method == HTTP_POST) {
-        esp_err_t err = ota_start_update();
+        char channel[8], version[32];
+        bool has_channel = get_header(req, "X-OTA-Channel", channel, sizeof(channel));
+        bool has_version = get_header(req, "X-OTA-Version", version, sizeof(version));
+        esp_err_t err =
+            ota_start_update(has_channel ? channel : NULL, has_version ? version : NULL);
 
         cJSON *response = cJSON_CreateObject();
         if (err == ESP_OK) {
@@ -2075,8 +2072,9 @@ static esp_err_t ota_update_handler(httpd_req_t *req)
             cJSON_AddStringToObject(response, "message", kOnTrialMessage);
         } else if (err == ESP_ERR_INVALID_STATE) {
             cJSON_AddStringToObject(response, "status", "error");
-            cJSON_AddStringToObject(response, "message",
-                                    "No update available or update already in progress");
+            cJSON_AddStringToObject(
+                response, "message",
+                "No matching update available or update in progress. Check again.");
         } else {
             cJSON_AddStringToObject(response, "status", "error");
             cJSON_AddStringToObject(response, "message", "Failed to start OTA update");
@@ -2354,6 +2352,32 @@ static char *recv_settings_body(httpd_req_t *req)
     }
     buf[received] = '\0';
     return buf;
+}
+
+// Keep firmware channel changes out of remote photo configuration payloads.
+static esp_err_t ota_channel_handler(httpd_req_t *req)
+{
+    char *body = recv_settings_body(req);
+    if (!body) {
+        return ESP_FAIL;
+    }
+    bool dev;
+    bool valid = ota_parse_channel(body, req->content_len, &dev);
+    free(body);
+    if (!valid) {
+        send_json_error(req, "400 Bad Request", "channel must be stable or dev");
+        return ESP_OK;
+    }
+    esp_err_t err = ota_set_channel(dev);
+    if (err == ESP_ERR_INVALID_STATE) {
+        send_json_error(req, "409 Conflict", "Firmware check or install in progress");
+    } else if (err != ESP_OK) {
+        send_json_error(req, "500 Internal Server Error", "Could not save release channel");
+    } else {
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"success\"}");
+    }
+    return ESP_OK;
 }
 
 static esp_err_t processing_settings_handler(httpd_req_t *req)
@@ -2711,6 +2735,7 @@ esp_err_t http_server_init(void)
         register_uri("/api/time/sync", HTTP_POST, time_sync_handler);
 
         register_uri("/api/ota/status", HTTP_GET, ota_status_handler);
+        register_uri("/api/ota/channel", HTTP_PUT, ota_channel_handler);
 
         register_uri("/api/ota/check", HTTP_POST, ota_check_handler);
 

@@ -8,6 +8,24 @@
 // host-tested: which release asset to install, whether a check installs on
 // its own, and what a boot does with firmware on trial.
 
+// Accept a single channel field. cJSON otherwise truncates escaped NULs.
+bool ota_parse_channel(const char *body, size_t length, bool *dev);
+
+typedef struct {
+    const char *channel;
+    const char *version;
+    uint32_t generation;
+} ota_target_t;
+
+// The UI supplies both fields, legacy callers neither. HA captures a generation
+// before asking for an install so even switching away and back cancels it.
+bool ota_target_matches(const ota_target_t *target, bool dev, const char *latest,
+                        uint32_t generation);
+
+// The ESP app descriptor stores each string in a fixed 32-byte field.
+bool ota_image_matches(const char *project, const char *version, const char *expected_project,
+                       const char *expected_version);
+
 // From GitHub's /releases/latest JSON: the release's tag into version and the
 // https:// download address of this board's OTA binary
 // (esp32-photoframe-<board_name>.bin) into url. False when either is
@@ -15,11 +33,19 @@
 bool ota_release_parse(const char *json, const char *board_name, char *version, size_t version_len,
                        char *url, size_t url_len);
 
-// Whether a check that found `latest` (cmp: version_compare(current, latest))
-// installs it without asking: only an automatic check, with automatic
-// updates on, of a newer release this frame hasn't rolled back from, and
-// never over a development build, which someone flashed on purpose
-bool ota_should_auto_install(bool automatic_check, const char *current, int cmp,
+// The web flasher's Dev manifest contains several flash parts. OTA can
+// install only this board's application at the project's fixed app offset.
+#define OTA_PAGES_URL "https://aitjcize.github.io/esp32-photoframe/"
+bool ota_dev_parse(const char *json, const char *board, char *version, size_t version_len,
+                   char *url, size_t url_len);
+
+// A Dev hash identifies an image but doesn't order it. A tag deployment
+// may publish the same release binary to both channels.
+bool ota_update_available(bool dev_channel, const char *current, const char *latest);
+
+// Only an automatic check with auto-update enabled may install. Stable
+// never automatically replaces a test build flashed by hand.
+bool ota_should_auto_install(bool automatic_check, const char *current, bool dev_channel,
                              bool auto_update_enabled, const char *latest,
                              const char *rolled_back_version);
 

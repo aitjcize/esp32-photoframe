@@ -10,6 +10,44 @@
 
 static const char *TAG = "ota_manager";
 
+bool ota_parse_channel(const char *body, size_t length, bool *dev)
+{
+    if (strlen(body) != length || strstr(body, "\\u0000")) {
+        return false;
+    }
+    cJSON *json = cJSON_ParseWithOpts(body, NULL, true);
+    const char *channel = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(json, "channel"));
+    bool valid = cJSON_IsObject(json) && cJSON_GetArraySize(json) == 1 && channel &&
+                 (!strcmp(channel, "stable") || !strcmp(channel, "dev"));
+    if (valid) {
+        *dev = !strcmp(channel, "dev");
+    }
+    cJSON_Delete(json);
+    return valid;
+}
+
+bool ota_target_matches(const ota_target_t *target, bool dev, const char *latest,
+                        uint32_t generation)
+{
+    if (!target) {
+        return true;
+    }
+    if (target->generation && target->generation != generation) {
+        return false;
+    }
+    if (!target->channel && !target->version) {
+        return true;
+    }
+    return target->channel && target->version && target->version[0] &&
+           !strcmp(target->channel, dev ? "dev" : "stable") && !strcmp(target->version, latest);
+}
+
+bool ota_image_matches(const char *project, const char *version, const char *expected_project,
+                       const char *expected_version)
+{
+    return !strncmp(project, expected_project, 32) && !strncmp(version, expected_version, 32);
+}
+
 bool ota_release_parse(const char *json_text, const char *board_name, char *latest_version,
                        size_t version_len, char *download_url, size_t url_len)
 {
@@ -72,15 +110,84 @@ bool ota_release_parse(const char *json_text, const char *board_name, char *late
     return true;
 }
 
-bool ota_should_auto_install(bool automatic_check, const char *current, int cmp,
+static bool dev_manifest_version(const char *version)
+{
+    if (version_is_dev(version)) {
+        const char *hash = version + 4;
+        size_t n = strspn(hash, "0123456789abcdef");
+        return n >= 7 && hash[n] == '\0';
+    }
+    // On a tag build the web flasher serves a release on both channels.
+    if (*version++ != 'v') {
+        return false;
+    }
+    for (int i = 0; i < 3; ++i) {
+        size_t n = strspn(version, "0123456789");
+        if (!n || n > 9) {
+            return false;
+        }
+        version += n;
+        if (i != 2 && *version++ != '.') {
+            return false;
+        }
+    }
+    return *version == '\0';
+}
+
+bool ota_dev_parse(const char *json, const char *board, char *version, size_t version_len,
+                   char *url, size_t url_len)
+{
+    char app[96];
+    int len = snprintf(app, sizeof(app), "photoframe-firmware-%s-dev-app.bin", board);
+    if (len < 0 || (size_t) len >= sizeof(app)) {
+        return false;
+    }
+
+    cJSON *root = cJSON_Parse(json);
+    const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "version"));
+    const cJSON *builds = cJSON_GetObjectItemCaseSensitive(root, "builds");
+    bool found = false;
+    if (name && strlen(name) < version_len && dev_manifest_version(name) && cJSON_IsArray(builds) &&
+        cJSON_GetArraySize(builds) == 1) {
+        const cJSON *parts =
+            cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(builds, 0), "parts");
+        const cJSON *part;
+        cJSON_ArrayForEach(part, parts)
+        {
+            const char *path = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(part, "path"));
+            const cJSON *offset = cJSON_GetObjectItemCaseSensitive(part, "offset");
+            if (path && strcmp(path, app) == 0 && cJSON_IsNumber(offset) &&
+                offset->valuedouble == 0x20000) {
+                // Never follow arbitrary paths supplied by a manifest.
+                len = snprintf(url, url_len, OTA_PAGES_URL "%s/%s", board, app);
+                found = len > 0 && (size_t) len < url_len;
+                if (found) {
+                    memcpy(version, name, strlen(name) + 1);
+                }
+                break;
+            }
+        }
+    }
+    cJSON_Delete(root);
+    return found;
+}
+
+bool ota_update_available(bool dev_channel, const char *current, const char *latest)
+{
+    if (version_is_dev(latest)) {
+        return dev_channel && strcmp(current, latest) != 0;
+    }
+    return latest[0] && version_compare(current, latest) < 0;
+}
+
+bool ota_should_auto_install(bool automatic_check, const char *current, bool dev_channel,
                              bool auto_update_enabled, const char *latest_version,
                              const char *rolled_back_version)
 {
-    // Only the daily (or boot) check installs; a user's "Check" offers Install instead
-    bool auto_install = automatic_check && cmp < 0 && auto_update_enabled;
-    if (auto_install && version_is_dev(current)) {
-        // Every release counts as newer than a dev build, so this would replace a
-        // test build at its first boot
+    bool auto_install = automatic_check && auto_update_enabled &&
+                        ota_update_available(dev_channel, current, latest_version);
+    if (auto_install && !dev_channel && version_is_dev(current)) {
+        // A Stable check must not replace a developer's test build at first boot.
         ESP_LOGI(TAG, "Not installing %s automatically over development build %s", latest_version,
                  current);
         auto_install = false;
@@ -106,7 +213,9 @@ bool ota_battery_voltage_allows_auto_update(int mv)
 
 bool ota_rolled_back_is_stale(const char *current_version, const char *rolled_back_version)
 {
-    return version_compare(current_version, rolled_back_version) > 0;
+    // A stable boot after a failed Dev trial must remember the bad hash.
+    return !version_is_dev(rolled_back_version) &&
+           version_compare(current_version, rolled_back_version) > 0;
 }
 
 ota_trial_action_t ota_trial_decide(const char *running_label, const char *current,

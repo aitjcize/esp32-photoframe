@@ -509,6 +509,12 @@ firmware_test(
   SOURCES test_ota_policy.cpp ../main/ota_policy.c ../main/version.c
 )
 
+firmware_test(
+  ota_store_test
+  SOURCES test_ota_store.cpp ../main/ota_store.c ../main/ota_policy.c ../main/version.c
+          stubs/fake_nvs.cpp
+)
+
 # What a boot writes for firmware on trial, and when (specs/ota)
 firmware_test(
   ota_trial_test

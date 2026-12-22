@@ -27,6 +27,7 @@
 #include "http_upload.h"
 #include "nvs.h"
 #include "ota_policy.h"
+#include "ota_store.h"
 #include "ota_trial.h"
 #include "ota_wake.h"
 #include "periodic_tasks.h"
@@ -36,8 +37,6 @@
 
 static const char *TAG = "ota_manager";
 #define OTA_NVS_NAMESPACE "ota"
-#define OTA_NVS_LATEST_VERSION_KEY "latest_ver"
-#define OTA_NVS_STATE_KEY "state"
 // Set by a scheduled wake that installed an update and restarts into it
 #define OTA_NVS_SLEEP_AFTER_KEY "sleep_after"
 #define OTA_CHECK_INTERVAL_SECONDS (24 * 60 * 60)
@@ -61,10 +60,11 @@ static char firmware_url[256] = "";
 // A scheduled wake from deep sleep (ota_defer_to_wake): the wake decides when
 // to install and sleeps after it instead of restarting.
 static bool s_wake_mode = false;
-// The automatic check of this wake found a release to install
-static volatile bool s_wake_update_pending = false;
+// Tied to the current offer, consumed under ota_status_mutex by reserve().
+static bool s_auto_pending = false;
 // Home Assistant asked this wake to install the latest release (ota_request_install)
-static bool s_install_requested = false;
+static uint32_t s_requested_generation;
+static uint32_t s_channel_generation = 1;
 // Under ota_status_mutex: a wake that gives up cancels the install unless it is
 // finishing, and a finishing install always completes, so the boot partition
 // never changes behind a wake's back
@@ -78,8 +78,7 @@ static bool s_installs_closed = false;
 static volatile bool s_installed = false;
 static esp_timer_handle_t s_trial_timer = NULL;
 
-static void ota_save_status_to_nvs(void);
-static void ota_load_status_from_nvs(void);
+static esp_err_t start_update(bool automatic, const ota_target_t *target);
 static esp_err_t ota_check_periodic_callback(void);
 
 static void set_ota_state(ota_state_t state, const char *error_msg)
@@ -132,15 +131,15 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
 // stops a runaway read.
 #define GITHUB_RESPONSE_MAX_LEN (256 * 1024)
 
-static esp_err_t fetch_github_release_info(char *latest_version, size_t version_len,
-                                           char *download_url, size_t url_len)
+static esp_err_t fetch_release_info(bool dev, char *latest_version, size_t version_len,
+                                    char *download_url, size_t url_len)
 {
     esp_err_t err = ESP_FAIL;
     char *response_buffer = NULL;
     int response_len = 0;
 
     esp_http_client_config_t config = {
-        .url = GITHUB_API_URL,
+        .url = dev ? OTA_PAGES_URL BOARD_HAL_NAME "/manifest-dev.json" : GITHUB_API_URL,
         .event_handler = http_event_handler,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .timeout_ms = 10000,
@@ -178,7 +177,7 @@ static esp_err_t fetch_github_release_info(char *latest_version, size_t version_
         goto cleanup;
     }
 
-    if (content_length >= INT_MAX) {
+    if (content_length > GITHUB_RESPONSE_MAX_LEN) {
         ESP_LOGE(TAG, "Content length overflow: %lld", (long long) content_length);
         err = ESP_FAIL;
         goto cleanup;
@@ -193,7 +192,7 @@ static esp_err_t fetch_github_release_info(char *latest_version, size_t version_
         }
 
         response_len = esp_http_client_read_response(client, response_buffer, (int) content_length);
-        if (response_len <= 0) {
+        if (response_len != content_length) {
             ESP_LOGE(TAG, "Failed to read response");
             err = ESP_FAIL;
             goto cleanup;
@@ -248,8 +247,8 @@ static esp_err_t fetch_github_release_info(char *latest_version, size_t version_
     ESP_LOGI(TAG, "Release metadata: %d bytes%s", response_len,
              content_length == 0 ? " (chunked)" : "");
 
-    if (!ota_release_parse(response_buffer, BOARD_HAL_NAME, latest_version, version_len,
-                           download_url, url_len)) {
+    if (!(dev ? ota_dev_parse : ota_release_parse)(response_buffer, BOARD_HAL_NAME, latest_version,
+                                                   version_len, download_url, url_len)) {
         err = ESP_FAIL;
         goto cleanup;
     }
@@ -276,7 +275,7 @@ static bool ota_busy(void)
 
 // Atomically move to a busy state if nothing is running, so two callers can't
 // both start an install.
-static bool reserve(ota_state_t busy_state)
+static bool reserve(ota_state_t busy_state, bool automatic, const ota_target_t *target)
 {
     bool reserved = false;
     if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
@@ -284,7 +283,14 @@ static bool reserve(ota_state_t busy_state)
         // needs a release a check found, an upload doesn't
         if (!ota_busy() && !s_installed &&
             ota_wake_admits(busy_state == OTA_STATE_CHECKING, s_installs_closed) &&
+            (!automatic || s_auto_pending) &&
+            ota_target_matches(target, ota_status.dev_channel, ota_status.latest_version,
+                               s_channel_generation) &&
             (busy_state != OTA_STATE_DOWNLOADING || update_available)) {
+            s_auto_pending = false;
+            if (busy_state == OTA_STATE_CHECKING) {
+                update_available = false;
+            }
             ota_status.state = busy_state;
             ota_status.error_message[0] = '\0';
             if (busy_state != OTA_STATE_CHECKING) {
@@ -295,6 +301,17 @@ static bool reserve(ota_state_t busy_state)
         xSemaphoreGive(ota_status_mutex);
     }
     return reserved;
+}
+
+// File uploads can fail independently of the selected channel.
+static void refresh_rollback(void)
+{
+    const char *release = ota_trial_rolled_back(false);
+    const char *dev = ota_trial_rolled_back(true);
+    snprintf(ota_status.rolled_back_version, sizeof(ota_status.rolled_back_version), "%s",
+             release[0] ? release : dev);
+    snprintf(ota_status.other_rolled_back_version, sizeof(ota_status.other_rolled_back_version),
+             "%s", release[0] ? dev : "");
 }
 
 // An unattended install skips a frame running on a low battery; the next
@@ -318,50 +335,37 @@ static void ota_check_task(void *pvParameter)
     char latest_version[32] = {0};
     char download_url[256] = {0};
 
-    esp_err_t err = fetch_github_release_info(latest_version, sizeof(latest_version), download_url,
-                                              sizeof(download_url));
+    const bool dev = ota_status.dev_channel;
+    esp_err_t err = fetch_release_info(dev, latest_version, sizeof(latest_version), download_url,
+                                       sizeof(download_url));
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to fetch release info");
-        set_ota_state(OTA_STATE_ERROR, "Failed to check for updates");
+        set_ota_state(OTA_STATE_ERROR,
+                      dev ? "Failed to check for Dev firmware" : "Failed to check for updates");
         vTaskDelete(NULL);
         return;
     }
 
-    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
-        snprintf(ota_status.latest_version, sizeof(ota_status.latest_version), "%s",
-                 latest_version);
-        xSemaphoreGive(ota_status_mutex);
-    }
+    xSemaphoreTake(ota_status_mutex, portMAX_DELAY);
+    snprintf(ota_status.latest_version, sizeof(ota_status.latest_version), "%s", latest_version);
     snprintf(firmware_url, sizeof(firmware_url), "%s", download_url);
-
-    int cmp = version_compare(ota_status.current_version, latest_version);
-
-    bool auto_install = ota_should_auto_install(
-        (flags & OTA_CHECK_AUTOMATIC) != 0, ota_status.current_version, cmp,
-        config_manager_get_auto_update(), latest_version, ota_status.rolled_back_version);
-    if (auto_install && s_wake_mode) {
-        // Set before the state leaves CHECKING, which is what the wake waits
-        // on; it installs after rotating (ota_wake_start_pending_update)
-        s_wake_update_pending = true;
+    update_available = ota_update_available(dev, ota_status.current_version, latest_version);
+    const bool auto_install = ota_trial_should_auto_install(
+        (flags & OTA_CHECK_AUTOMATIC) != 0, ota_status.current_version, dev,
+        config_manager_get_auto_update(), latest_version);
+    s_auto_pending = auto_install;
+    ota_status.state = update_available ? OTA_STATE_UPDATE_AVAILABLE : OTA_STATE_IDLE;
+    ESP_LOGI(TAG, "%s channel: %s (%s)", dev ? "Dev" : "Stable", latest_version,
+             update_available ? "update available" : "up to date");
+    if (ota_store_save_offer(&ota_status) != ESP_OK) {
+        ESP_LOGW(TAG, "Could not save OTA check result");
     }
-
-    if (cmp < 0) {
-        ESP_LOGI(TAG, "Update available: %s -> %s", ota_status.current_version, latest_version);
-        update_available = true;
-        set_ota_state(OTA_STATE_UPDATE_AVAILABLE, NULL);
-    } else {
-        ESP_LOGI(TAG, "Already on latest version: %s", ota_status.current_version);
-        update_available = false;
-        set_ota_state(OTA_STATE_IDLE, NULL);
-    }
-
+    xSemaphoreGive(ota_status_mutex);
     ota_update_last_check_time();
-    ota_save_status_to_nvs();
 
     if (auto_install && !s_wake_mode && battery_allows_auto_update()) {
-        ESP_LOGI(TAG, "Installing %s automatically", latest_version);
-        ota_start_update();
+        start_update(true, NULL);
     }
 
     vTaskDelete(NULL);
@@ -460,8 +464,7 @@ void ota_mark_healthy(void)
     if (ota_trial_mark_healthy(ota_status.current_version)) {
         ESP_LOGI(TAG, "Firmware %s is healthy", ota_status.current_version);
     }
-    snprintf(ota_status.rolled_back_version, sizeof(ota_status.rolled_back_version), "%s",
-             ota_trial_rolled_back());
+    refresh_rollback();
     xSemaphoreGive(ota_status_mutex);
 }
 
@@ -523,6 +526,21 @@ static void ota_update_task(void *pvParameter)
         set_ota_state(OTA_STATE_ERROR, "Failed to start OTA update");
         vTaskDelete(NULL);
         return;
+    }
+
+    if (ota_status.dev_channel) {
+        // Pages replaces the same URL on every deploy. Never put a different
+        // build on trial under the version the owner checked.
+        esp_app_desc_t image;
+        if (esp_https_ota_get_img_desc(https_ota_handle, &image) != ESP_OK ||
+            !ota_image_matches(image.project_name, image.version,
+                               esp_app_get_description()->project_name,
+                               ota_status.latest_version)) {
+            esp_https_ota_abort(https_ota_handle);
+            set_ota_state(OTA_STATE_ERROR, "Dev build changed or invalid. Check again.");
+            vTaskDelete(NULL);
+            return;
+        }
     }
 
     int image_size = esp_https_ota_get_image_size(https_ota_handle);
@@ -644,11 +662,10 @@ esp_err_t ota_manager_init(void)
 
     ESP_LOGI(TAG, "Current firmware version: %s", ota_status.current_version);
 
-    ota_load_status_from_nvs();
+    ota_store_load(&ota_status);
 
     // ota_trial_on_boot() ran at the start of app_main
-    snprintf(ota_status.rolled_back_version, sizeof(ota_status.rolled_back_version), "%s",
-             ota_trial_rolled_back());
+    refresh_rollback();
     if (ota_trial_awaits_health(ota_status.current_version)) {
         const esp_timer_create_args_t args = {.callback = trial_timer_cb, .name = "ota_trial"};
         if (esp_timer_create(&args, &s_trial_timer) == ESP_OK) {
@@ -677,11 +694,10 @@ esp_err_t ota_manager_init(void)
 static esp_err_t start_check(uint32_t flags)
 {
     // Reserved before the task runs so a caller polling the state sees the check
-    if (!reserve(OTA_STATE_CHECKING)) {
+    if (!reserve(OTA_STATE_CHECKING, false, NULL)) {
         return ESP_ERR_INVALID_STATE;
     }
 
-    update_available = false;
     if (xTaskCreate(&ota_check_task, "ota_check_task", 12288, (void *) (uintptr_t) flags, 5,
                     NULL) != pdPASS) {
         set_ota_state(OTA_STATE_ERROR, "Failed to check for updates");
@@ -743,7 +759,13 @@ esp_err_t ota_check_for_update(bool *update_available_out, int timeout)
     return ESP_OK;
 }
 
-esp_err_t ota_start_update(void)
+esp_err_t ota_start_update(const char *channel, const char *version)
+{
+    const ota_target_t target = {.channel = channel, .version = version};
+    return start_update(false, &target);
+}
+
+static esp_err_t start_update(bool automatic, const ota_target_t *target)
 {
     // Refused while a check is still writing firmware_url; reserved before the
     // task runs so ota_wait_for_install() sees the install at once
@@ -751,7 +773,7 @@ esp_err_t ota_start_update(void)
         ESP_LOGW(TAG, "Not installing while firmware %s is on trial", ota_status.current_version);
         return ESP_ERR_NOT_FINISHED;
     }
-    if (!reserve(OTA_STATE_DOWNLOADING)) {
+    if (!reserve(OTA_STATE_DOWNLOADING, automatic, target)) {
         ESP_LOGW(TAG, "No update available, or a check or update is already running");
         return ESP_ERR_INVALID_STATE;
     }
@@ -812,7 +834,7 @@ esp_err_t ota_install_upload(int (*recv)(void *, char *, size_t), void *ctx, siz
         *error = kOnTrialMessage;
         return ESP_ERR_NOT_FINISHED;
     }
-    if (!reserve(OTA_STATE_INSTALLING)) {
+    if (!reserve(OTA_STATE_INSTALLING, false, NULL)) {
         *error = "A firmware check or update is already running";
         return ESP_ERR_INVALID_STATE;
     }
@@ -955,6 +977,32 @@ out:
     return ESP_OK;
 }
 
+esp_err_t ota_set_channel(bool dev)
+{
+    if (!ota_status_mutex || xSemaphoreTake(ota_status_mutex, portMAX_DELAY) != pdTRUE) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = ESP_OK;
+    if (ota_busy() || s_installed) {
+        err = ESP_ERR_INVALID_STATE;
+    } else if (dev != ota_status.dev_channel) {
+        err = ota_store_switch(dev);
+        if (err == ESP_OK) {
+            s_channel_generation++;
+            ota_status.dev_channel = dev;
+            ota_status.latest_version[0] = '\0';
+            ota_status.error_message[0] = '\0';
+            ota_status.progress_percent = 0;
+            ota_status.state = OTA_STATE_IDLE;
+            firmware_url[0] = '\0';
+            update_available = false;
+            s_auto_pending = false;
+        }
+    }
+    xSemaphoreGive(ota_status_mutex);
+    return err;
+}
+
 void ota_get_status(ota_status_t *status)
 {
     if (status && ota_status_mutex) {
@@ -1003,8 +1051,21 @@ void ota_defer_to_wake(void)
     s_wake_mode = true;
 }
 
-esp_err_t ota_install_latest(void)
+uint32_t ota_channel_generation(void)
 {
+    if (!ota_status_mutex || xSemaphoreTake(ota_status_mutex, portMAX_DELAY) != pdTRUE) {
+        return 0;
+    }
+    uint32_t generation = s_channel_generation;
+    xSemaphoreGive(ota_status_mutex);
+    return generation;
+}
+
+esp_err_t ota_install_latest(uint32_t generation)
+{
+    if (!generation || generation != ota_channel_generation()) {
+        return ESP_ERR_INVALID_STATE;
+    }
     // A second check can't start alongside one already running
     for (int i = 0; i < OTA_REQUESTED_CHECK_WAIT_SEC && ota_status.state == OTA_STATE_CHECKING;
          i++) {
@@ -1024,12 +1085,13 @@ esp_err_t ota_install_latest(void)
         }
     }
     ESP_LOGI(TAG, "Installing %s as requested", ota_status.latest_version);
-    return ota_start_update();
+    const ota_target_t target = {.generation = generation};
+    return start_update(false, &target);
 }
 
-void ota_request_install(void)
+void ota_request_install(uint32_t generation)
 {
-    s_install_requested = true;
+    s_requested_generation = generation;
 }
 
 bool ota_wake_start_pending_update(void)
@@ -1037,22 +1099,23 @@ bool ota_wake_start_pending_update(void)
     for (int i = 0; i < OTA_WAKE_CHECK_WAIT_SEC && ota_status.state == OTA_STATE_CHECKING; i++) {
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
-    if (s_install_requested) {
+    if (s_requested_generation) {
         // Like a web UI install: no auto_update, battery or rolled-back check
-        s_install_requested = false;
-        s_wake_update_pending = false;
-        return ota_install_latest() == ESP_OK;
+        uint32_t generation = s_requested_generation;
+        s_requested_generation = 0;
+        return ota_install_latest(generation) == ESP_OK;
     }
-    if (!s_wake_update_pending) {
+    xSemaphoreTake(ota_status_mutex, portMAX_DELAY);
+    bool pending = s_auto_pending;
+    xSemaphoreGive(ota_status_mutex);
+    if (!pending) {
         return false;
     }
-    s_wake_update_pending = false;
     // The rotation's config payload or HA may have turned it off since the check
     if (!config_manager_get_auto_update() || !battery_allows_auto_update()) {
         return false;
     }
-    ESP_LOGI(TAG, "Installing %s automatically", ota_status.latest_version);
-    return ota_start_update() == ESP_OK;
+    return start_update(true, NULL) == ESP_OK;
 }
 
 void ota_restart_if_installed(void)
@@ -1137,71 +1200,4 @@ void ota_wait_for_install(int max_sec)
     while (ota_status.state == OTA_STATE_DOWNLOADING || ota_status.state == OTA_STATE_INSTALLING) {
         vTaskDelay(pdMS_TO_TICKS(100));
     }
-}
-
-static void ota_save_status_to_nvs(void)
-{
-    nvs_handle_t nvs_handle;
-    esp_err_t err = nvs_open(OTA_NVS_NAMESPACE, NVS_READWRITE, &nvs_handle);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to open NVS for saving OTA status: %s", esp_err_to_name(err));
-        return;
-    }
-
-    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
-        err = nvs_set_str(nvs_handle, OTA_NVS_LATEST_VERSION_KEY, ota_status.latest_version);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "Failed to save latest_version to NVS: %s", esp_err_to_name(err));
-        }
-
-        // The check's result, not the live state (a wake may already be
-        // installing): a busy state restored at boot would refuse every later
-        // check and install
-        const ota_state_t result = update_available ? OTA_STATE_UPDATE_AVAILABLE : OTA_STATE_IDLE;
-        err = nvs_set_u8(nvs_handle, OTA_NVS_STATE_KEY, (uint8_t) result);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "Failed to save state to NVS: %s", esp_err_to_name(err));
-        }
-
-        xSemaphoreGive(ota_status_mutex);
-    }
-
-    nvs_commit(nvs_handle);
-    nvs_close(nvs_handle);
-}
-
-static void ota_load_status_from_nvs(void)
-{
-    ota_status.latest_version[0] = '\0';
-    ota_status.state = OTA_STATE_IDLE;
-
-    nvs_handle_t nvs_handle;
-    esp_err_t err = nvs_open(OTA_NVS_NAMESPACE, NVS_READONLY, &nvs_handle);
-    if (err != ESP_OK) {
-        ESP_LOGI(TAG, "No saved OTA status in NVS (first boot or cleared), using defaults");
-        return;
-    }
-
-    size_t required_size = sizeof(ota_status.latest_version);
-    err = nvs_get_str(nvs_handle, OTA_NVS_LATEST_VERSION_KEY, ota_status.latest_version,
-                      &required_size);
-    if (err != ESP_OK) {
-        ota_status.latest_version[0] = '\0';
-    }
-
-    uint8_t saved_state = 0;
-    err = nvs_get_u8(nvs_handle, OTA_NVS_STATE_KEY, &saved_state);
-    if (err == ESP_OK) {
-        ota_status.state = (ota_state_t) saved_state;
-    } else {
-        ota_status.state = OTA_STATE_IDLE;
-    }
-    // Only a check's result survives a reboot (an older firmware could save a
-    // busy state), and the update it announced may be the firmware now running
-    if (ota_status.state != OTA_STATE_UPDATE_AVAILABLE ||
-        version_compare(ota_status.current_version, ota_status.latest_version) >= 0) {
-        ota_status.state = OTA_STATE_IDLE;
-    }
-
-    nvs_close(nvs_handle);
 }
