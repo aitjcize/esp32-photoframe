@@ -7,6 +7,25 @@
 - Tests never call real third-party services; use fakes and local test servers.
 - Run the tests below, and the format check, before committing.
 
+## Keep settings and NVS keys in the same order
+
+- Insert each setting in its group and keep the same relative order within each group wherever it appears. Follow the NVS section of `main/config.h` for the order.
+  1. General
+  2. Network (NTP, IP, DNS, then Wi-Fi)
+  3. Device API password
+  4. Auto Rotate
+  5. Auto Rotate - storage
+  6. Auto Rotate - URL
+  7. Home Assistant
+  8. AI API Keys
+  9. Power
+  10. Firmware updates (channel, then automatic updates)
+  11. Debugging
+  12. Config sync
+- Check sizes, defaults and NVS key definitions in `main/config.h`, accessor declarations in `main/config_manager.h`, and static variables, initialization loads and accessor definitions in `main/config_manager.c`. For settings exposed through `/api/config`, match that order in `main/config_apply.c` and the GET handler in `main/http_server.c`.
+- Preserve existing NVS namespaces, key names, value types and the write order needed for recovery after power loss. Keep internal state such as cached OTA offers, trial records and rollback markers in the owning module.
+- For example, `ota/dev_channel` and `photoframe/auto_update` belong together under Firmware updates. Change the channel through `ota_set_channel()` so OTA clears the destination's cached offer under the same lock before switching. Keep channel changes out of generic config writes.
+
 ## TLA+ models stay in sync with the code
 
 - `specs/` models the firmware logic where the order of flash writes and resets matters (`specs/README.md`): today the OTA update, trial and rollback (`main/ota_manager.c`, `main/ota_trial.c`, `main/ota_policy.c`, `main/ota_wake.c`), and Wi-Fi setup with the STA / hotspot modes (`main/wifi_store.c`, `config_manager_set_wifi_credentials`, the setup and hotspot paths in `main/main.c`, `main/wifi_provisioning.c` and the mode switch in `main/http_server.c`), the station link's reconnects (`main/wifi_manager.c`, `main/wifi_retry_policy.c`), the current-image files (`main/display_flow.c`, `display_received_image` in `main/http_server.c`, the link in `main/display_manager.c`), and the rotation schedules, pinned certificates and image ETag in NVS with their copies for older firmware (`main/config_manager.c`, the save in `main/config_apply.c`, the fetch in `main/utils.c`).
