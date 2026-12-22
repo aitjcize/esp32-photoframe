@@ -638,6 +638,31 @@ async function performFactoryReset() {
 
             <PanelSelect />
 
+            <!-- Only a frame with a speaker reports a chime volume -->
+            <v-row v-if="settingsStore.deviceSettings.chimeVolume !== undefined">
+              <v-col cols="12" md="6">
+                <v-slider
+                  v-model="settingsStore.deviceSettings.chimeVolume"
+                  aria-labelledby="chime-volume-label"
+                  :min="0"
+                  :max="100"
+                  :step="5"
+                  thumb-label="always"
+                  color="primary"
+                  class="mt-6"
+                  hint="Played after a new picture when the server asks for it"
+                  persistent-hint
+                >
+                  <template #label>
+                    <v-label id="chime-volume-label" class="v-slider__label">Chime Volume</v-label>
+                  </template>
+                  <template #thumb-label="{ modelValue }">
+                    {{ modelValue ? `${modelValue}%` : "Off" }}
+                  </template>
+                </v-slider>
+              </v-col>
+            </v-row>
+
             <v-row>
               <v-col cols="12" md="6">
                 <v-text-field

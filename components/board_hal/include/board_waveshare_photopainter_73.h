@@ -43,6 +43,16 @@
 #define BOARD_HAL_LED_RED_PIN GPIO_NUM_45
 #define BOARD_HAL_LED_GREEN_PIN GPIO_NUM_42
 
+// Audio: ES8311 codec on the I2C bus above and an amplifier (pins from
+// Waveshare's own firmware for this board, xiaozhi-esp32
+// boards/waveshare-s3-PhotoPainter/config.h)
+#define BOARD_HAL_AUDIO_I2C_PORT 0
+#define BOARD_HAL_AUDIO_MCLK_PIN GPIO_NUM_14
+#define BOARD_HAL_AUDIO_BCLK_PIN GPIO_NUM_15
+#define BOARD_HAL_AUDIO_WS_PIN GPIO_NUM_16
+#define BOARD_HAL_AUDIO_DOUT_PIN GPIO_NUM_17
+#define BOARD_HAL_AUDIO_PA_PIN GPIO_NUM_7
+
 // Display Configuration
 #define BOARD_HAL_DISPLAY_ROTATION_DEG 180
 

@@ -10,6 +10,8 @@
 #include "board_hal.h"
 #include "cJSON.h"
 #include "cert_pin.h"
+#include "chime.h"
+#include "chime_policy.h"
 #include "color_palette.h"
 #include "config.h"
 #include "config_manager.h"
@@ -114,6 +116,18 @@ int utils_get_post_rotate_wait_sec(void)
     return post_rotate_wait_sec;
 }
 
+// X-Photoframe-Chime on the final response of this fetch, and whether the
+// picture it came with then reached the panel. Reset at the start of each fetch.
+static bool chime_header_seen = false;
+static bool chime_requested = false;
+
+bool utils_take_chime_request(void)
+{
+    bool requested = chime_requested;
+    chime_requested = false;
+    return requested;
+}
+
 typedef struct {
     download_sink_t *sink;
     long long free_bytes;  // storage free when the download began; -1 unknown
@@ -153,6 +167,7 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
         if (ctx->image_id) {
             ctx->image_id[0] = '\0';
         }
+        chime_header_seen = false;
         break;
     case HTTP_EVENT_ON_DATA:
         if (ctx->sink) {
@@ -210,6 +225,11 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
             }
             post_rotate_wait_sec = wait;
             ESP_LOGI(TAG, "Server requested post-rotate wait: %d s", wait);
+        } else if (strcasecmp(evt->header_key, "X-Photoframe-Chime") == 0) {
+            chime_header_seen = chime_header_requests(evt->header_value);
+            if (chime_header_seen) {
+                ESP_LOGI(TAG, "Server asks for the chime after this picture");
+            }
         } else if (strcasecmp(evt->header_key, "ETag") == 0) {
             if (ctx->etag) {
                 strncpy(ctx->etag, evt->header_value, HTTP_ETAG_MAX_LEN - 1);
@@ -234,6 +254,7 @@ static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigge
     const char *url = sched->url;
     // Set by the header on either a 200 or a 304
     post_rotate_wait_sec = 0;
+    chime_header_seen = false;
 
     const char *temp_upload_path = CURRENT_UPLOAD_PATH;
 
@@ -1052,6 +1073,7 @@ esp_err_t fetch_and_display_image_from_url(const schedule_t *sched, rotation_tri
     if (not_modified) {
         *not_modified = false;
     }
+    chime_requested = false;
     if (!url || !url[0]) {
         ESP_LOGW(TAG, "URL rotation mode, but no image URL is set");
         utils_set_last_fetch_error("No image URL set");
@@ -1127,6 +1149,8 @@ esp_err_t fetch_and_display_image_from_url(const schedule_t *sched, rotation_tri
         config_manager_set_image_etag(etag ? etag : "", fetched_url);
     }
     free(etag);
+    // Only a picture that reached the panel chimes; a 304 returned above
+    chime_requested = (shown == ESP_OK) && chime_header_seen;
     return shown;
 }
 
@@ -1165,6 +1189,12 @@ esp_err_t trigger_image_rotation_at(rotation_trigger_t trigger, time_t now)
         if (fetch_and_display_image_from_url(sched, trigger, &not_modified) == ESP_OK) {
             if (not_modified) {
                 ESP_LOGI(TAG, "Image unchanged on server, skipping display refresh");
+            }
+            // The panel has finished its refresh (the driver waits on BUSY);
+            // the chime plays before anything goes back to sleep
+            if (chime_should_play(utils_take_chime_request(), !not_modified,
+                                  config_manager_get_chime_volume())) {
+                chime_play();
             }
         } else {
             // Keep the current picture rather than a random fallback costing a full

@@ -1,0 +1,15 @@
+menu "Chime"
+
+    config HAS_AUDIO
+        # Visible so the option is always written to sdkconfig: the
+        # component manager reads it to decide whether to fetch
+        # esp_codec_dev, and a hidden bool that is off is left out
+        bool "Speaker behind an ES8311 codec"
+        default n
+        help
+            The board has a speaker behind an ES8311 codec on the board's I2C
+            bus (port 0) and I2S, with the BOARD_HAL_AUDIO_* pins in its
+            board header. Boards that have one select it; turning it on for
+            a board without those pins stops the build.
+
+endmenu

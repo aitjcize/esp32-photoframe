@@ -228,6 +228,21 @@ describe("saveDeviceSettings", () => {
     expect((await store.saveDeviceSettings()).message).toBe("No changes to save");
   });
 
+  it("knows and sends a chime volume only on a frame that reports one", async () => {
+    const silent = await loadedStore();
+    expect(silent.store.deviceSettings.chimeVolume).toBeUndefined();
+    expect((await silent.store.saveDeviceSettings()).message).toBe("No changes to save");
+
+    const { store, fetch } = await loadedStore(
+      { "PATCH /api/config": { status: "success" } },
+      { ...CONFIG, chime_volume: 0 }
+    );
+    expect(store.deviceSettings.chimeVolume).toBe(0);
+    store.deviceSettings.chimeVolume = 40;
+    await store.saveDeviceSettings();
+    expect(fetch.calls[0].body).toEqual({ chime_volume: 40 });
+  });
+
   it("doesn't send the defaults the form fills in for fields the frame left empty", async () => {
     const { store, fetch } = await loadedStore(
       { "PATCH /api/config": { status: "success" } },

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { gunzipSync, gzipSync } from "node:zlib";
 import {
   expect,
@@ -326,6 +327,86 @@ test.describe("rotation on the real frame @device", () => {
       }
     });
   }
+});
+
+// The chime a server asks for with X-Photoframe-Chime. The frame's debug log
+// tells what it did, so no microphone is needed: a new picture with the header
+// chimes once the panel has refreshed; the 304 for that picture doesn't, even
+// with the header. A board without a speaker only logs the ask.
+test.describe("the chime on the real frame @device", () => {
+  test("a new picture asking for it chimes, its 304 doesn't", async ({ frame }) => {
+    test.setTimeout(300_000);
+    test.skip(
+      pinAtRisk(original.config),
+      "the frame has an HTTPS source or a pin: its certificate couldn't be put back"
+    );
+    const info = await frame.get("/api/system-info");
+    test.skip(!info.sdcard_inserted && !info.has_flash_storage, "no storage for the debug log");
+    const jpeg = fixture("photo.jpg");
+    const etag = `"e2e-chime-${Date.now().toString(36)}"`;
+    const answered = [];
+    const server = createServer((req, res) => {
+      const headers = { ETag: etag, "X-Photoframe-Chime": "1" };
+      if (req.headers["if-none-match"] === etag) {
+        answered.push(304);
+        res.writeHead(304, headers).end();
+        return;
+      }
+      answered.push(200);
+      res.writeHead(200, { ...headers, "Content-Type": "image/jpeg" }).end(jpeg);
+    });
+    await new Promise((resolve) => server.listen(0, resolve));
+    const before = await frame.config();
+    // The log reaches storage in batches, at least every 5 s (FSYNC_TICK_INTERVAL)
+    const SYNC_MS = 6_000;
+    const logOnceItHas = async (line) => {
+      let log = "";
+      await expect
+        .poll(async () => (log = await (await frame.request.get("/api/debug/log")).text()), {
+          timeout: 30_000,
+        })
+        .toContain(line);
+      return log;
+    };
+    const rotate = async () => {
+      await frame.request.delete("/api/debug/log");
+      const res = await frame.request.post("/api/rotate", { timeout: 240_000 });
+      expect(await res.json()).toMatchObject({ status: "success" });
+    };
+    try {
+      const host = await localAddressFacing(new URL(FRAME_URL).hostname);
+      await frame.patchConfig({
+        rotation_mode: "url",
+        image_url: `http://${host}:${server.address().port}/chime.jpg`,
+        debug_log_enabled: true,
+        chime_volume: 20,
+      });
+
+      // The chime follows the refresh; the rotation answers once it has played
+      await rotate();
+      const speaker = before.chime_volume !== undefined;
+      const first = await logOnceItHas(
+        speaker ? "audio_chime: Playing" : "Server asks for the chime after this picture"
+      );
+      expect(first).toContain("Server asks for the chime after this picture");
+
+      // A chime here would be logged right after this line: one more sync
+      // would bring it in
+      await rotate();
+      await logOnceItHas("Image unchanged on server, skipping display refresh");
+      await new Promise((resolve) => setTimeout(resolve, SYNC_MS));
+      const second = await (await frame.request.get("/api/debug/log")).text();
+      expect(second).toContain("Server asks for the chime after this picture");
+      expect(second).not.toContain("audio_chime: Playing");
+      expect(answered).toEqual([200, 304]);
+    } finally {
+      await frame.patchConfig({
+        debug_log_enabled: before.debug_log_enabled,
+        chime_volume: before.chime_volume,
+      });
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
 });
 
 // A frame whose storage can't hold the next picture beside the one it shows

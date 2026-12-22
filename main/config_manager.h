@@ -258,6 +258,10 @@ int config_manager_get_low_battery_threshold(void);
 void config_manager_set_auto_update(bool enabled);
 bool config_manager_get_auto_update(void);
 
+// Chime volume 0..100 (0: no chime); out-of-range values are ignored
+void config_manager_set_chime_volume(int volume);
+int config_manager_get_chime_volume(void);
+
 // ============================================================================
 // Debugging
 // ============================================================================

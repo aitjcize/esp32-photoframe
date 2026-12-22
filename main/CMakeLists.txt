@@ -1,6 +1,9 @@
 set(SOURCES
     "album_manager.c"
     "cert_pin.c"
+    "chime.c"
+    "chime_policy.c"
+    "chime_tone.c"
     "color_palette.c"
     "config_apply.c"
     "config_manager.c"
@@ -56,6 +59,7 @@ set(SOURCES
     "url_util.c"
     "version.c"
     "wake_policy.c"
+    "wav_header.c"
     "wifi_qr.c"
     "wifi_manager.c"
     "wifi_mode.c"
@@ -68,6 +72,7 @@ set(INCLUDE_DIRS ".")
 
 set(PRIV_REQUIRES
     app_update
+    audio_chime
     board_hal
     espressif__qrcode
     epaper

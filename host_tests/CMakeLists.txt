@@ -636,3 +636,10 @@ add_executable(
 target_link_libraries(heap_report_test GTest::gtest_main)
 target_include_directories(heap_report_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../main)
 gtest_discover_tests(heap_report_test)
+
+# The chime after a new picture: when it plays, WAV parsing, the built-in tone
+firmware_test(
+  chime_test
+  SOURCES test_chime.cpp ../main/chime_policy.c ../main/wav_header.c ../main/chime_tone.c
+  LIBS m
+)

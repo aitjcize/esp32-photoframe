@@ -544,6 +544,14 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       if (t >= 5 && t <= 50) c.low_battery_threshold = t;
       else fail("Low battery threshold must be between 5 and 50 percent");
     }
+    // Stored but not reported without a speaker (see GET /api/config)
+    if (typeof json.chime_volume === "number" && "chime_volume" in c) {
+      if (json.chime_volume >= 0 && json.chime_volume <= 100) {
+        c.chime_volume = Math.trunc(json.chime_volume);
+      } else {
+        fail("Chime volume must be between 0 and 100");
+      }
+    }
     return error;
   }
 

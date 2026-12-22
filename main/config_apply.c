@@ -4,6 +4,7 @@
 
 #include "cJSON.h"
 #include "cert_pin.h"
+#include "chime_policy.h"
 #include "config.h"
 #include "config_manager.h"
 #include "cron.h"
@@ -713,6 +714,17 @@ static esp_err_t apply_config_locked(cJSON *root, bool from_remote)
     item = cJSON_GetObjectItem(root, "auto_update");
     if (item && cJSON_IsBool(item)) {
         config_manager_set_auto_update(cJSON_IsTrue(item));
+    }
+
+    // Chime after a new picture the server asks it for
+    item = cJSON_GetObjectItem(root, "chime_volume");
+    if (item && cJSON_IsNumber(item)) {
+        if (item->valuedouble >= 0 && item->valuedouble <= CHIME_VOLUME_MAX) {
+            config_manager_set_chime_volume(item->valueint);
+        } else {
+            utils_set_config_error("Chime volume must be between 0 and 100");
+            had_error = true;
+        }
     }
 
     // Debugging
