@@ -360,3 +360,38 @@ test.describe("settings: a board built around one panel @mock", () => {
     await expect(page.getByRole("combobox", { name: "Panel" })).toHaveCount(0);
   });
 });
+
+test.describe("settings: Chime volume", () => {
+  const slider = (page) => page.getByRole("slider", { name: "Chime Volume" });
+
+  test("is offered only by a frame with a speaker", async ({ page, frame }) => {
+    const { chime_volume: volume } = await frame.config();
+    await openApp(page);
+    await expect(page.getByLabel("Device Name")).not.toHaveValue("");
+    await expect(slider(page)).toHaveCount(volume === undefined ? 0 : 1);
+  });
+
+  test.describe("with a speaker", () => {
+    test.use({ framePatch: { config: { chime_volume: 70 } } });
+
+    test("round-trips", async ({ page, frame }) => {
+      const before = (await frame.config()).chime_volume;
+      test.skip(before === undefined, "the frame has no speaker");
+      await openApp(page);
+      await expect(slider(page)).toHaveAttribute("aria-valuenow", String(before));
+
+      const target = before === 0 ? 100 : 0;
+      await slider(page).focus();
+      await slider(page).press(target ? "End" : "Home");
+      await expect(slider(page)).toHaveAttribute("aria-valuenow", String(target));
+      const patch = nextConfigPatch(page);
+      try {
+        await saveSettings(page);
+        expect(await patch).toEqual({ chime_volume: target });
+        expect((await frame.config()).chime_volume).toBe(target);
+      } finally {
+        await frame.patchConfig({ chime_volume: before });
+      }
+    });
+  });
+});

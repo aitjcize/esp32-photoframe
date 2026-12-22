@@ -419,7 +419,7 @@ Get current device configuration.
 - `openai_api_key`/`google_api_key`: AI API keys for client-side generation
 - `deep_sleep_enabled`: Enable deep sleep between rotations
 - `low_battery_indicator`: Draw an empty-battery icon on the picture when the battery is at or below `low_battery_threshold` (5-50 %). Not drawn on USB power, while charging, or when the frame has no battery reading
-- `chime_volume`: Loudness of the chime a server asks for with `X-Photoframe-Chime` (see [Response Headers](#response-headers)), 0–100, default 70; 0 turns it off. Only boards with a speaker play it; values outside 0–100 are rejected with `400`
+- `chime_volume`: Loudness of the chime a server asks for with `X-Photoframe-Chime` (see [Response Headers](#response-headers)), 0–100, default 70; 0 turns it off. Reported only by boards with a speaker, so its presence tells a client that the frame can chime; values outside 0–100 are rejected with `400`
 
 ### `POST /api/config`
 

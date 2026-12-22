@@ -333,8 +333,6 @@ test.describe("rotation on the real frame @device", () => {
 // tells what it did, so no microphone is needed: a new picture with the header
 // chimes once the panel has refreshed; the 304 for that picture doesn't, even
 // with the header. A board without a speaker only logs the ask.
-const AUDIO_BOARDS = ["waveshare_photopainter_73"];
-
 test.describe("the chime on the real frame @device", () => {
   test("a new picture asking for it chimes, its 304 doesn't", async ({ frame }) => {
     test.setTimeout(300_000);
@@ -386,7 +384,7 @@ test.describe("the chime on the real frame @device", () => {
 
       // The chime follows the refresh; the rotation answers once it has played
       await rotate();
-      const speaker = AUDIO_BOARDS.includes(info.board_name);
+      const speaker = before.chime_volume !== undefined;
       const first = await logOnceItHas(
         speaker ? "audio_chime: Playing" : "Server asks for the chime after this picture"
       );

@@ -75,6 +75,8 @@ export const useSettingsStore = defineStore("settings", () => {
     deepSleepEnabled: true,
     lowBatteryIndicator: true,
     lowBatteryThreshold: 10,
+    // Chime (0-100); undefined on a frame without a speaker
+    chimeVolume: undefined,
     // Debugging
     debugLogEnabled: false,
     // AI API Keys (for client-side AI generation)
@@ -234,6 +236,7 @@ export const useSettingsStore = defineStore("settings", () => {
       deviceSettings.value.deepSleepEnabled = data.deep_sleep_enabled !== false;
       deviceSettings.value.lowBatteryIndicator = data.low_battery_indicator !== false;
       deviceSettings.value.lowBatteryThreshold = data.low_battery_threshold ?? 10;
+      deviceSettings.value.chimeVolume = data.chime_volume;
       deviceSettings.value.debugLogEnabled = data.debug_log_enabled === true;
       deviceSettings.value.haUrl = data.ha_url || "";
       deviceSettings.value.saveDownloadedImages = data.save_downloaded_images !== false;
@@ -341,6 +344,7 @@ export const useSettingsStore = defineStore("settings", () => {
       deep_sleep_enabled: deviceSettings.value.deepSleepEnabled,
       low_battery_indicator: deviceSettings.value.lowBatteryIndicator,
       low_battery_threshold: deviceSettings.value.lowBatteryThreshold,
+      chime_volume: deviceSettings.value.chimeVolume,
       debug_log_enabled: deviceSettings.value.debugLogEnabled,
       save_downloaded_images: deviceSettings.value.saveDownloadedImages,
       display_orientation: deviceSettings.value.displayOrientation,

@@ -1462,8 +1462,10 @@ static esp_err_t config_handler(httpd_req_t *req)
         // Firmware updates
         cJSON_AddBoolToObject(root, "auto_update", config_manager_get_auto_update());
 
-        // Chime
+        // Reported only with a speaker, so clients offer the chime only then
+#ifdef CONFIG_HAS_AUDIO
         cJSON_AddNumberToObject(root, "chime_volume", config_manager_get_chime_volume());
+#endif
 
         // Debugging
         cJSON_AddBoolToObject(root, "debug_log_enabled", config_manager_get_debug_log_enabled());
