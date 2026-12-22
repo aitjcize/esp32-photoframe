@@ -13,6 +13,12 @@
 // Button Definitions: a dev board has BOOT and RESET only
 #define BOARD_HAL_WAKEUP_KEY GPIO_NUM_0
 #define BOARD_HAL_WAKEUP_KEY_NAME "BOOT button"
+// Wake button first, then unused RTC GPIOs (check pad access on the actual board).
+#define BOARD_HAL_BT_WAKE_PINS                                         \
+    {                                                                  \
+        BOARD_HAL_WAKEUP_KEY, 1, 2, 4, 5, 6, 7, 14, 15, 16, 17, 18, 21 \
+    }
+
 #define BOARD_HAL_ROTATE_KEY GPIO_NUM_NC
 #define BOARD_HAL_CLEAR_KEY GPIO_NUM_NC
 

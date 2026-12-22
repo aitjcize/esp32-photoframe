@@ -245,6 +245,18 @@ const char *config_manager_get_google_api_key(void);
 // Power
 // ============================================================================
 
+// External BLE module. The first pin shares the physical Wake button.
+// Boards without module support return no pins and gpio = -1.
+typedef struct {
+    bool enabled;
+    int gpio;
+    char mac[18];  // Optional external module address, AA:BB:CC:DD:EE:FF
+} bt_wake_config_t;
+const int *config_manager_bt_wake_pins(size_t *count);
+bt_wake_config_t config_manager_get_bt_wake(void);
+// Called under the config write lock. NULL fields keep their saved values.
+esp_err_t config_manager_update_bt_wake(const bool *enabled, const int *gpio, const char *mac);
+
 void config_manager_set_deep_sleep_enabled(bool enabled);
 bool config_manager_get_deep_sleep_enabled(void);
 

@@ -90,6 +90,10 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 - **Rotate**: shows the next image (from deep sleep: wakes, rotates, sleeps again)
 - **Clear**: clears the display to white (from deep sleep: wakes, clears, sleeps again)
 
+On XIAO EE02/03/04 and generic ESP32-S3 boards you can add an external
+[Bluetooth wake module](docs/BOARDS.md#bluetooth-wake). Check the wiring
+before enabling it in **Settings > Power**.
+
 **Setting up WiFi again**: for a new network or a changed password, hold the Wake button for 5 seconds while the frame is awake (press it once first if the frame is sleeping). The frame forgets only its WiFi network and password (and leaves hotspot mode), keeps every other setting, and restarts into the setup hotspot from [step 2](#2-connect-it-to-wifi). On a frame in hotspot mode this is also how another phone gets in: setting it up again as a hotspot keeps the new QR code's password.
 
 ## Power and Rotation

@@ -223,6 +223,13 @@ const tab = computed({
   set: (val) => (settingsStore.activeSettingsTab = val),
 });
 
+const btWakeOptions = computed(() =>
+  settingsStore.deviceSettings.btWakePins.map((gpio, index) => ({
+    value: gpio,
+    title: index === 0 ? `Wake button (GPIO ${gpio})` : `GPIO ${gpio}`,
+  }))
+);
+
 const orientationOptions = computed(() => {
   const width = appStore.systemInfo.width || 800;
   const height = appStore.systemInfo.height || 480;
@@ -1056,6 +1063,51 @@ async function performFactoryReset() {
             </v-expand-transition>
 
             <v-divider class="my-4" />
+
+            <template v-if="btWakeOptions.length">
+              <v-switch
+                v-model="settingsStore.deviceSettings.btWakeEnabled"
+                label="Bluetooth wake"
+                color="primary"
+                hint="Requires an external BLE module such as the Newbit XY-MB026A. A pulse wakes the frame for Wi-Fi access."
+                persistent-hint
+                class="mb-4"
+              />
+              <template v-if="settingsStore.deviceSettings.btWakeEnabled">
+                <v-select
+                  v-model="settingsStore.deviceSettings.btWakeGpio"
+                  :items="btWakeOptions"
+                  label="Wake GPIO"
+                  variant="outlined"
+                  hide-details
+                />
+                <v-alert
+                  v-if="settingsStore.deviceSettings.btWakeGpio === btWakeOptions[0].value"
+                  type="warning"
+                  variant="tonal"
+                  class="mt-3"
+                >
+                  Use a pulse-limited open-drain inverter across Wake. Never connect IO1 directly. A
+                  five-second hold can clear Wi-Fi settings. The button still works when Bluetooth
+                  wake is off, so a wired module can still wake the frame.
+                </v-alert>
+                <p v-else class="text-body-2 mt-3">
+                  Connect IO1 to this GPIO and share ground. Use a short high pulse, idle low. Check
+                  that the pin is accessible and unused on your board.
+                </p>
+                <v-text-field
+                  v-model="settingsStore.deviceSettings.btWakeMac"
+                  label="Module Bluetooth address (optional)"
+                  placeholder="AA:BB:CC:DD:EE:FF"
+                  hint="Use the BLE module’s MAC address for Home Assistant and PhotoFrame Server. The frame’s Wi-Fi address is different."
+                  persistent-hint
+                  variant="outlined"
+                  autocomplete="off"
+                  class="mt-4"
+                />
+              </template>
+              <v-divider class="my-4" />
+            </template>
 
             <v-switch
               v-model="settingsStore.deviceSettings.lowBatteryIndicator"

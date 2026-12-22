@@ -145,6 +145,72 @@ describe("isImageUrlSaved", () => {
   });
 });
 
+describe("Bluetooth wake", () => {
+  it.each([0, 5])("keeps Wake GPIO %i and only patches changed fields", async (wake) => {
+    const { store, fetch } = await loadedStore(
+      { "PATCH /api/config": { status: "success" } },
+      {
+        ...CONFIG,
+        bt_wake_pins: [wake, 14],
+        bt_wake_gpio: wake,
+        bt_wake_enabled: false,
+        bt_wake_mac: "",
+      }
+    );
+    expect(store.deviceSettings.btWakeGpio).toBe(wake);
+    store.deviceSettings.btWakeEnabled = true;
+    await store.saveDeviceSettings();
+    expect(fetch.calls[0].body).toEqual({ bt_wake_enabled: true });
+    store.deviceSettings.btWakeGpio = 14;
+    await store.saveDeviceSettings();
+    expect(fetch.calls[1].body).toEqual({ bt_wake_gpio: 14 });
+    expect((await store.saveDeviceSettings()).message).toBe("No changes to save");
+  });
+
+  it("validates the module address and formats the bare AT+MAC? reply", async () => {
+    const { store, fetch } = await loadedStore(
+      { "PATCH /api/config": { status: "success" } },
+      { ...CONFIG, bt_wake_pins: [5], bt_wake_gpio: 5, bt_wake_enabled: true, bt_wake_mac: "" }
+    );
+    store.deviceSettings.btWakeMac = "bad";
+    expect((await store.saveDeviceSettings()).success).toBe(false);
+    expect(fetch.calls).toHaveLength(0);
+    store.deviceSettings.btWakeMac = "aabbcc001122";
+    await store.saveDeviceSettings();
+    expect(fetch.calls[0].body).toEqual({ bt_wake_mac: "AA:BB:CC:00:11:22" });
+    store.deviceSettings.btWakeMac = "";
+    await store.saveDeviceSettings();
+    expect(fetch.calls[1].body).toEqual({ bt_wake_mac: "" });
+  });
+
+  it("can disable wake without saving a hidden pin or incomplete address", async () => {
+    const { store, fetch } = await loadedStore(
+      { "PATCH /api/config": { status: "success" } },
+      {
+        ...CONFIG,
+        bt_wake_pins: [5, 14],
+        bt_wake_gpio: 5,
+        bt_wake_enabled: true,
+        bt_wake_mac: "AA:BB:CC:00:11:22",
+      }
+    );
+    store.deviceSettings.btWakeGpio = 14;
+    store.deviceSettings.btWakeMac = "AA:BB:";
+    store.deviceSettings.btWakeEnabled = false;
+    expect((await store.saveDeviceSettings()).success).toBe(true);
+    expect(fetch.calls[0].body).toEqual({ bt_wake_enabled: false });
+    expect((await store.saveDeviceSettings()).message).toBe("No changes to save");
+  });
+
+  it("omits module settings without board support", async () => {
+    const { store, fetch } = await loadedStore({ "PATCH /api/config": { status: "success" } });
+    store.deviceSettings.btWakeEnabled = true;
+    store.deviceSettings.deepSleepEnabled = false;
+    await store.saveDeviceSettings();
+    expect(fetch.calls[0].body).toEqual({ deep_sleep_enabled: false });
+  });
+});
+
 describe("schedules (#180)", () => {
   it("a frame that reports only rotate_cron gets a schedule per rule", async () => {
     const { store } = await loadedStore(

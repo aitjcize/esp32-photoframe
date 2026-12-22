@@ -284,6 +284,30 @@ test.describe("settings: Auto Rotate without storage @mock", () => {
 });
 
 test.describe("settings: Power", () => {
+  test("Bluetooth wake defaults to the board button and accepts a dedicated GPIO @mock", async ({
+    page,
+    mock,
+  }) => {
+    await mock.patch({
+      config: { bt_wake_enabled: false, bt_wake_gpio: 5, bt_wake_mac: "", bt_wake_pins: [5, 14] },
+    });
+    await openApp(page);
+    await openSettingsTab(page, "Power");
+    await page.getByLabel("Bluetooth wake", { exact: true }).check();
+    await expect(page.getByText("Wake button (GPIO 5)")).toBeVisible();
+    await selectOption(page, "Wake GPIO", "GPIO 14");
+    await page.getByLabel("Module Bluetooth address (optional)").fill("aa:bb:cc:dd:ee:ff");
+    await expect(page.getByText(/short high pulse/)).toBeVisible();
+    const patch = nextConfigPatch(page);
+    await saveSettings(page);
+    expect(await patch).toEqual({
+      bt_wake_enabled: true,
+      bt_wake_gpio: 14,
+      bt_wake_mac: "AA:BB:CC:DD:EE:FF",
+    });
+    expect((await mock.state()).config.bt_wake_gpio).toBe(14);
+  });
+
   test("the low battery threshold round-trips", async ({ page, frame }) => {
     const before = await frame.config();
     await openApp(page);

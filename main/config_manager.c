@@ -1,8 +1,10 @@
 #include "config_manager.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #include "board_hal.h"
@@ -20,6 +22,44 @@
 #include "url_util.h"
 
 static const char *TAG = "config_manager";
+
+const int *config_manager_bt_wake_pins(size_t *count)
+{
+#ifdef BOARD_HAL_BT_WAKE_PINS
+    static const int gpios[] = BOARD_HAL_BT_WAKE_PINS;
+    *count = sizeof(gpios) / sizeof(gpios[0]);
+    return gpios;
+#else
+    *count = 0;
+    return NULL;
+#endif
+}
+
+static bool bt_wake_mac_valid(const char *mac)
+{
+    if (!*mac) {
+        return true;
+    }
+    for (int i = 0; i < 17; i++) {
+        if (i % 3 == 2 ? mac[i] != ':' : !isxdigit((unsigned char) mac[i])) {
+            return false;
+        }
+    }
+    return mac[17] == 0 && strcmp(mac, "00:00:00:00:00:00") != 0 &&
+           strcasecmp(mac, "FF:FF:FF:FF:FF:FF") != 0;
+}
+
+static bool bt_wake_pin_valid(int gpio)
+{
+    size_t count;
+    const int *gpios = config_manager_bt_wake_pins(&count);
+    for (size_t i = 0; i < count; i++) {
+        if (gpio == gpios[i]) {
+            return true;
+        }
+    }
+    return false;
+}
 
 // General
 static char device_name[DEVICE_NAME_MAX_LEN] = {0};
@@ -100,6 +140,15 @@ static char openai_api_key[AI_API_KEY_MAX_LEN] = {0};
 static char google_api_key[AI_API_KEY_MAX_LEN] = {0};
 
 // Power
+// A single NVS record keeps the module and its wiring together. A different
+// board's Wake pin could be an active-high input on this one.
+typedef struct {
+    uint8_t wake_key;
+    uint8_t enabled;
+    uint8_t gpio;
+    char mac[18];
+} bt_wake_record_t;
+static bt_wake_config_t bt_wake;
 static bool deep_sleep_enabled = true;
 static bool low_battery_indicator = true;  // Badge on the picture when the battery is low
 static int low_battery_threshold = LOW_BATTERY_THRESHOLD_DEFAULT;
@@ -514,8 +563,20 @@ esp_err_t config_manager_init(void)
     setup_password[0] = '\0';
     hotspot_qr_pending = false;
 
+    size_t pin_count;
+    const int *gpios = config_manager_bt_wake_pins(&pin_count);
+    bt_wake = (bt_wake_config_t){.gpio = pin_count ? gpios[0] : -1};
     nvs_handle_t nvs_handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs_handle) == ESP_OK) {
+        bt_wake_record_t stored;
+        size_t size = sizeof(stored);
+        if (pin_count && nvs_get_blob(nvs_handle, NVS_BT_WAKE_KEY, &stored, &size) == ESP_OK &&
+            size == sizeof(stored) && stored.wake_key == gpios[0] && stored.enabled <= 1 &&
+            bt_wake_pin_valid(stored.gpio) && bt_wake_mac_valid(stored.mac)) {
+            bt_wake.enabled = stored.enabled;
+            bt_wake.gpio = stored.gpio;
+            memcpy(bt_wake.mac, stored.mac, sizeof(bt_wake.mac));
+        }
         // General
         size_t device_name_len = DEVICE_NAME_MAX_LEN;
         if (nvs_get_str(nvs_handle, NVS_DEVICE_NAME_KEY, device_name, &device_name_len) == ESP_OK) {
@@ -2154,6 +2215,58 @@ const char *config_manager_get_google_api_key(void)
 // ============================================================================
 // Power
 // ============================================================================
+
+bt_wake_config_t config_manager_get_bt_wake(void)
+{
+    config_manager_lock_writes();
+    bt_wake_config_t config = bt_wake;
+    config_manager_unlock_writes();
+    return config;
+}
+
+esp_err_t config_manager_update_bt_wake(const bool *enabled, const int *gpio, const char *mac)
+{
+    size_t count;
+    const int *gpios = config_manager_bt_wake_pins(&count);
+    if (!count) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    bt_wake_config_t next = bt_wake;
+    if (enabled) {
+        next.enabled = *enabled;
+    }
+    if (gpio) {
+        next.gpio = *gpio;
+    }
+    if (!bt_wake_pin_valid(next.gpio) || (mac && !bt_wake_mac_valid(mac))) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (mac) {
+        memset(next.mac, 0, sizeof(next.mac));
+        for (int i = 0; mac[i]; i++) {
+            next.mac[i] = toupper((unsigned char) mac[i]);
+        }
+    }
+    if (next.enabled == bt_wake.enabled && next.gpio == bt_wake.gpio &&
+        strcmp(next.mac, bt_wake.mac) == 0) {
+        return ESP_OK;
+    }
+    bt_wake_record_t record = {.wake_key = gpios[0], .enabled = next.enabled, .gpio = next.gpio};
+    memcpy(record.mac, next.mac, sizeof(record.mac));
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = nvs_set_blob(h, NVS_BT_WAKE_KEY, &record, sizeof(record));
+        if (err == ESP_OK) {
+            err = nvs_commit(h);
+        }
+        nvs_close(h);
+    }
+    if (err == ESP_OK) {
+        bt_wake = next;
+    }
+    return err;
+}
 
 void config_manager_set_deep_sleep_enabled(bool enabled)
 {

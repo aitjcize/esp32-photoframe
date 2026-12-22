@@ -221,10 +221,63 @@ static void power_manager_disable_auto_light_sleep(void)
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
 }
 
+#ifdef BOARD_HAL_BT_WAKE_PINS
+// EXT1 stays active-low for the buttons. EXT0 watches the high pulse on
+// a dedicated IO1, or the release of an already asserted shared button.
+static void arm_bt_wake(uint64_t *button_mask)
+{
+    bt_wake_config_t bt = config_manager_get_bt_wake();
+    int pin = bt.gpio;
+    bt_wake_route_t route = wake_policy_bt_route(bt.enabled, pin, BOARD_HAL_WAKEUP_KEY,
+                                                 !gpio_get_level(BOARD_HAL_WAKEUP_KEY));
+    if (route == BT_WAKE_BUTTONS_ONLY) {
+        return;
+    }
+    bool shared = route == BT_WAKE_WAIT_RELEASE;
+    if (shared) {
+        gpio_hold_dis(pin);
+    }
+    esp_err_t err = rtc_gpio_init(pin);
+    if (err == ESP_OK) {
+        err = rtc_gpio_set_direction(pin, RTC_GPIO_MODE_INPUT_ONLY);
+    }
+    if (err == ESP_OK) {
+        err = shared ? rtc_gpio_pullup_en(pin) : rtc_gpio_pullup_dis(pin);
+    }
+    if (err == ESP_OK) {
+        err = shared ? rtc_gpio_pulldown_dis(pin) : rtc_gpio_pulldown_en(pin);
+    }
+    if (err == ESP_OK && !shared && rtc_gpio_get_level(pin)) {
+        // A missing release write must not trap the frame in a reboot loop.
+        ESP_LOGW(TAG, "Bluetooth wake GPIO %d already high, leaving BLE unarmed", pin);
+        rtc_gpio_deinit(pin);
+        return;
+    }
+    if (err == ESP_OK) {
+        err = esp_sleep_enable_ext0_wakeup(pin, 1);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Cannot arm Bluetooth wake GPIO %d: %s", pin, esp_err_to_name(err));
+        rtc_gpio_deinit(pin);
+    } else if (shared) {
+        *button_mask &= ~(1ULL << pin);
+        ESP_LOGW(TAG, "Shared wake GPIO %d held, waking on release", pin);
+    }
+}
+#endif
+
 esp_err_t power_manager_init(void)
 {
     bool deep_sleep_enabled = config_manager_get_deep_sleep_enabled();
     ESP_LOGI(TAG, "Deep sleep %s", deep_sleep_enabled ? "enabled" : "disabled");
+
+#ifdef BOARD_HAL_BT_WAKE_PINS
+    bt_wake_config_t bt = config_manager_get_bt_wake();
+    if (bt.enabled) {
+        // EXT0 leaves the pin muxed to the RTC even after a timer wake.
+        rtc_gpio_deinit(bt.gpio);
+    }
+#endif
 
     // Bitmap API, new in ESP-IDF v6.0
     uint32_t wakeup_causes = esp_sleep_get_wakeup_causes();
@@ -263,7 +316,11 @@ esp_err_t power_manager_init(void)
         break;
     case WAKEUP_SOURCE_BOOT_BUTTON:
         if (ext0_wake) {
+#ifdef BOARD_HAL_BT_WAKE_PINS
+            ESP_LOGI(TAG, "Bluetooth wake (EXT0, GPIO %d)", bt.gpio);
+#else
             ESP_LOGI(TAG, "Wakeup caused by wake button (EXT0, GPIO %d)", BOARD_HAL_WAKEUP_KEY);
+#endif
         } else {
             ESP_LOGI(TAG, "Wakeup caused by %s (GPIO %d)", BOARD_HAL_WAKEUP_KEY_NAME,
                      BOARD_HAL_WAKEUP_KEY);
@@ -430,6 +487,9 @@ void power_manager_enter_sleep(void)
 #endif
 
     uint64_t wakeup_mask = ext1_button_mask();
+#ifdef BOARD_HAL_BT_WAKE_PINS
+    arm_bt_wake(&wakeup_mask);
+#endif
     if (wakeup_mask != 0) {
         esp_sleep_enable_ext1_wakeup(wakeup_mask, EXT1_WAKEUP_MODE);
     }

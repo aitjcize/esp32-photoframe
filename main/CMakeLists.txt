@@ -1,5 +1,6 @@
 set(SOURCES
     "album_manager.c"
+    "bt_wake_info.c"
     "cert_pin.c"
     "color_palette.c"
     "config_apply.c"

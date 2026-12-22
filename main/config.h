@@ -229,6 +229,7 @@ typedef enum { SD_ROTATION_RANDOM = 0, SD_ROTATION_SEQUENTIAL = 1 } sd_rotation_
 #define NVS_GOOGLE_API_KEY_KEY "google_key"
 
 // Power
+#define NVS_BT_WAKE_KEY "bt_wake"
 #define NVS_DEEP_SLEEP_KEY "deep_sleep"
 #define NVS_LOW_BATT_IND_KEY "low_batt_ind"
 #define NVS_LOW_BATT_THR_KEY "low_batt_thr"

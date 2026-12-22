@@ -47,6 +47,7 @@
 #include "splash_screen.h"
 #include "storage.h"
 #include "utils.h"
+#include "wake_policy.h"
 #include "wifi_manager.h"
 #include "wifi_provisioning.h"
 #include "wifi_store.h"
@@ -321,6 +322,12 @@ static void button_task(void *arg)
         boot_press_time = xTaskGetTickCount();
     }
 
+    // A BLE pulse may still be holding the button when this task starts.
+    // Require a new press for WiFi setup, even if the sender disconnected.
+    bt_wake_config_t bt = config_manager_get_bt_wake();
+    bool wait_release = wake_policy_bt_route(bt.enabled, bt.gpio, BOARD_HAL_WAKEUP_KEY,
+                                             !last_boot_state) == BT_WAKE_WAIT_RELEASE;
+
     bool last_key_state = 1;
     if (BOARD_HAL_ROTATE_KEY != GPIO_NUM_NC) {
         last_key_state = gpio_get_level(BOARD_HAL_ROTATE_KEY);
@@ -333,7 +340,9 @@ static void button_task(void *arg)
         if (BOARD_HAL_WAKEUP_KEY != GPIO_NUM_NC) {
             current_boot_state = gpio_get_level(BOARD_HAL_WAKEUP_KEY);
 
-            if (current_boot_state == 0 && last_boot_state == 1) {
+            if (wait_release) {
+                wait_release = !current_boot_state;
+            } else if (current_boot_state == 0 && last_boot_state == 1) {
                 boot_press_time = xTaskGetTickCount();
             } else if (current_boot_state == 0 && last_boot_state == 0 &&
                        (xTaskGetTickCount() - boot_press_time) * portTICK_PERIOD_MS >=

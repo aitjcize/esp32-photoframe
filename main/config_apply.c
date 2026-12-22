@@ -154,6 +154,36 @@ static void pin_settle(pin_snapshot_t *p, bool failed)
     config_manager_pins_settle(p->snapshot, p->generation, failed);
 }
 
+static bool apply_bt_wake(cJSON *root)
+{
+    cJSON *enabled = cJSON_GetObjectItem(root, "bt_wake_enabled");
+    cJSON *gpio = cJSON_GetObjectItem(root, "bt_wake_gpio");
+    cJSON *mac = cJSON_GetObjectItem(root, "bt_wake_mac");
+    if (!enabled && !gpio && !mac) {
+        return true;
+    }
+    if ((enabled && !cJSON_IsBool(enabled)) ||
+        (gpio && (!cJSON_IsNumber(gpio) || gpio->valuedouble != gpio->valueint)) ||
+        (mac && !cJSON_IsString(mac))) {
+        utils_set_config_error("Invalid Bluetooth wake field type");
+        return false;
+    }
+    bool on = cJSON_IsTrue(enabled);
+    esp_err_t err = config_manager_update_bt_wake(
+        enabled ? &on : NULL, gpio ? &gpio->valueint : NULL, cJSON_GetStringValue(mac));
+    if (err == ESP_ERR_NOT_SUPPORTED) {
+        utils_set_config_error("Bluetooth wake is unavailable on this board");
+        return false;
+    }
+    if (err != ESP_OK) {
+        utils_set_config_error(err == ESP_ERR_INVALID_ARG
+                                   ? "Invalid Bluetooth wake GPIO or module MAC address"
+                                   : "Failed to save Bluetooth wake settings");
+        return false;
+    }
+    return true;
+}
+
 manager_apply_t config_apply_as_manager(const char *url, uint32_t asked, bool (*apply)(void *),
                                         void *arg)
 {
@@ -683,6 +713,10 @@ esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
     item = cJSON_GetObjectItem(root, "deep_sleep_enabled");
     if (item && cJSON_IsBool(item)) {
         power_manager_set_deep_sleep_enabled(cJSON_IsTrue(item));
+    }
+
+    if (!apply_bt_wake(root)) {
+        had_error = true;
     }
 
     // Low battery badge

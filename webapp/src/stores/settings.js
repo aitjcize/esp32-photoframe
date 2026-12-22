@@ -73,6 +73,10 @@ export const useSettingsStore = defineStore("settings", () => {
     haUrl: "",
     // Power
     deepSleepEnabled: true,
+    btWakePins: [],
+    btWakeEnabled: false,
+    btWakeGpio: null,
+    btWakeMac: "",
     lowBatteryIndicator: true,
     lowBatteryThreshold: 10,
     // Debugging
@@ -232,6 +236,11 @@ export const useSettingsStore = defineStore("settings", () => {
       deviceSettings.value.caCertServers = pinnedServers(data);
       deviceSettings.value.lastFetchError = data.last_fetch_error || "";
       deviceSettings.value.deepSleepEnabled = data.deep_sleep_enabled !== false;
+      const pins = data.bt_wake_pins ?? [];
+      deviceSettings.value.btWakePins = pins;
+      deviceSettings.value.btWakeMac = data.bt_wake_mac || "";
+      deviceSettings.value.btWakeEnabled = data.bt_wake_enabled === true;
+      deviceSettings.value.btWakeGpio = data.bt_wake_gpio ?? pins[0] ?? null;
       deviceSettings.value.lowBatteryIndicator = data.low_battery_indicator !== false;
       deviceSettings.value.lowBatteryThreshold = data.low_battery_threshold ?? 10;
       deviceSettings.value.debugLogEnabled = data.debug_log_enabled === true;
@@ -323,6 +332,15 @@ export const useSettingsStore = defineStore("settings", () => {
   // The form's fields as /api/config names them
   function formConfig() {
     const config = formFields();
+    if (deviceSettings.value.btWakePins.length) {
+      config.bt_wake_enabled = deviceSettings.value.btWakeEnabled;
+      // Hidden edits, including a partial address, must not prevent disabling wake.
+      if (config.bt_wake_enabled) {
+        config.bt_wake_gpio = deviceSettings.value.btWakeGpio;
+        const mac = deviceSettings.value.btWakeMac.trim().toUpperCase();
+        config.bt_wake_mac = /^[0-9A-F]{12}$/.test(mac) ? mac.match(/../g).join(":") : mac;
+      }
+    }
     if (frameSchedules.value) {
       for (const key of LEGACY_SOURCE_KEYS) delete config[key];
     }
@@ -400,6 +418,18 @@ export const useSettingsStore = defineStore("settings", () => {
 
     // Only a rule that is about to be sent is checked, so an odd value that
     // an older firmware let through can't block unrelated saves.
+    const mac = changedFields.bt_wake_mac;
+    if (
+      mac &&
+      (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac) ||
+        mac === "00:00:00:00:00:00" ||
+        mac === "FF:FF:FF:FF:FF:FF")
+    ) {
+      return {
+        success: false,
+        message: "Use the module's Bluetooth address (AA:BB:CC:DD:EE:FF) or leave it blank.",
+      };
+    }
     if (changedFields.timezone !== undefined) {
       const tzError = validateTimezone(changedFields.timezone);
       if (tzError) {

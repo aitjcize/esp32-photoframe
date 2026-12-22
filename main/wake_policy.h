@@ -12,9 +12,14 @@
 // WiFi power-save choice, and how long a timer sleep lasts under the network
 // backoff (#121). Keys are GPIO numbers, or -1 (GPIO_NUM_NC) for none.
 
+// A missing BLE release must not hold Wake through boot into WiFi setup
+// or make the active-low button immediately wake the frame again.
+typedef enum { BT_WAKE_BUTTONS_ONLY, BT_WAKE_DEDICATED, BT_WAKE_WAIT_RELEASE } bt_wake_route_t;
+bt_wake_route_t wake_policy_bt_route(bool enabled, int gpio, int wake_key, bool wake_pressed);
+
 // What woke the frame from the wake causes (timer, EXT0, EXT1) and, for an
-// EXT1 wake, the pins that triggered it. The timer wins, then EXT0 (only the
-// wake key uses it), then the EXT1 pins in wake, rotate, clear order.
+// EXT1 wake, the pins that triggered it. The timer wins, then EXT0 (Wake or
+// a dedicated BLE module), then the EXT1 pins in wake, rotate, clear order.
 wakeup_source_t wake_policy_source(bool timer, bool ext0, bool ext1, uint64_t ext1_pins,
                                    int wake_key, int rotate_key, int clear_key);
 

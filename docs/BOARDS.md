@@ -149,6 +149,61 @@ what you see.
 - **Download mode**: hold **BOOT** and tap **RESET**.
 - **Storage**: photos are kept in internal flash.
 
+## Bluetooth wake
+
+An external Newbit XY-MB026A can listen while the ESP32-S3 sleeps. The
+module handles Bluetooth. The frame treats the pulse like a Wake press,
+starts Wi-Fi and serves the web interface. A wake alone does not rotate
+the picture. This is experimental and requires soldering.
+
+| Board | Default Wake connection |
+| --- | --- |
+| XIAO EE02, EE03, EE04 | Button 3, GPIO5 |
+| Generic ESP32-S3 | BOOT, GPIO0 |
+
+1. Check the [module pinout](https://www.newbitinfo.com/static/upload/file/20240115/1705306939606571.pdf#page=6)
+   and your board revision. Disconnect power before wiring. Use a regulated
+   3.3 V supply that stays on in deep sleep and a common ground. The panel's
+   switched supply turns off. Never use the raw battery voltage for the module.
+2. Choose **one** of the connections below. Verify the pulse and its idle
+   level before connecting the output to the ESP32.
+3. Open **Settings > Power > Bluetooth wake**, enable it and select the GPIO.
+   Enter the **module's** Bluetooth address for clients that use it, such as
+   Home Assistant and PhotoFrame Server. Find it with a BLE scanner or the
+   module's `AT+MAC?` command. Save and let clients refresh the settings
+   while the frame is still online. No UART connection to the frame is required.
+4. Use **Enter Deep Sleep** to test. The generic board assumes external
+   power and stays awake automatically. From a nearby BLE client write
+   the single byte `01` to `0000f001-0000-1000-8000-00805f9b34fb`,
+   then `00` about 100 ms later. Check that Wi-Fi returns, then retest
+   the physical buttons and any scheduled wake. Measure standby current
+   with the module advertising before estimating battery life.
+
+### Shared Wake button
+
+**Never connect IO1 directly to a button.** Newbit IO1 (P02) idles low
+and drives high on `01`. Use a pulse-limited, inverting open-drain circuit
+across Wake that briefly pulls the switch signal to ground and then releases
+it even if the sender disconnects. A five-second press while awake clears
+Wi-Fi settings. Holding GPIO0 low through reset can also enter the bootloader.
+
+With Bluetooth wake enabled, the firmware waits for a held button to be
+released before counting a new Wi-Fi setup press after boot. The physical
+button always works. Turning Bluetooth wake off cannot disconnect a module
+wired across that switch. Disconnect or power down the module to prevent
+electrical wake pulses.
+
+### Dedicated GPIO
+
+Connect IO1 directly to an unused 3.3 V RTC input in the list. Check the
+physical pinout first. The list excludes the frame's reserved GPIOs but
+does not guarantee a solder pad. In particular, the XIAO modules on EE
+boards may not expose GPIO14–18. Use Button 3 if no spare input is accessible.
+The frame arms the dedicated input only when enabled and idle low. If it is
+already high at bedtime, the frame skips that input for this sleep cycle
+to avoid an immediate wake loop. Release IO1 and use the physical Wake button
+to recover.
+
 ## Known issues
 
 - **PhotoPainter v1 restarts on USB and battery together**: the v1

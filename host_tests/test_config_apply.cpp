@@ -254,6 +254,75 @@ class ConfigApplyTest : public ::testing::Test
     }
 };
 
+TEST_F(ConfigApplyTest, BluetoothWakeDefaultsToWakeButtonAndSurvivesReboot)
+{
+    EXPECT_FALSE(config_manager_get_bt_wake().enabled);
+    EXPECT_EQ(config_manager_get_bt_wake().gpio, 5);
+    ASSERT_EQ(Apply(R"({"bt_wake_enabled":true})"), ESP_OK);
+    EXPECT_TRUE(config_manager_get_bt_wake().enabled);
+    EXPECT_EQ(config_manager_get_bt_wake().gpio, 5);
+    ASSERT_EQ(Apply(R"({"bt_wake_gpio":14})"), ESP_OK);
+    ASSERT_EQ(config_manager_init(), ESP_OK);
+    EXPECT_TRUE(config_manager_get_bt_wake().enabled);
+    EXPECT_EQ(config_manager_get_bt_wake().gpio, 14);
+    ASSERT_EQ(Apply(R"({"bt_wake_enabled":false})"), ESP_OK);
+    ASSERT_EQ(config_manager_init(), ESP_OK);
+    EXPECT_FALSE(config_manager_get_bt_wake().enabled);
+    EXPECT_EQ(config_manager_get_bt_wake().gpio, 14);
+}
+
+TEST_F(ConfigApplyTest, BluetoothAddressIsOptionalNormalizedAndBoundToLocalSettings)
+{
+    for (const char *bad : {"aa:bb", "11:22:33:44:55:gg", "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff",
+                            "00:11:22:33:44:55:66"}) {
+        auto json = std::string(R"({"bt_wake_enabled":true,"bt_wake_mac":")") + bad + R"("})";
+        ASSERT_NE(Apply(json.c_str()), ESP_OK) << bad;
+        EXPECT_FALSE(config_manager_get_bt_wake().enabled);
+    }
+    EXPECT_NE(Apply(R"({"bt_wake_mac":42})"), ESP_OK);
+    ASSERT_EQ(
+        Apply(R"({"bt_wake_enabled":true,"bt_wake_gpio":16,"bt_wake_mac":"ab:cd:ef:00:01:23"})"),
+        ESP_OK);
+    ASSERT_EQ(config_manager_init(), ESP_OK);
+    EXPECT_EQ(Apply(R"({"bt_wake_mac":"11:22:33:44:55:66"})", true), ESP_OK);
+    auto bt = config_manager_get_bt_wake();
+    EXPECT_TRUE(bt.enabled);
+    EXPECT_EQ(bt.gpio, 16);
+    EXPECT_STREQ(bt.mac, "AB:CD:EF:00:01:23");
+    ASSERT_EQ(Apply(R"({"bt_wake_mac":""})"), ESP_OK);
+    ASSERT_EQ(config_manager_init(), ESP_OK);
+    EXPECT_STREQ(config_manager_get_bt_wake().mac, "");
+}
+
+TEST_F(ConfigApplyTest, BluetoothWakeRejectsBadPairsAndIgnoresServerPushes)
+{
+    for (const char *value : {"-1", "2", "3", "7", "19", "22", "256", "14.5", "null", "\"14\""}) {
+        auto json = std::string(R"({"bt_wake_enabled":true,"bt_wake_gpio":)") + value + "}";
+        EXPECT_NE(Apply(json.c_str()), ESP_OK) << json;
+        EXPECT_FALSE(ConfigError().empty());
+    }
+    EXPECT_NE(Apply(R"({"bt_wake_enabled":1,"bt_wake_gpio":17})"), ESP_OK);
+    EXPECT_EQ(Apply(R"({"BT_WAKE_ENABLED":true,"bt_wake_gpio":16})", true), ESP_OK);
+    EXPECT_FALSE(config_manager_get_bt_wake().enabled);
+    EXPECT_EQ(config_manager_get_bt_wake().gpio, 5);
+    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_BT_WAKE_KEY));
+}
+
+TEST_F(ConfigApplyTest, BluetoothWakeFailsClosedOnInvalidStorageOrWriteFailure)
+{
+    std::vector<uint8_t> stored(21);
+    stored[1] = 1;
+    stored[2] = 14;  // valid GPIO, different board's Wake key
+    fake_nvs_put_blob(NS, NVS_BT_WAKE_KEY, stored);
+    ASSERT_EQ(config_manager_init(), ESP_OK);
+    EXPECT_FALSE(config_manager_get_bt_wake().enabled);
+    EXPECT_EQ(config_manager_get_bt_wake().gpio, 5);
+    fake_nvs_fail_commit(ESP_FAIL);
+    EXPECT_NE(Apply(R"({"bt_wake_enabled":true,"bt_wake_gpio":15})"), ESP_OK);
+    EXPECT_FALSE(config_manager_get_bt_wake().enabled);
+    EXPECT_EQ(config_manager_get_bt_wake().gpio, 5);
+}
+
 TEST_F(ConfigApplyTest, EmptyObjectChangesNothing)
 {
     EXPECT_EQ(Apply("{}"), ESP_OK);

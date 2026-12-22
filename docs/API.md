@@ -171,6 +171,24 @@ board without it. Firmware before v2.27.0 omits these.
 and ESP-IDF capability mask. A deep-sleep wake starts fresh counters.
 Use the debug log for earlier wakes.
 
+`bt_wake` is there while the frame can be
+[woken over Bluetooth](BOARDS.md#bluetooth-wake), through a module the owner
+wired and enabled, and absent otherwise. Remember it for
+when the frame sleeps, and take it from here only: the `bt_wake_*` fields in
+[`GET /api/config`](#get-apiconfig) are the owner's settings.
+
+```json
+"bt_wake": {
+  "mode": "pulse",
+  "mac": "AA:BB:CC:DD:EE:FF"
+}
+```
+
+- `mode` names the whole exchange. For `pulse`, write byte `01` then `00` about
+  100 ms later to BLE service `F000`, characteristic `F001`. Don't wake a
+  frame whose mode you don't know.
+- `mac` is the radio's address, empty if the owner entered none.
+
 `last_crash` is `null` until the frame recovers from a crash, then describes
 the newest one (see [Decoding a crash report](DEV.md#decoding-a-crash-report)):
 
@@ -424,6 +442,20 @@ Get current device configuration.
 - `ha_url`: Home Assistant URL for integration
 - `openai_api_key`/`google_api_key`: AI API keys for client-side generation
 - `deep_sleep_enabled`: Enable deep sleep between rotations
+- The following [Bluetooth wake](BOARDS.md#bluetooth-wake) fields appear
+  together on capable boards. They are local to the frame. Image server
+  configuration pushes cannot change them. To wake a frame, use the
+  [`bt_wake` object in system-info](#get-apisystem-info) instead, which every
+  frame that can be woken has.
+  - `bt_wake_pins` is a read-only array of allowed integer GPIOs. The first
+    entry is the shared, active-low Wake button. Others use active-high pulses.
+  - `bt_wake_enabled` is a boolean, initially false.
+  - `bt_wake_gpio` defaults to the first entry in `bt_wake_pins`.
+  - `bt_wake_mac` is the external module address, e.g. `AA:BB:CC:DD:EE:FF`.
+    A blank string clears it. The frame accepts either case and returns uppercase.
+
+  POST or PATCH any subset of the three writable fields. The frame validates
+  and stores them together. Changes take effect at the next deep sleep.
 - `low_battery_indicator`: Draw an empty-battery icon on the picture when the battery is at or below `low_battery_threshold` (5-50 %). Not drawn on USB power, while charging, or when the frame has no battery reading
 
 ### `POST /api/config`

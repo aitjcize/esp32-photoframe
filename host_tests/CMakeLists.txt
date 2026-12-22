@@ -461,6 +461,13 @@ firmware_test(
   SOURCES test_http_upload.cpp ../main/http_upload.c ../main/album_name.c
 )
 
+# system-info's Bluetooth wake fields
+firmware_test(
+  bt_wake_info_test
+  SOURCES test_bt_wake_info.cpp ../main/bt_wake_info.c
+)
+target_include_directories(bt_wake_info_test PRIVATE ../main)
+
 # Settings: what a boot loads from NVS, defaults, migrations, setters
 firmware_test(
   config_manager_test
@@ -497,7 +504,7 @@ firmware_test(
 # real config_manager, with the modules it drives faked in the test
 firmware_test(
   config_apply_test
-  DEFINES TEST_HEAP_PREFER
+  DEFINES TEST_HEAP_PREFER TEST_BT_WAKE_BOARD
   SOURCES test_config_apply.cpp ../main/config_apply.c ../main/config_manager.c ../main/cron.c ../main/rotation_source.c ../main/url_util.c ../main/pin_store.c ../main/download_name.c
           ../main/wifi_mode.c
           ../main/remote_config.c stubs/fake_nvs.cpp stubs/fake_storage.c

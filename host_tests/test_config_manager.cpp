@@ -99,6 +99,19 @@ class ConfigManagerTest : public ::testing::Test
 
 // --- boot: defaults ---------------------------------------------------------
 
+TEST_F(ConfigManagerTest, BoardWithoutBluetoothWakeIgnoresStoredPins)
+{
+    fake_nvs_put_u8(NS, NVS_BT_WAKE_KEY, 0x8e);
+    Init();
+    size_t count;
+    EXPECT_EQ(config_manager_bt_wake_pins(&count), nullptr);
+    EXPECT_EQ(count, 0u);
+    EXPECT_FALSE(config_manager_get_bt_wake().enabled);
+    EXPECT_EQ(config_manager_get_bt_wake().gpio, -1);
+    const int pin = 14;
+    EXPECT_EQ(config_manager_update_bt_wake(nullptr, &pin, nullptr), ESP_ERR_NOT_SUPPORTED);
+}
+
 TEST_F(ConfigManagerTest, EmptyNamespaceLoadsDefaults)
 {
     SeedNamespace();

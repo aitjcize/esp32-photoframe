@@ -26,6 +26,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("only offers Bluetooth wake on capable frames and explains both wiring modes", async () => {
+  const { wrapper, setup } = await mounted();
+  const store = useSettingsStore();
+  store.activeSettingsTab = "power";
+  await wrapper.vm.$nextTick();
+  expect(wrapper.text()).not.toContain("Bluetooth wake");
+  Object.assign(store.deviceSettings, { btWakePins: [5, 14], btWakeGpio: 5 });
+  await wrapper.vm.$nextTick();
+  expect(wrapper.text()).toContain("Bluetooth wake");
+  expect(wrapper.text()).not.toContain("Wake GPIO");
+  store.deviceSettings.btWakeEnabled = true;
+  await wrapper.vm.$nextTick();
+  expect(setup.btWakeOptions.map((item) => item.value)).toEqual([5, 14]);
+  expect(wrapper.text()).toContain("open-drain inverter");
+  store.deviceSettings.btWakeGpio = 14;
+  await wrapper.vm.$nextTick();
+  expect(wrapper.text()).toContain("short high pulse");
+});
+
 describe("SettingsPanel device clock", () => {
   it("shows the frame's wall clock and ticks it forward", async () => {
     const { setup } = await mounted();

@@ -7,13 +7,24 @@ static const char *TAG = "power_manager";
 
 #define KEY_NONE (-1)
 
+bt_wake_route_t wake_policy_bt_route(bool enabled, int gpio, int wake_key, bool wake_pressed)
+{
+    if (!enabled || gpio == KEY_NONE) {
+        return BT_WAKE_BUTTONS_ONLY;
+    }
+    if (gpio != wake_key) {
+        return BT_WAKE_DEDICATED;
+    }
+    return wake_pressed ? BT_WAKE_WAIT_RELEASE : BT_WAKE_BUTTONS_ONLY;
+}
+
 wakeup_source_t wake_policy_source(bool timer, bool ext0, bool ext1, uint64_t ext1_pins,
                                    int wake_key, int rotate_key, int clear_key)
 {
     if (timer) {
         return WAKEUP_SOURCE_TIMER;
     } else if (ext0) {
-        // Only the wake key uses EXT0
+        // Both the original ESP32 Wake key and a BLE pulse start the web UI.
         return WAKEUP_SOURCE_BOOT_BUTTON;
     } else if (ext1) {
         if (wake_key != KEY_NONE && (ext1_pins & (1ULL << wake_key))) {

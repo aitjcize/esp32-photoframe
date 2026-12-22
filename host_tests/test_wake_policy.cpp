@@ -24,6 +24,26 @@ wakeup_source_t Source(bool timer, bool ext0, bool ext1, uint64_t pins, int wake
     return wake_policy_source(timer, ext0, ext1, pins, wake, rotate, clear);
 }
 
+TEST(WakeSource, SharedBluetoothWakeWaitsForReleaseOnlyIfAlreadyHeld)
+{
+    for (int wake : {0, 5}) {
+        EXPECT_EQ(wake_policy_bt_route(false, wake, wake, true), BT_WAKE_BUTTONS_ONLY);
+        EXPECT_EQ(wake_policy_bt_route(true, wake, wake, false), BT_WAKE_BUTTONS_ONLY);
+        EXPECT_EQ(wake_policy_bt_route(true, wake, wake, true), BT_WAKE_WAIT_RELEASE);
+    }
+}
+
+TEST(WakeSource, DedicatedBluetoothWakeIsInteractiveAndLeavesButtonsIndependent)
+{
+    EXPECT_EQ(wake_policy_bt_route(false, 14, 5, false), BT_WAKE_BUTTONS_ONLY);
+    EXPECT_EQ(wake_policy_bt_route(true, 14, 5, true), BT_WAKE_DEDICATED);
+    EXPECT_EQ(wake_policy_bt_route(true, 5, 0, false), BT_WAKE_DEDICATED);
+    auto wake = Source(false, true, false, 0);
+    EXPECT_EQ(wake, WAKEUP_SOURCE_BOOT_BUTTON);
+    EXPECT_TRUE(wake_policy_starts_sleep_timer(wake));
+    EXPECT_TRUE(wake_policy_wifi_performance(true, wake, false));
+}
+
 TEST(WakeSource, TimerWinsOverButtons)
 {
     EXPECT_EQ(Source(true, true, true, 1ULL << kRotate), WAKEUP_SOURCE_TIMER);
