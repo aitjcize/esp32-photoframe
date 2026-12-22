@@ -134,6 +134,7 @@ Get device system information.
   "heap_internal_largest": 30720,
   "heap_internal_min_free": 18044,
   "heap_psram_free": 7340032,
+  "heap_alloc_failures": 0,
   "last_crash": null
 }
 ```
@@ -159,10 +160,16 @@ button wake, `poweron`, `software` (a restart), `panic`, `task_wdt`,
 `int_wdt`, `wdt`, `brownout`, or another of ESP-IDF's reasons (`external`,
 `sdio`, `usb`, `jtag`, `efuse`, `power_glitch`, `cpu_lockup`); `unknown`
 if the firmware can't tell. The `heap_internal_*` fields are internal RAM, in
-bytes: free now, the largest free block, and the lowest free since the reset.
+bytes. They report free space, the largest free block and the sum of
+per-region minima since reset. Those minima can occur at different times.
 Wi-Fi, timers and task stacks need internal RAM, and running out of it aborts
 the frame even with PSRAM to spare. `heap_psram_free` is free PSRAM, `0` on a
 board without it. Firmware before v2.27.0 omits these.
+
+`heap_alloc_failures` counts failed requests since startup. When nonzero,
+`heap_last_failed_bytes` and `heap_last_failed_caps` give the latest size
+and ESP-IDF capability mask. A deep-sleep wake starts fresh counters.
+Use the debug log for earlier wakes.
 
 `last_crash` is `null` until the frame recovers from a crash, then describes
 the newest one (see [Decoding a crash report](DEV.md#decoding-a-crash-report)):

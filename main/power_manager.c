@@ -22,6 +22,8 @@
 #include "config_manager.h"
 #include "debug_log.h"
 #include "ha_integration.h"
+#include "heap_log.h"
+#include "heap_watch.h"
 #include "network_backoff.h"
 #include "periodic_tasks.h"
 #include "storage.h"
@@ -383,6 +385,13 @@ void power_manager_enter_sleep(void)
     }
 
     // Measured after the HTTPS notify, usually the deepest call (#121, #179)
+    heap_log(TAG, "at sleep");
+    heap_failure_t last = heap_watch_last();
+    ESP_LOGI(TAG, "Failed allocations this boot: %u", (unsigned) last.failures);
+    if (last.failures) {
+        ESP_LOGW(TAG, "Last failed allocation: %u bytes caps=0x%x", (unsigned) last.bytes,
+                 (unsigned) last.caps);
+    }
     ESP_LOGI(TAG, "Stack headroom at sleep: task '%s' had %u bytes free (min)", pcTaskGetName(NULL),
              (unsigned) (uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)));
 

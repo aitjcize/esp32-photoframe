@@ -2,17 +2,23 @@
 // malloc so leak checkers still work.
 #pragma once
 
+#include <stdint.h>
 #include <stdlib.h>
+
+#include "esp_err.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 #define MALLOC_CAP_SPIRAM (1U << 10)
-#define MALLOC_CAP_INTERNAL 0
-#define MALLOC_CAP_8BIT 0
+#define MALLOC_CAP_INTERNAL (1U << 11)
+#define MALLOC_CAP_8BIT (1U << 2)
 #define MALLOC_CAP_DMA 0
 #define MALLOC_CAP_DEFAULT (1U << 12)
+
+typedef void (*esp_alloc_failed_hook_t)(size_t, uint32_t, const char *);
+esp_err_t heap_caps_register_failed_alloc_callback(esp_alloc_failed_hook_t hook);
 
 #ifdef TEST_HEAP_PREFER
 void *heap_caps_calloc_prefer(size_t n, size_t size, size_t num, ...);

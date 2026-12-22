@@ -34,6 +34,7 @@
 #include "esp_vfs.h"
 #include "freertos/task.h"
 #include "ha_integration.h"
+#include "heap_watch.h"
 #include "http_auth.h"
 #include "http_upload.h"
 #include "image_processor.h"
@@ -1929,6 +1930,12 @@ static esp_err_t system_info_handler(httpd_req_t *req)
                             heap_caps_get_minimum_free_size(internal));
     cJSON_AddNumberToObject(response, "heap_psram_free",
                             heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    heap_failure_t last = heap_watch_last();
+    cJSON_AddNumberToObject(response, "heap_alloc_failures", last.failures);
+    if (last.failures) {
+        cJSON_AddNumberToObject(response, "heap_last_failed_bytes", last.bytes);
+        cJSON_AddNumberToObject(response, "heap_last_failed_caps", last.caps);
+    }
     add_last_crash(response);
 
     char *json_str = cJSON_Print(response);

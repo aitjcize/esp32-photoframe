@@ -7,6 +7,7 @@
 #include "config.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "heap_watch.h"
 #include "nvs.h"
 #include "sdkconfig.h"
 
@@ -127,6 +128,7 @@ void crash_log_capture(void)
     esp_app_get_elf_sha256(running_sha, sizeof(running_sha));
     if (strcmp(rec.elf_sha, running_sha) == 0) {
         strlcpy(rec.firmware, esp_app_get_description()->version, sizeof(rec.firmware));
+        heap_watch_annotate(rec.reason, sizeof(rec.reason));
     }
 
     // Approximate crash time: the RTC clock survives the panic reset.

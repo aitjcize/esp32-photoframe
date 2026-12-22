@@ -17,3 +17,9 @@ typedef unsigned int UBaseType_t;
 #define BIT0 0x00000001
 #define BIT1 0x00000002
 #define BIT2 0x00000004
+
+// The heap hook tests inject failures synchronously.
+typedef int portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL_SAFE(mux) ((void) (mux))
+#define portEXIT_CRITICAL_SAFE(mux) ((void) (mux))

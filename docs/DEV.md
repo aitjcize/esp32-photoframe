@@ -218,6 +218,18 @@ and `GET /api/system-info` returns it as `last_crash`. For example:
 LoadProhibited, vaddr 0x00000000 | task httpd, pc 0x4201a2b3, bt 0x4201a2b3 0x4201c3d4 0x4037a1b2 | fw v2.20.1, elf 1a2b3c4d, board seeedstudio_xiao_ee02 | found 2026-09-21T14:13:20Z | dump 23456 B
 ```
 
+After a panic reset the reason may include `last failed alloc 32 B caps=0x804`.
+That example is a request for byte-addressable internal RAM. The hook saves
+only the last request size and capability mask plus a counter in internal
+RAM. A matching firmware can add the note when that RAM survives the reset
+and the reason has space. A failure may have been recovered earlier in the
+boot. Check the backtrace before drawing a conclusion about the cause.
+
+For URL rotations, enable debug logging to see internal RAM, largest block,
+low water mark, PSRAM and failures around the download, after configuration
+and at sleep. The scheduled HTTPS test in [the device suite](../webapp/e2e/README.md#scheduled-wake-and-debug-logging-186)
+checks these readings over three timer wakes.
+
 To turn the addresses into source lines:
 
 1. Download `<board>-<version>.elf` for the reported `board` and `fw` from the

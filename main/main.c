@@ -32,6 +32,7 @@
 #endif
 
 #include "ha_integration.h"
+#include "heap_watch.h"
 #include "http_server.h"
 #include "image_processor.h"
 #include "mdns_service.h"
@@ -665,7 +666,9 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
 
 void app_main(void)
 {
-    const char *reset_reason_str = reset_reason_name(esp_reset_reason());
+    esp_reset_reason_t reset_reason = esp_reset_reason();
+    heap_watch_start(reset_reason == ESP_RST_PANIC);
+    const char *reset_reason_str = reset_reason_name(reset_reason);
     ESP_LOGI(TAG, "PhotoFrame starting...");
 
     ESP_LOGI(TAG, "Free heap: %lu bytes, Largest free block: %lu bytes", esp_get_free_heap_size(),

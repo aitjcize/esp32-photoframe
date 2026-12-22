@@ -60,6 +60,8 @@ function(firmware_test name)
   endif()
 endfunction()
 
+firmware_test(heap_watch_test SOURCES test_heap_watch.cpp ../main/heap_watch.c)
+
 # Cron engine tests
 add_executable(
   cron_test
