@@ -93,8 +93,8 @@ def build_firmware(board, extra_args):
     print(f"\n=== Building firmware for {board} ===")
     sdkconfig_defaults = f"sdkconfig.defaults;boards/sdkconfig.defaults.{board}"
 
-    # Boards differ in target chip (the M5Paper is a plain ESP32, everything
-    # else is an ESP32-S3). Pass it explicitly: idf.py resolves the target
+    # Boards differ in target chip (the M5Paper is a plain ESP32, the XIAO
+    # ESP32-C5 an ESP32-C5, everything else an ESP32-S3). Pass it explicitly: idf.py resolves the target
     # before it merges the defaults files, so CONFIG_IDF_TARGET in the board's
     # sdkconfig.defaults alone is not enough on a clean tree.
     target = BOARD_TARGET[board]

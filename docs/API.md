@@ -55,9 +55,10 @@ other setting too but keeps the stored photos:
 esptool.py --chip esp32s3 --port /dev/ttyUSB0 erase_region 0x9000 0x6000
 ```
 
-Use `--chip esp32` on the M5Paper. `erase-flash` followed by a reflash wipes
-the whole internal flash instead, photos included on boards that store them
-there (an SD card is untouched either way).
+Use `--chip esp32` on the M5Paper and `--chip esp32c5` on the XIAO ESP32-C5.
+`erase-flash` followed by a reflash wipes the whole internal flash instead,
+photos included on boards that store them there (an SD card is untouched
+either way).
 
 ### Requests from web pages
 

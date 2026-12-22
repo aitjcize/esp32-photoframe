@@ -463,7 +463,11 @@ static void uc8179_enter_deepsleep(void)
         gpio_hold_en(g_cfg.pin_cs);
         gpio_hold_en(g_cfg.pin_dc);
         gpio_hold_en(g_cfg.pin_rst);
+// On chips that hold single pads through deep sleep (ESP32-C5/C6),
+// gpio_hold_en() alone does it and this call does not exist
+#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
         gpio_deep_sleep_hold_en();
+#endif
     }
 
 #ifdef CONFIG_PM_ENABLE

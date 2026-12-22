@@ -68,6 +68,22 @@ TEST(CrashRecord, PseudoAndUnknownCauses)
     EXPECT_STREQ(rec.reason, "EXCCAUSE 65535");
 }
 
+TEST(CrashRecord, RiscvTrapWithoutDetails)
+{
+    crash_record_t rec = {};
+    crash_record_set_trap_reason(&rec, nullptr, 5, 0x10);
+    EXPECT_STREQ(rec.reason, "mcause 0x5, mtval 0x00000010");
+    crash_record_set_trap_reason(&rec, " \n", 0x80000007, 0);
+    EXPECT_STREQ(rec.reason, "mcause 0x80000007, mtval 0x00000000");
+}
+
+TEST(CrashRecord, RiscvPanicDetailsWin)
+{
+    crash_record_t rec = {};
+    crash_record_set_trap_reason(&rec, "abort() was called\n at PC 0x4080abcd", 2, 0);
+    EXPECT_STREQ(rec.reason, "abort() was called at PC 0x4080abcd");
+}
+
 TEST(CrashRecord, LongDetailsAreTruncated)
 {
     crash_record_t rec = {};

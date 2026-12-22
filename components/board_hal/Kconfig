@@ -132,11 +132,21 @@ menu "Board Configuration"
                 white. No battery, RTC, sensor or SD card; it runs on external
                 power and stays awake.
 
+        config BOARD_DRIVER_SEEEDSTUDIO_XIAO_ESP32C5
+            bool "Seeed XIAO ESP32-C5 + Waveshare e-Paper HAT"
+            select EP_DRIVER_ED2208_GCA
+            help
+                A Seeed Studio XIAO ESP32-C5 (ESP32-C5HR8: 8MB flash, 8MB quad
+                PSRAM) wired to a Waveshare 7.3" e-Paper HAT (E), with a LiPo
+                on the board's battery pads. Battery voltage is read via ADC
+                through the board's switched divider. No SD card, RTC or
+                sensor.
+
     endchoice
 
     config USE_INTERNAL_FLASH_STORAGE
         bool "Use internal flash as storage (LittleFS)"
-        default y if BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE02 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE03 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE04 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1001 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1002 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1004 || BOARD_DRIVER_GENERIC_ESP32S3
+        default y if BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE02 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE03 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE04 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1001 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1002 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1004 || BOARD_DRIVER_GENERIC_ESP32S3 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_ESP32C5
         default n
         help
             Mounts a LittleFS partition from internal flash to use as storage.

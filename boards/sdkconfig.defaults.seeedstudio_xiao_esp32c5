@@ -1,0 +1,24 @@
+# Seeed Studio XIAO ESP32-C5 + Waveshare 7.3" e-Paper HAT (E)
+CONFIG_BOARD_DRIVER_SEEEDSTUDIO_XIAO_ESP32C5=y
+
+# Target chip: an ESP32-C5 (RISC-V, dual-band WiFi 6), not an ESP32-S3.
+# build.py also passes -DIDF_TARGET=esp32c5.
+CONFIG_IDF_TARGET="esp32c5"
+
+# Flash: 8MB. DIO rather than the global QIO, as the stock XIAO builds use.
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="8MB"
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+
+# PSRAM: the ESP32-C5HR8 has 8MB of quad PSRAM in the package. The global
+# CONFIG_SPIRAM_MODE_OCT is an ESP32-S3 symbol and only logs a kconfgen
+# warning here.
+CONFIG_SPIRAM_SPEED_80M=y
+
+# Internal flash storage (LittleFS)
+CONFIG_USE_INTERNAL_FLASH_STORAGE=y
+
+# Console on USB-Serial-JTAG only. UART0's pins are wired to the panel (TX =
+# D6 = DC, RX = D7 = BUSY), so the UART console must stay off them.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y

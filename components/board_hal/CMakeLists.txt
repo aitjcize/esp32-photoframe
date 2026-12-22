@@ -40,6 +40,8 @@ elseif(CONFIG_BOARD_DRIVER_M5STACK_M5PAPER_V11)
     list(APPEND SRCS "src/driver_m5stack_m5paper_v11.c")
 elseif(CONFIG_BOARD_DRIVER_GENERIC_ESP32S3)
     list(APPEND SRCS "src/driver_generic_esp32s3.c")
+elseif(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_XIAO_ESP32C5)
+    list(APPEND SRCS "src/driver_seeedstudio_xiao_esp32c5.c")
 endif()
 
 idf_component_register(

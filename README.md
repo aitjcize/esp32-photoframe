@@ -38,6 +38,7 @@ Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio and M
 | &nbsp;&nbsp;└ 7.3" Spectra 6 (the default) | | | | Untested |
 | &nbsp;&nbsp;└ 7.5" 4-level gray | | | | Untested |
 | &nbsp;&nbsp;└ 7.5" black and white | | | | Untested |
+| [Seeed Studio XIAO ESP32-C5 + Waveshare e-Paper HAT](docs/BOARDS.md#seeed-studio-xiao-esp32-c5--waveshare-e-paper-hat) | 7.3" 6-color | Internal flash | `seeedstudio_xiao_esp32c5` | Community |
 
 \* A driver board that takes more than one panel: you pick yours in the web flasher, or later under **Settings > General > Panel**. See [Choosing the panel](docs/BOARDS.md#choosing-the-panel).
 
@@ -80,6 +81,7 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 | Seeed Studio reTerminal E1004 | Refresh button | Right button | Left button |
 | M5Stack M5Paper | Centre (push) button | Left button | Right button (awake only) |
 | Generic ESP32-S3 | BOOT button | — | — |
+| Seeed Studio XIAO ESP32-C5 | D0 button (optional) | — | — |
 
 - **Wake**: wakes the frame and keeps it awake with the web interface running
 - **Rotate**: shows the next image (from deep sleep: wakes, rotates, sleeps again)

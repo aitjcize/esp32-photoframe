@@ -64,7 +64,8 @@ def copy_firmware_to_demo(build_dir, demo_dir, board):
     merged_bin = os.path.join(demo_dir, f"photoframe-firmware-{board}-merged.bin")
 
     # The target chip decides both the esptool chip name and where the
-    # 2nd-stage bootloader lives (0x1000 on the ESP32, 0x0 on the S3).
+    # 2nd-stage bootloader lives (0x1000 on the ESP32, 0x2000 on the C5, 0x0
+    # on the S3).
     chip, bootloader_offset = board_flash_args(board)
 
     try:
@@ -81,7 +82,7 @@ def copy_firmware_to_demo(build_dir, demo_dir, board):
                 "--flash-freq",
                 "80m",
                 "--flash-size",
-                "16MB",
+                boards.board_flash_size(board),
                 bootloader_offset,
                 bootloader,
                 "0x8000",

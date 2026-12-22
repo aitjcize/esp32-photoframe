@@ -28,6 +28,7 @@ typedef enum {
     BOARD_TYPE_M5STACK_M5PAPER_V11,
     BOARD_TYPE_SEEEDSTUDIO_RETERMINAL_E1001,
     BOARD_TYPE_GENERIC_ESP32S3,
+    BOARD_TYPE_SEEEDSTUDIO_XIAO_ESP32C5,
     BOARD_TYPE_UNKNOWN
 } board_type_t;
 
@@ -51,6 +52,8 @@ typedef enum {
 #include "board_m5stack_m5paper_v11.h"
 #elif defined(CONFIG_BOARD_DRIVER_GENERIC_ESP32S3)
 #include "board_generic_esp32s3.h"
+#elif defined(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_XIAO_ESP32C5)
+#include "board_seeedstudio_xiao_esp32c5.h"
 #else
 // Default definitions if no board selected (fallback)
 #error "No board selected! Please define CONFIG_BOARD_DRIVER_..."

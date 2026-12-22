@@ -116,6 +116,7 @@ describe("LandingPage demo", () => {
       "seeedstudio_xiao_ee02",
       "seeedstudio_xiao_ee03",
       "seeedstudio_xiao_ee04",
+      "seeedstudio_xiao_esp32c5",
     ]);
   });
 });
