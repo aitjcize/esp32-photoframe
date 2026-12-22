@@ -33,6 +33,11 @@ typedef struct {
 void crash_record_set_reason(crash_record_t *rec, const char *details, uint32_t exc_cause,
                              uint32_t exc_vaddr);
 
+// The same on RISC-V (ESP32-C5), whose dump names the trap by its mcause and
+// mtval instead.
+void crash_record_set_trap_reason(crash_record_t *rec, const char *details, uint32_t mcause,
+                                  uint32_t mtval);
+
 // One line with everything needed to decode the crash, as logged at boot and
 // copied into bug reports.
 void crash_record_format(const crash_record_t *rec, const char *board, char *out, size_t len);

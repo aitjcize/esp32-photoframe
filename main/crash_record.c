@@ -97,6 +97,19 @@ void crash_record_set_reason(crash_record_t *rec, const char *details, uint32_t 
     }
 }
 
+void crash_record_set_trap_reason(crash_record_t *rec, const char *details, uint32_t mcause,
+                                  uint32_t mtval)
+{
+    if (details) {
+        copy_one_line(rec->reason, sizeof(rec->reason), details);
+        if (rec->reason[0]) {
+            return;
+        }
+    }
+    snprintf(rec->reason, sizeof(rec->reason), "mcause 0x%x, mtval 0x%08x", (unsigned) mcause,
+             (unsigned) mtval);
+}
+
 void crash_record_format(const crash_record_t *rec, const char *board, char *out, size_t len)
 {
     if (len == 0) {

@@ -81,7 +81,13 @@ void crash_log_capture(void)
 
     esp_core_dump_summary_t summary = {0};
     err = esp_core_dump_get_summary(&summary);
-    if (err != ESP_OK || summary.exc_bt_info.depth == 0) {
+#if CONFIG_IDF_TARGET_ARCH_RISCV
+    // A RISC-V summary carries a stack dump rather than a backtrace
+    const bool summarised = (err == ESP_OK);
+#else
+    const bool summarised = (err == ESP_OK && summary.exc_bt_info.depth != 0);
+#endif
+    if (!summarised) {
         ESP_LOGE(TAG, "COREDUMP: %u bytes stored but could not be summarised (%s); left in flash",
                  (unsigned) size, esp_err_to_name(err));
         return;
@@ -90,18 +96,29 @@ void crash_log_capture(void)
     crash_record_t rec = {
         .version = CRASH_RECORD_VERSION,
         .pc = summary.exc_pc,
+#if !CONFIG_IDF_TARGET_ARCH_RISCV
         .bt_corrupted = summary.exc_bt_info.corrupted,
+#endif
         .dump_size = size,
     };
     char details[sizeof(rec.reason)];
     if (esp_core_dump_get_panic_reason(details, sizeof(details)) != ESP_OK) {
         details[0] = '\0';
     }
+#if CONFIG_IDF_TARGET_ARCH_RISCV
+    // No Xtensa EXCCAUSE here: name the trap by its mcause/mtval, and keep the
+    // return address as the one frame known without unwinding the stack dump
+    crash_record_set_trap_reason(&rec, details, summary.ex_info.mcause, summary.ex_info.mtval);
+    strlcpy(rec.task, summary.exc_task, sizeof(rec.task));
+    rec.bt[rec.bt_depth++] = summary.exc_pc;
+    rec.bt[rec.bt_depth++] = summary.ex_info.ra;
+#else
     crash_record_set_reason(&rec, details, summary.ex_info.exc_cause, summary.ex_info.exc_vaddr);
     strlcpy(rec.task, summary.exc_task, sizeof(rec.task));
     for (uint32_t i = 0; i < summary.exc_bt_info.depth && i < CRASH_RECORD_BT_MAX; i++) {
         rec.bt[rec.bt_depth++] = summary.exc_bt_info.bt[i];
     }
+#endif
 
     // The dump names its own build. Only vouch for the version string when
     // that is the build running now; a reflash after a crash loop isn't.
