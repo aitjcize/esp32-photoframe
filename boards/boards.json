@@ -1,6 +1,7 @@
 [
   {
     "id": "waveshare_photopainter_73",
+    "group": "device",
     "label": "Waveshare ESP32-S3-PhotoPainter",
     "wake_key": "BOOT button",
     "display": "7.3\" 6-color",
@@ -10,6 +11,7 @@
   },
   {
     "id": "seeedstudio_xiao_ee02",
+    "group": "driver",
     "label": "Seeed Studio XIAO EE02",
     "wake_key": "Button 3",
     "display": "13.3\" 6-color",
@@ -19,6 +21,7 @@
   },
   {
     "id": "seeedstudio_xiao_ee03",
+    "group": "driver",
     "label": "Seeed Studio XIAO EE03",
     "wake_key": "Button 3",
     "display": "10.3\" 16-level grayscale",
@@ -33,6 +36,7 @@
   },
   {
     "id": "seeedstudio_xiao_ee04",
+    "group": "driver",
     "label": "Seeed Studio XIAO EE04",
     "wake_key": "Button 3",
     "display": "7.3\" 6-color or 7.5\" grayscale",
@@ -47,6 +51,7 @@
   },
   {
     "id": "seeedstudio_reterminal_e1001",
+    "group": "device",
     "label": "Seeed Studio reTerminal E1001",
     "wake_key": "Green Button",
     "display": "7.5\" 4-level grayscale",
@@ -57,6 +62,7 @@
   },
   {
     "id": "seeedstudio_reterminal_e1002",
+    "group": "device",
     "label": "Seeed Studio reTerminal E1002",
     "wake_key": "Green Button",
     "display": "7.3\" 6-color",
@@ -66,6 +72,7 @@
   },
   {
     "id": "seeedstudio_reterminal_e1003",
+    "group": "device",
     "label": "Seeed Studio reTerminal E1003",
     "wake_key": "Green Button",
     "display": "10.3\" 16-level grayscale",
@@ -76,6 +83,7 @@
   },
   {
     "id": "seeedstudio_reterminal_e1004",
+    "group": "device",
     "label": "Seeed Studio reTerminal E1004",
     "wake_key": "Refresh Button",
     "display": "13.3\" 6-color",
@@ -85,6 +93,7 @@
   },
   {
     "id": "m5stack_m5paper_v11",
+    "group": "device",
     "label": "M5Stack M5Paper v1.1",
     "wake_key": "Centre Button",
     "display": "4.7\" 16-level grayscale",
@@ -96,6 +105,7 @@
   },
   {
     "id": "generic_esp32s3",
+    "group": "hat",
     "label": "Generic ESP32-S3 + Waveshare e-Paper HAT",
     "wake_key": "BOOT button",
     "display": "7.3\" 6-color or 7.5\" grayscale",
@@ -110,6 +120,7 @@
   },
   {
     "id": "seeedstudio_xiao_esp32c5",
+    "group": "hat",
     "label": "Seeed Studio XIAO ESP32-C5 + Waveshare e-Paper HAT",
     "target": "esp32c5",
     "wake_key": "D0 button",

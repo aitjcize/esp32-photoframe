@@ -103,6 +103,44 @@ describe("LandingPage demo", () => {
     expect(setup.selectedFile).toBeNull();
   });
 
+  it("groups every flasher option once by hardware and keeps the selected board's manifest", async () => {
+    const c5 = "seeedstudio_xiao_esp32c5";
+    const { wrapper, setup } = await mounted({
+      [`GET /${c5}/manifest-dev.json`]: { version: "dev-abcdef0" },
+    });
+    const select = wrapper.get("#flash-board");
+    const groups = select
+      .findAll("optgroup")
+      .map((group) => [
+        group.attributes("label"),
+        group.findAll("option").map((option) => option.element.value),
+      ]);
+    expect(groups).toEqual([
+      [
+        "Ready-made devices",
+        [
+          BOARD,
+          "seeedstudio_reterminal_e1001",
+          "seeedstudio_reterminal_e1002",
+          "seeedstudio_reterminal_e1003",
+          "seeedstudio_reterminal_e1004",
+          "m5stack_m5paper_v11",
+        ],
+      ],
+      [
+        "E-paper driver boards",
+        ["seeedstudio_xiao_ee02", "seeedstudio_xiao_ee03", "seeedstudio_xiao_ee04"],
+      ],
+      ["ESP32 boards with a HAT", ["generic_esp32s3", c5]],
+    ]);
+    expect(select.element.options).toHaveLength(setup.supportedBoards.length);
+    expect(wrapper.get(".hero-meta strong").text()).toBe(String(setup.supportedBoards.length));
+    expect(select.element.value).toBe(BOARD);
+    await select.setValue(c5);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setup.manifestUrl).toBe(`/${c5}/manifest-dev.json`);
+  });
+
   it("lists every board from boards.json", async () => {
     const { setup } = await mounted({});
     expect(setup.supportedBoards.map((b) => b.value)).toContain("seeedstudio_reterminal_e1002");

@@ -26,6 +26,15 @@ const supportedBoards = boardsData.map((b) => ({
   resolution: `${b.resolution[0]} × ${b.resolution[1]}`,
 }));
 
+const boardGroups = [
+  { id: "device", label: "Ready-made devices" },
+  { id: "driver", label: "E-paper driver boards" },
+  { id: "hat", label: "ESP32 boards with a HAT" },
+].map((group) => ({
+  ...group,
+  boards: supportedBoards.filter((board) => board.group === group.id),
+}));
+
 const selectedBoardMeta = computed(
   () => supportedBoards.find((b) => b.value === selectedBoard.value) || supportedBoards[0]
 );
@@ -386,7 +395,9 @@ function scrollTo(id) {
               <button class="btn btn-ghost" @click="scrollTo('flash')">Flash my frame</button>
             </div>
             <div class="hero-meta">
-              <span><strong>8</strong> boards</span>
+              <span
+                ><strong>{{ supportedBoards.length }}</strong> boards</span
+              >
               <span class="dot">·</span>
               <span><strong>6-color</strong> e-paper</span>
               <span class="dot">·</span>
@@ -617,9 +628,11 @@ function scrollTo(id) {
             <div class="flash-row">
               <label class="flash-label" for="flash-board">Board</label>
               <select id="flash-board" v-model="selectedBoard" class="select">
-                <option v-for="b in supportedBoards" :key="b.value" :value="b.value">
-                  {{ b.label }} — {{ b.display }}
-                </option>
+                <optgroup v-for="group in boardGroups" :key="group.id" :label="group.label">
+                  <option v-for="b in group.boards" :key="b.value" :value="b.value">
+                    {{ b.label }} — {{ b.display }}
+                  </option>
+                </optgroup>
               </select>
             </div>
 
