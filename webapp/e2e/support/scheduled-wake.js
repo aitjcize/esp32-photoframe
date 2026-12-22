@@ -41,6 +41,8 @@ export function scheduledWake({ secure, debug, cycles = 1 }) {
       expect(current.device_id).toBe(info.device_id);
       return current;
     }
+    const { channel } = await frame.get("/api/ota/status");
+    expect(["stable", "dev"]).toContain(channel);
     const before = await frame.config();
     skipIf(
       !before.rotate_schedules?.length || !("debug_log_enabled" in before),
@@ -135,7 +137,10 @@ export function scheduledWake({ secure, debug, cycles = 1 }) {
       for (const path of paths) {
         expected.push("online", path, "update", "offline");
         await expect.poll(events, { timeout: 240_000 }).toEqual(expected);
+        const notice = JSON.parse(server.requests[expected.length - 4].body);
+        expect(notice.ota_channel).toBe(channel);
         const fetch = server.requests[expected.length - 3];
+        expect(fetch.headers["x-ota-channel"]).toBe(channel);
         expect(fetch.headers["x-rotation-trigger"]).toBe("schedule");
         expect(fetch.headers["x-rotation-schedule"]).toBe(id);
       }

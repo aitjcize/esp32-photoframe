@@ -34,6 +34,13 @@ TargetMatches(shown, version, requested, channel, latest, generation) ==
     /\ requested = 0 \/ requested = generation
     /\ (shown = 0 /\ version = 0) \/ (shown = channel /\ version = latest)
 
+(* Only a legacy HA may omit both fields. The notification captured the
+   channel generation before the reply, and reserve checks it after rotation. *)
+HAInstall(shown, version, notified, captured, latest, generation) ==
+    /\ captured # 0
+    /\ (shown = 0 /\ version = 0) \/ (shown = notified /\ version # 0)
+    /\ TargetMatches(shown, version, captured, notified, latest, generation)
+
 ShouldAutoInstall(automatic, current, latest, enabled, rolledBack) ==
     ChannelInstall(FALSE, FALSE, FALSE, automatic, current, latest, enabled,
                    rolledBack # 0 /\ latest = rolledBack)

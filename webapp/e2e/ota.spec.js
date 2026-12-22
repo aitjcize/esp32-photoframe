@@ -7,6 +7,7 @@ const version = (card, label) =>
 test.describe("firmware update card", () => {
   test("shows the firmware the frame runs", async ({ page, frame }) => {
     const status = await frame.get("/api/ota/status");
+    expect(status.device_id).toBe((await frame.get("/api/system-info")).device_id);
     await openApp(page);
     await expect(version(otaCard(page), "Current Version")).toHaveText(status.current_version);
     await expect(version(otaCard(page), "Latest Version")).toHaveText(status.latest_version || "-");

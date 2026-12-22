@@ -1050,6 +1050,7 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       }
       const body = {
         state: ota.state,
+        device_id: state.system.device_id,
         channel: ota.channel,
         current_version: ota.current_version,
         latest_version: ota.latest_version,

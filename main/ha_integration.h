@@ -4,6 +4,7 @@
 #include <stdbool.h>
 
 #include "esp_err.h"
+#include "ota_policy.h"
 
 // Check if Home Assistant URL is configured
 //
@@ -18,10 +19,13 @@ bool ha_is_configured(void);
 // @param out_should_rotate If non-NULL, set to whether this wake should rotate
 //        the image (defaults to true; set to false when HA vetoes the rotation).
 //        Only meaningful when the call returns ESP_OK.
-// @param out_install_update If non-NULL, set to whether HA asks the frame to
-//        install the latest firmware (defaults to false).
+// @param request The install HA queued, with zero generation for none.
 // @return ESP_OK on success, ESP_FAIL / esp_err_t on error
-esp_err_t ha_notify_online(bool *out_should_rotate, bool *out_install_update);
+esp_err_t ha_notify_online(bool *out_should_rotate, ota_request_t *request);
+
+// Decode the online reply against the channel sent with the notification.
+// The rotation veto applies even when an install targets a different channel.
+ota_request_t ha_parse_reply(const char *body, size_t length, ota_channel_t channel, bool *rotate);
 
 // Notify Home Assistant that device is going offline (entering deep sleep)
 //

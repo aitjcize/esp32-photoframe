@@ -24,6 +24,7 @@ typedef struct {
     char *buf;
     int cap;  // buffer size including the trailing NUL
     int len;
+    bool overflow;
 } ha_response_buf_t;
 
 static esp_err_t ha_http_event_handler(esp_http_client_event_t *evt)
@@ -31,6 +32,9 @@ static esp_err_t ha_http_event_handler(esp_http_client_event_t *evt)
     if (evt->event_id == HTTP_EVENT_ON_DATA && evt->user_data != NULL) {
         ha_response_buf_t *rb = (ha_response_buf_t *) evt->user_data;
         int space = rb->cap - 1 - rb->len;
+        if (evt->data_len > space) {
+            rb->overflow = true;
+        }
         int n = evt->data_len < space ? evt->data_len : space;
         if (n > 0) {
             memcpy(rb->buf + rb->len, evt->data, n);
@@ -63,14 +67,16 @@ bool ha_is_configured(void)
 }
 
 static esp_err_t ha_send_notification(const char *state, const char *log_message, int timeout_ms,
-                                      bool *out_should_rotate, bool *out_install_update)
+                                      bool *out_should_rotate, ota_request_t *request)
 {
     // Rotate unless HA vetoes it; install only if HA asks
     if (out_should_rotate != NULL) {
         *out_should_rotate = true;
     }
-    if (out_install_update != NULL) {
-        *out_install_update = false;
+    ota_channel_t channel = {0};
+    if (request) {
+        *request = (ota_request_t){0};
+        channel = ota_current_channel();
     }
 
     const char *ha_url = config_manager_get_ha_url();
@@ -95,6 +101,10 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
     cJSON_AddStringToObject(root, "device_name", device_name ? device_name : "ESP32-PhotoFrame");
     cJSON_AddStringToObject(root, "device_id", get_device_id());
     cJSON_AddStringToObject(root, "state", state);
+    if (channel.name && !cJSON_AddStringToObject(root, "ota_channel", channel.name)) {
+        cJSON_Delete(root);
+        return ESP_ERR_NO_MEM;
+    }
 
     char *json_str = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
@@ -104,7 +114,7 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
         return ESP_FAIL;
     }
 
-    char resp_body[128] = {0};
+    char resp_body[160] = {0};
     ha_response_buf_t rb = {.buf = resp_body, .cap = sizeof(resp_body), .len = 0};
 
     esp_http_client_config_t config = {
@@ -113,7 +123,7 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
         .timeout_ms = timeout_ms,
         .user_agent = "ESP32-PhotoFrame/1.0",
         .event_handler = ha_http_event_handler,
-        .user_data = (out_should_rotate != NULL || out_install_update != NULL) ? &rb : NULL,
+        .user_data = request ? &rb : NULL,
     };
     config.crt_bundle_attach =
         ha_needs_verified_tls(ha_url) ? esp_crt_bundle_attach : cert_pin_accept_any;
@@ -144,21 +154,8 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
         return ESP_FAIL;
     }
 
-    // A missing or malformed "rotate" keeps the default (rotate); a missing
-    // "install_update" means no install
-    if ((out_should_rotate != NULL || out_install_update != NULL) && rb.len > 0) {
-        cJSON *resp_json = cJSON_Parse(resp_body);
-        if (resp_json != NULL) {
-            cJSON *rotate = cJSON_GetObjectItem(resp_json, "rotate");
-            if (out_should_rotate != NULL && cJSON_IsBool(rotate)) {
-                *out_should_rotate = cJSON_IsTrue(rotate);
-            }
-            cJSON *install = cJSON_GetObjectItem(resp_json, "install_update");
-            if (out_install_update != NULL && cJSON_IsTrue(install)) {
-                *out_install_update = true;
-            }
-            cJSON_Delete(resp_json);
-        }
+    if (request && !rb.overflow && rb.len > 0) {
+        *request = ha_parse_reply(resp_body, rb.len, channel, out_should_rotate);
     }
 
     ESP_LOGI(TAG, "%s notification sent to HA successfully",
@@ -166,10 +163,10 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
     return ESP_OK;
 }
 
-esp_err_t ha_notify_online(bool *out_should_rotate, bool *out_install_update)
+esp_err_t ha_notify_online(bool *out_should_rotate, ota_request_t *request)
 {
     return ha_send_notification("online", "Sending online notification to HA", 5000,
-                                out_should_rotate, out_install_update);
+                                out_should_rotate, request);
 }
 
 esp_err_t ha_notify_offline(void)

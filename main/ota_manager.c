@@ -61,8 +61,6 @@ static char firmware_url[256] = "";
 static bool s_wake_mode = false;
 // Tied to the current offer, consumed under ota_status_mutex by reserve().
 static bool s_auto_pending = false;
-// Home Assistant asked this wake to install the latest release (ota_request_install)
-static uint32_t s_requested_generation;
 static uint32_t s_channel_generation = 1;
 // Under ota_status_mutex: a wake that gives up cancels the install unless it is
 // finishing, and a finishing install always completes, so the boot partition
@@ -1050,19 +1048,21 @@ void ota_defer_to_wake(void)
     s_wake_mode = true;
 }
 
-uint32_t ota_channel_generation(void)
+ota_channel_t ota_current_channel(void)
 {
-    if (!ota_status_mutex || xSemaphoreTake(ota_status_mutex, portMAX_DELAY) != pdTRUE) {
-        return 0;
+    ota_channel_t channel = {0};
+    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
+        channel.name = ota_status.dev_channel ? "dev" : "stable";
+        channel.generation = s_channel_generation;
+        xSemaphoreGive(ota_status_mutex);
     }
-    uint32_t generation = s_channel_generation;
-    xSemaphoreGive(ota_status_mutex);
-    return generation;
+    return channel;
 }
 
-esp_err_t ota_install_latest(uint32_t generation)
+esp_err_t ota_install_requested(const ota_request_t *request)
 {
-    if (!generation || generation != ota_channel_generation()) {
+    if (!request->channel.generation ||
+        request->channel.generation != ota_current_channel().generation) {
         return ESP_ERR_INVALID_STATE;
     }
     // A second check can't start alongside one already running
@@ -1083,26 +1083,19 @@ esp_err_t ota_install_latest(uint32_t generation)
             return ESP_ERR_NOT_FOUND;
         }
     }
-    ESP_LOGI(TAG, "Installing %s as requested", ota_status.latest_version);
-    const ota_target_t target = {.generation = generation};
+    // A check can replace the offer while HA's request waits for rotation.
+    const ota_target_t target = ota_request_target(request);
     return start_update(false, &target);
 }
 
-void ota_request_install(uint32_t generation)
-{
-    s_requested_generation = generation;
-}
-
-bool ota_wake_start_pending_update(void)
+bool ota_wake_start_pending_update(const ota_request_t *request)
 {
     for (int i = 0; i < OTA_WAKE_CHECK_WAIT_SEC && ota_status.state == OTA_STATE_CHECKING; i++) {
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
-    if (s_requested_generation) {
+    if (request->channel.generation) {
         // Like a web UI install: no auto_update, battery or rolled-back check
-        uint32_t generation = s_requested_generation;
-        s_requested_generation = 0;
-        return ota_install_latest(generation) == ESP_OK;
+        return ota_install_requested(request) == ESP_OK;
     }
     xSemaphoreTake(ota_status_mutex, portMAX_DELAY);
     bool pending = s_auto_pending;

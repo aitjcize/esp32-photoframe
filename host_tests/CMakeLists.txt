@@ -506,7 +506,7 @@ firmware_test(
 # Firmware update decisions: release asset, automatic install, trial/rollback
 firmware_test(
   ota_policy_test
-  SOURCES test_ota_policy.cpp ../main/ota_policy.c ../main/version.c
+  SOURCES test_ota_policy.cpp ../main/ota_policy.c ../main/version.c ../main/ha_response.c
 )
 
 firmware_test(
@@ -533,7 +533,7 @@ firmware_test(
 # The same decisions against the TLA+ spec's table (specs/ota)
 firmware_test(
   ota_policy_spec_test
-  SOURCES test_ota_policy_spec.cpp ../main/ota_policy.c ../main/version.c
+  SOURCES test_ota_policy_spec.cpp ../main/ota_policy.c ../main/version.c ../main/ha_response.c
 )
 
 # Which of a board's panels is driven, and epaper.h reaching its driver

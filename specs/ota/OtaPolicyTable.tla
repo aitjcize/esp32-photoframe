@@ -37,6 +37,10 @@ ASSUME \A shown \in Stored, ver \in Stored, requested \in Stored, ch \in Version
     PrintT("target " \o S(shown) \o " " \o S(ver) \o " " \o S(requested) \o " " \o S(ch)
            \o " " \o S(TargetMatches(shown, ver, requested, ch, 1, 2)))
 
+ASSUME \A shown \in Stored, ver \in Stored, captured \in Stored, ch \in Versions :
+    PrintT("ha " \o S(shown) \o " " \o S(ver) \o " " \o S(captured) \o " " \o S(ch)
+           \o " " \o S(HAInstall(shown, ver, ch, captured, 1, 2)))
+
 \* TLC wants a behavior to check; there is none
 VARIABLE done
 Init == done = TRUE

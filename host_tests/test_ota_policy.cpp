@@ -12,6 +12,7 @@
 
 extern "C" {
 #include "config.h"
+#include "ha_integration.h"
 #include "http_header.h"
 #include "ota_policy.h"
 #include "version.h"
@@ -69,6 +70,94 @@ TEST(OtaChannel, RequiresOneCompleteChannelName)
     EXPECT_FALSE(parse(R"({"channel":"beta"})"));
     EXPECT_FALSE(parse(R"({"channel":"dev"})" + std::string(1, '\0')));
     EXPECT_FALSE(parse("null"));
+}
+
+TEST(OtaChannel, HomeAssistantReplyBindsOfferAndPreservesRotationVeto)
+{
+    bool rotate = true;
+    auto reply = [&](const std::string &body) {
+        return ha_parse_reply(body.c_str(), body.size(), {"dev", 7}, &rotate);
+    };
+    auto request = reply(
+        R"({"rotate":false,"install_update":true,"install_channel":"dev","install_version":"dev-abc1234"})");
+    EXPECT_FALSE(rotate);
+    ASSERT_EQ(request.channel.generation, 7u);
+    const auto target = ota_request_target(&request);
+    EXPECT_TRUE(ota_target_matches(&target, true, "dev-abc1234", 7));
+    EXPECT_FALSE(ota_target_matches(&target, true, "dev-0000000", 7));
+    EXPECT_FALSE(ota_target_matches(&target, true, "dev-abc1234", 9));
+    rotate = true;
+    request = reply(
+        R"({"rotate":false,"install_update":true,"install_channel":"stable","install_version":"v2.1.0"})");
+    EXPECT_FALSE(rotate);
+    EXPECT_EQ(request.channel.generation, 0u);
+
+    request = reply(R"({"install_update":true})");
+    ASSERT_EQ(request.channel.generation, 7u);
+    const auto legacy = ota_request_target(&request);
+    EXPECT_TRUE(ota_target_matches(&legacy, true, "dev-abc1234", 7));
+    EXPECT_FALSE(ota_target_matches(&legacy, true, "dev-abc1234", 8));
+}
+
+TEST(OtaChannel, EscapedNulInInstallTargetStillHonorsRotationVeto)
+{
+    const std::string body =
+        R"({"rotate":false,"install_update":true,"install_channel":"stable","install_version":"v1\u0000dev"})";
+    bool rotate = true;
+    const auto request = ha_parse_reply(body.c_str(), body.size(), {"stable", 1}, &rotate);
+    EXPECT_FALSE(rotate);
+    EXPECT_EQ(request.channel.generation, 0u);
+}
+
+TEST(OtaChannel, EscapedNulCannotTurnAnotherKeyIntoARotationVeto)
+{
+    const std::string body = R"({"rotate\u0000other":false,"rotate":true,"install_update":true})";
+    bool rotate = true;
+    const auto request = ha_parse_reply(body.c_str(), body.size(), {"stable", 1}, &rotate);
+    EXPECT_TRUE(rotate);
+    EXPECT_EQ(request.channel.generation, 0u);
+}
+
+TEST(OtaChannel, InvalidUnicodeEscapesCannotTruncateTheTargetOrRotationKey)
+{
+    bool rotate = true;
+    const std::string body =
+        R"({"rotate\uZZZZother":false,"rotate":true,"install_update":true,"install_channel":"stable","install_version":"v1\uZZZZsuffix"})";
+    const auto request = ha_parse_reply(body.c_str(), body.size(), {"stable", 1}, &rotate);
+    EXPECT_TRUE(rotate);
+    EXPECT_EQ(request.channel.generation, 0u);
+
+    const std::string veto =
+        R"({"rotate":false,"install_update":true,"install_channel":"stable","install_version":"v1\uZZZZsuffix"})";
+    EXPECT_EQ(ha_parse_reply(veto.c_str(), veto.size(), {"stable", 1}, &rotate).channel.generation,
+              0u);
+    EXPECT_FALSE(rotate);
+}
+
+TEST(OtaChannel, MalformedOrPartialHandoverNeverRequestsLatest)
+{
+    auto rejected = [](const std::string &body) {
+        return !ha_parse_reply(body.c_str(), body.size(), {"stable", 1}, nullptr)
+                    .channel.generation;
+    };
+    EXPECT_TRUE(rejected("{}"));
+    EXPECT_TRUE(rejected(R"({"install_update":"true"})"));
+    EXPECT_TRUE(rejected(R"({"install_update":true,"install_update":false})"));
+    EXPECT_TRUE(rejected(R"({"install_update":true,"install_channel":"stable"})"));
+    EXPECT_TRUE(rejected(R"({"install_update":true,"install_version":"v1"})"));
+    EXPECT_TRUE(
+        rejected(R"({"install_update":true,"install_channel":null,"install_version":null})"));
+    EXPECT_TRUE(
+        rejected(R"({"install_update":true,"install_channel":"stable","install_version":""})"));
+    EXPECT_TRUE(rejected(
+        R"({"install_update":true,"install_channel":"stable","install_version":"v1\u0000dev"})"));
+    EXPECT_TRUE(rejected(
+        R"({"install_update":true,"install_channel":"stable","install_version":"v1","install_version":"v2"})"));
+    EXPECT_TRUE(rejected(R"({"install_update":true})" + std::string(1, '\0')));
+    EXPECT_TRUE(rejected(R"({"install_update":true}garbage)"));
+    EXPECT_TRUE(
+        rejected(R"({"install_update":true,"install_channel":"stable","install_version":")" +
+                 std::string(32, 'a') + R"("})"));
 }
 
 TEST(OtaChannel, OnlyInstallsTheDisplayedOffer)

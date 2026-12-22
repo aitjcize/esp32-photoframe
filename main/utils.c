@@ -37,6 +37,7 @@
 #include "mbedtls/x509.h"
 #include "mdns_service.h"
 #include "nvs.h"
+#include "ota_manager.h"
 #include "periodic_tasks.h"
 #include "power_manager.h"
 #include "processing_settings.h"
@@ -415,6 +416,10 @@ static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigge
 
         const esp_app_desc_t *app_desc = esp_app_get_description();
         esp_http_client_set_header(client, "X-Firmware-Version", app_desc->version);
+        const ota_channel_t channel = ota_current_channel();
+        if (channel.name) {
+            esp_http_client_set_header(client, "X-OTA-Channel", channel.name);
+        }
 
         // Only this URL's: another server's ETag may name a different picture
         const char *stored_etag = config_manager_get_image_etag(url);

@@ -26,6 +26,16 @@ bool ota_parse_channel(const char *body, size_t length, bool *dev)
     return valid;
 }
 
+ota_target_t ota_request_target(const ota_request_t *request)
+{
+    ota_target_t target = {.generation = request->channel.generation};
+    if (request->version[0]) {
+        target.channel = request->channel.name;
+        target.version = request->version;
+    }
+    return target;
+}
+
 bool ota_target_matches(const ota_target_t *target, bool dev, const char *latest,
                         uint32_t generation)
 {

@@ -14,6 +14,7 @@
 
 extern "C" {
 #include "config.h"
+#include "ha_integration.h"
 #include "ota_policy.h"
 #include "version.h"
 }
@@ -145,6 +146,32 @@ TEST(OtaPolicySpec, InstallTargetMatches)
         const ota_target_t target = {channels[std::stoi(r[1])], versions[std::stoi(r[2])],
                                      static_cast<uint32_t>(std::stoi(r[3]))};
         EXPECT_EQ(ota_target_matches(&target, r[4] == "2", versions[1], 2), Bool(r[5]));
+    }
+}
+
+TEST(OtaPolicySpec, QueuedInstallMatchesNotificationAndOffer)
+{
+    const char *channels[] = {"", "stable", "dev"};
+    for (const auto &r : Rows()) {
+        if (r[0] != "ha") {
+            continue;
+        }
+        ASSERT_EQ(r.size(), 6u);
+        std::string body = R"({"install_update":true)";
+        if (r[1] != "0") {
+            body += std::string(R"(,"install_channel":")") + channels[std::stoi(r[1])] + "\"";
+        }
+        if (r[2] != "0") {
+            body += R"(,"install_version":"v)" + r[2] + "\"";
+        }
+        body += "}";
+        const ota_channel_t channel = {channels[std::stoi(r[4])],
+                                       static_cast<uint32_t>(std::stoi(r[3]))};
+        const auto request = ha_parse_reply(body.c_str(), body.size(), channel, nullptr);
+        const auto target = ota_request_target(&request);
+        EXPECT_EQ(request.channel.generation && ota_target_matches(&target, r[4] == "2", "v1", 2),
+                  Bool(r[5]))
+            << body;
     }
 }
 

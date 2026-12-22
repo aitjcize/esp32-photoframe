@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "ota_policy.h"
 
 typedef enum {
     OTA_STATE_IDLE,
@@ -62,9 +63,9 @@ esp_err_t ota_check_for_update_automatic(void);
 void ota_defer_to_wake(void);
 
 // Capture before notifying HA. A channel switch invalidates a delayed request.
-uint32_t ota_channel_generation(void);
+ota_channel_t ota_current_channel(void);
 
-// Install the latest release, as someone asked for it
+// Install the requested release, or the latest for legacy HA requests
 //
 // Waits for a check already running, then checks itself, each up to
 // OTA_REQUESTED_CHECK_WAIT_SEC, unless a check already found the release. Like
@@ -72,20 +73,14 @@ uint32_t ota_channel_generation(void);
 //
 // @return ESP_OK if the install started, ESP_ERR_NOT_FOUND if there is nothing
 //         newer, another error if the check or install could not start
-esp_err_t ota_install_latest(uint32_t generation);
+esp_err_t ota_install_requested(const ota_request_t *request);
 
-// Have this wake install the latest release (Home Assistant queued it)
-//
-// The install starts in ota_wake_start_pending_update().
-void ota_request_install(uint32_t generation);
-
-// Install what this wake's automatic check found, if auto_update is on,
-// or the latest release if ota_request_install() asked for it
+// Give HA's request priority over the automatic check on this wake.
 //
 // Waits up to OTA_WAKE_CHECK_WAIT_SEC for a check still running.
 //
 // @return true if an install started
-bool ota_wake_start_pending_update(void);
+bool ota_wake_start_pending_update(const ota_request_t *request);
 
 // Wait for an install in progress to finish, up to max_sec
 //

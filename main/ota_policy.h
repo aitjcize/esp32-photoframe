@@ -11,11 +11,25 @@
 // Accept a single channel field. cJSON otherwise truncates escaped NULs.
 bool ota_parse_channel(const char *body, size_t length, bool *dev);
 
+// Capture the selected channel and its generation together before notifying HA.
+typedef struct {
+    const char *name;  // static "stable" or "dev", NULL if unavailable
+    uint32_t generation;
+} ota_channel_t;
+
+typedef struct {
+    ota_channel_t channel;  // generation zero means no install request
+    char version[32];       // empty for an older HA's request to install the latest
+} ota_request_t;
+
 typedef struct {
     const char *channel;
     const char *version;
     uint32_t generation;
 } ota_target_t;
+
+// The target borrows the version in the request until reserve() checks it.
+ota_target_t ota_request_target(const ota_request_t *request);
 
 // The UI supplies both fields, legacy callers neither. HA captures a generation
 // before asking for an install so even switching away and back cancels it.

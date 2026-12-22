@@ -1970,6 +1970,7 @@ static esp_err_t ota_status_handler(httpd_req_t *req)
     cJSON_AddStringToObject(response, "state", state_str);
     cJSON_AddStringToObject(response, "current_version", status.current_version);
     cJSON_AddStringToObject(response, "latest_version", status.latest_version);
+    cJSON_AddStringToObject(response, "device_id", get_device_id());
     cJSON_AddStringToObject(response, "channel", status.dev_channel ? "dev" : "stable");
     cJSON_AddNumberToObject(response, "progress_percent", status.progress_percent);
     if (status.rolled_back_version[0] != '\0') {

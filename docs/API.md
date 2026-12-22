@@ -761,6 +761,7 @@ Get OTA update status. `progress_percent` only moves while the state is
 ```json
 {
   "state": "update_available",
+  "device_id": "aabbccddeeff",
   "channel": "stable",
   "current_version": "2.19.0",
   "latest_version": "2.20.0",
@@ -771,6 +772,8 @@ Get OTA update status. `progress_percent` only moves while the state is
 - `state`: `"idle"` (no update, or none checked for yet), `"checking"`,
   `"update_available"`, `"downloading"`, `"installing"`, `"success"` (the new
   firmware is written and the device is about to reboot) or `"error"`
+- `device_id` matches `GET /api/system-info`. Clients can check which frame
+  answered before sending a queued change. Older versions may omit it.
 - `current_version`: Firmware running on the device
 - `channel` is `"stable"` by default. Older firmware omits this field.
 - `latest_version` is the version found by the last successful check on
@@ -790,10 +793,13 @@ Get OTA update status. `progress_percent` only moves while the state is
 
 Send `{"channel":"stable"}` or `{"channel":"dev"}`. The setting survives
 sleep and reboot. A change clears the previous offer and any pending
-automatic or queued Home Assistant install on this boot. It leaves `auto_update` unchanged and starts no check
-or installation. The response is `{"status":"success"}`. Invalid channels
-return 400, an active check or install returns 409, and storage errors
-return 500.
+automatic or queued Home Assistant install on this boot. It leaves
+`auto_update` unchanged and starts no check or installation. Send the
+channel only to this endpoint. The frame ignores channel fields in
+`/api/config` and image server configuration payloads.
+
+The response is `{"status":"success"}`. Invalid channels return 400,
+an active check or install returns 409, and storage errors return 500.
 
 - **Stable** follows GitHub Releases. Switching back from a running
   `dev-…` build requires a manual check and install even with automatic
@@ -802,6 +808,24 @@ return 500.
   A different commit hash is an update. A tag deployment may serve the
   same release on both channels. Only the application image is installed.
   If the image changed after the check, check again before installing.
+
+### Home Assistant wake notifications
+
+The frame includes `ota_channel` in its online notification to
+`/api/esp32_photoframe/notify`. A queued install can be handed over when
+that channel matches the one the user chose. For example, HA can reply with
+
+```json
+{"rotate":true,"install_update":true,"install_channel":"dev","install_version":"dev-012abcd"}
+```
+
+Keep the reply under 160 bytes. The frame checks both fields against the
+offer before starting the install. A channel switch during the wake
+invalidates the request even if the user switches back. An incomplete or
+mismatched target leaves the rotation decision intact. Older HA integrations
+that send only `install_update: true` still request the latest build on
+the channel selected at notification time. Older frames omit `ota_channel`
+and may ignore the target fields.
 
 ### `POST /api/ota/check`
 
@@ -939,6 +963,7 @@ Every image-fetch request carries these headers so the server can tailor the res
 | `X-Display-Height` | Native panel height in pixels (e.g., `480`) |
 | `X-Display-Orientation` | `landscape` or `portrait` |
 | `X-Firmware-Version` | Firmware version string |
+| `X-OTA-Channel` | Selected update channel (`stable` or `dev`) at fetch time. The running build may be from another channel. Older frames omit it. |
 | `Accept` | The formats the frame takes, preferred first: `application/x-epdgz, image/png;q=0.9, image/jpeg;q=0.8, image/bmp;q=0.5` (also `image_accept` in [`GET /api/system-info`](#get-apisystem-info)). A schedule's custom header named `Accept` replaces it. Firmware before v2.26.0 sends none, and servers chose the format by `X-Firmware-Version` |
 | `X-Rotation-Trigger` | What asked for this picture: `schedule` (cron rotation, whether the frame woke from deep sleep or was awake), `rotate_button` (the ROTATE button, from deep sleep or while awake) or `api` (`POST /api/rotate`, e.g. the web UI or Home Assistant). New values may be added later; treat unknown ones like `schedule` |
 | `X-Rotation-Schedule` | The `id` of the schedule in `rotate_schedules` whose slot this rotation belongs to: the one that fired for `schedule`, the one in force for the other triggers, the first with `auto_rotate` off. A server can use it to show something different per schedule |
