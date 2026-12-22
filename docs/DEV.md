@@ -244,8 +244,10 @@ To turn the addresses into source lines:
    shasum -a 256 seeedstudio_xiao_ee02-v2.20.1.elf
    ```
 3. Resolve the PC and backtrace with the ESP-IDF toolchain (after
-   `. $IDF_PATH/export.sh`). Use `xtensa-esp32-elf-addr2line` for the M5Paper,
-   which is a plain ESP32:
+   `. $IDF_PATH/export.sh`). The example uses an ESP32-S3. Use
+   `xtensa-esp32-elf-addr2line` for the M5Paper and
+   `riscv32-esp-elf-addr2line` for the XIAO ESP32-C5. The C5 record contains
+   the program counter and return address (PC and RA) only.
    ```bash
    xtensa-esp32s3-elf-addr2line -pfiaC -e seeedstudio_xiao_ee02-v2.20.1.elf 0x4201a2b3 0x4201c3d4 0x4037a1b2
    ```

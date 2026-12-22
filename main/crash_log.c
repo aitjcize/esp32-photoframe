@@ -83,12 +83,11 @@ void crash_log_capture(void)
     esp_core_dump_summary_t summary = {0};
     err = esp_core_dump_get_summary(&summary);
 #if CONFIG_IDF_TARGET_ARCH_RISCV
-    // A RISC-V summary carries a stack dump rather than a backtrace
-    const bool summarised = (err == ESP_OK);
+    const size_t stack_extent = summary.exc_bt_info.dump_size;
 #else
-    const bool summarised = (err == ESP_OK && summary.exc_bt_info.depth != 0);
+    const size_t stack_extent = summary.exc_bt_info.depth;
 #endif
-    if (!summarised) {
+    if (!crash_record_can_summarise(err == ESP_OK, stack_extent)) {
         ESP_LOGE(TAG, "COREDUMP: %u bytes stored but could not be summarised (%s); left in flash",
                  (unsigned) size, esp_err_to_name(err));
         return;

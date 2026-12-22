@@ -28,6 +28,13 @@ typedef struct {
     char reason[128];
 } crash_record_t;
 
+// ESP-IDF can report success without finding a real stack. The extent is
+// the Xtensa backtrace depth or the RISC-V stack dump size in bytes.
+static inline bool crash_record_can_summarise(bool success, size_t stack_extent)
+{
+    return success && stack_extent != 0;
+}
+
 // Fill rec->reason: the panic details when the dump has them (abort, assert,
 // stack overflow; may be NULL or empty), else the Xtensa exception cause.
 void crash_record_set_reason(crash_record_t *rec, const char *details, uint32_t exc_cause,

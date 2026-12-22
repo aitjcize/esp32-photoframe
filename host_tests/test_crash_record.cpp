@@ -37,6 +37,14 @@ crash_record_t sample()
     return rec;
 }
 
+TEST(CrashRecord, KeepTheDumpUnlessTheCrashedStackWasFound)
+{
+    EXPECT_FALSE(crash_record_can_summarise(false, 128));
+    EXPECT_FALSE(crash_record_can_summarise(true, 0));   // missing task or fake RISC-V stack
+    EXPECT_TRUE(crash_record_can_summarise(true, 1));    // one Xtensa frame
+    EXPECT_TRUE(crash_record_can_summarise(true, 128));  // RISC-V stack bytes
+}
+
 TEST(CrashRecord, PanicDetailsWinAndBecomeOneLine)
 {
     crash_record_t rec = {};
