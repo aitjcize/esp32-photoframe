@@ -29,6 +29,7 @@ typedef enum {
     BOARD_TYPE_SEEEDSTUDIO_RETERMINAL_E1001,
     BOARD_TYPE_GENERIC_ESP32S3,
     BOARD_TYPE_SEEEDSTUDIO_XIAO_ESP32C5,
+    BOARD_TYPE_SEEEDSTUDIO_XIAO_EE05,
     BOARD_TYPE_UNKNOWN
 } board_type_t;
 
@@ -40,6 +41,8 @@ typedef enum {
 #include "board_seeedstudio_xiao_ee03.h"
 #elif defined(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE04)
 #include "board_seeedstudio_xiao_ee04.h"
+#elif defined(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE05)
+#include "board_seeedstudio_xiao_ee05.h"
 #elif defined(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1001)
 #include "board_seeedstudio_reterminal_e1001.h"
 #elif defined(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1002)
@@ -66,7 +69,7 @@ typedef enum {
 // The panels this board can drive, its default first
 //
 // A board built around one panel lists just that one; a driver board that
-// takes several (the XIAO EE03 and EE04) lists each, and the owner picks.
+// takes several (the XIAO EE03, EE04 and EE05) lists each, and the owner picks.
 //
 // @param[out] count How many
 // @return The list

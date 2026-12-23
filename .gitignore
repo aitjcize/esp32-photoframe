@@ -33,6 +33,7 @@ demo/photoframe-firmware-*dev.bin
 demo/waveshare_photopainter_73
 demo/seeedstudio_xiao_ee02
 demo/seeedstudio_xiao_ee04
+demo/seeedstudio_xiao_ee05
 demo/seeedstudio_reterminal_e1002
 
 # TLC and its state files (scripts/check_tla.sh)

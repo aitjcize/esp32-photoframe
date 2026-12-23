@@ -21,6 +21,11 @@ class WakeKeyPhraseTest(unittest.TestCase):
 
 
 class SetupSplashTest(unittest.TestCase):
+    def test_ee05_uses_black_and_white_splash(self):
+        board = "seeedstudio_xiao_ee05"
+        self.assertEqual(BOARD_DIMENSIONS[board], (800, 480))
+        self.assertEqual(gs.GRAY_LEVELS[gs.BOARD_DISPLAY_TYPE[board]], 2)
+
     def test_every_board_says_which_key_wakes_it(self):
         # The frame may sleep with its setup QR still showing
         for board, (w, h) in BOARD_DIMENSIONS.items():

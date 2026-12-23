@@ -222,10 +222,13 @@ def svg_to_png(svg_path: str, png_path: str, width: int, height: int) -> bool:
         return False
 
 
+GRAY_LEVELS = {"gc16": 16, "gc4": 4, "bw": 2}
+
+
 def _get_process_cli_base(width: int, height: int, gray_levels: int = 0) -> list:
     """Return base process-cli command args with orientation detection.
 
-    gray_levels is 0 for a colour panel, else the gray levels it shows (16 or 4).
+    gray_levels is 0 for a colour panel, else the gray levels it shows (16, 4 or 2).
     """
     node = shutil.which("node")
     if not node:
@@ -500,14 +503,12 @@ def main():
     args = parser.parse_args()
 
     w, h = BOARD_DIMENSIONS[args.board]
-    # Grayscale ("gc16", "gc4") boards pack the splash as gray levels so
+    # Grayscale ("gc16", "gc4", "bw") boards pack the splash as gray levels so
     # white stays white on the panel (Spectra packing would render it near-black).
     # A board whose owner picks the panel is packed for its default one; the
     # firmware adapts the screens to a grayscale panel (SPLASH_DISPLAY_TYPE).
     display_type = BOARD_DISPLAY_TYPE[args.board]
-    gray_levels = (
-        (4 if display_type == "gc4" else 16) if display_type.startswith("gc") else 0
-    )
+    gray_levels = GRAY_LEVELS.get(display_type, 0)
 
     os.makedirs(args.output_dir, exist_ok=True)
 

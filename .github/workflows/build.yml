@@ -231,6 +231,8 @@ jobs:
           firmware-artifacts/esp32-photoframe-seeedstudio_reterminal_e1002.bin
           firmware-artifacts/photoframe-firmware-seeedstudio_xiao_ee04-merged.bin
           firmware-artifacts/esp32-photoframe-seeedstudio_xiao_ee04.bin
+          firmware-artifacts/photoframe-firmware-seeedstudio_xiao_ee05-merged.bin
+          firmware-artifacts/esp32-photoframe-seeedstudio_xiao_ee05.bin
           firmware-artifacts/photoframe-firmware-seeedstudio_reterminal_e1004-merged.bin
           firmware-artifacts/esp32-photoframe-seeedstudio_reterminal_e1004.bin
           firmware-artifacts/photoframe-firmware-seeedstudio_reterminal_e1003-merged.bin
@@ -248,6 +250,7 @@ jobs:
           elf-artifacts/seeedstudio_reterminal_e1001-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_reterminal_e1002-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_xiao_ee04-${{ github.ref_name }}.elf
+          elf-artifacts/seeedstudio_xiao_ee05-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_reterminal_e1004-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_reterminal_e1003-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_xiao_ee03-${{ github.ref_name }}.elf
@@ -275,6 +278,7 @@ jobs:
           - `photoframe-firmware-seeedstudio_reterminal_e1001-merged.bin`: For Seeed reTerminal E1001 (7.5" 4-level grayscale)
           - `photoframe-firmware-seeedstudio_reterminal_e1002-merged.bin`: For Seeed reTerminal E1002
           - `photoframe-firmware-seeedstudio_xiao_ee04-merged.bin`: For Seeed XIAO EE04
+          - `photoframe-firmware-seeedstudio_xiao_ee05-merged.bin`: For Seeed XIAO EE05
           - `photoframe-firmware-seeedstudio_reterminal_e1004-merged.bin`: For Seeed reTerminal E1004
           - `photoframe-firmware-seeedstudio_reterminal_e1003-merged.bin`: For Seeed reTerminal E1003 (10.3" grayscale)
           - `photoframe-firmware-seeedstudio_xiao_ee03-merged.bin`: For Seeed XIAO EE03 (10.3" grayscale)
@@ -368,7 +372,7 @@ jobs:
         fi
         echo "Stable version: ${STABLE_TAG:-none}"
 
-        BOARDS="waveshare_photopainter_73 seeedstudio_xiao_ee02 seeedstudio_reterminal_e1002 seeedstudio_xiao_ee04 seeedstudio_reterminal_e1004 seeedstudio_reterminal_e1003 seeedstudio_xiao_ee03 m5stack_m5paper_v11 seeedstudio_reterminal_e1001 generic_esp32s3 seeedstudio_xiao_esp32c5"
+        BOARDS="waveshare_photopainter_73 seeedstudio_xiao_ee02 seeedstudio_reterminal_e1002 seeedstudio_xiao_ee04 seeedstudio_xiao_ee05 seeedstudio_reterminal_e1004 seeedstudio_reterminal_e1003 seeedstudio_xiao_ee03 m5stack_m5paper_v11 seeedstudio_reterminal_e1001 generic_esp32s3 seeedstudio_xiao_esp32c5"
 
         for board in $BOARDS; do
           mkdir -p "demo/$board"

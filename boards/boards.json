@@ -50,6 +50,22 @@
     "url": "https://www.seeedstudio.com/XIAO-ePaper-EE04-DIY-Bundle-Kit.html"
   },
   {
+    "id": "seeedstudio_xiao_ee05",
+    "group": "driver",
+    "label": "Seeed Studio XIAO EE05",
+    "wake_key": "Button 3",
+    "display": "4.26\" black and white or 7.5\" grayscale",
+    "resolution": [800, 480],
+    "panels": [
+      { "id": "4in26_bw", "label": "4.26\" black and white, 24-pin" },
+      { "id": "7in5_gray4", "label": "7.5\" 4-level gray, 24-pin" },
+      { "id": "7in5_bw", "label": "7.5\" black and white, 24-pin" }
+    ],
+    "display_type": "bw",
+    "storage": "Internal flash",
+    "url": "https://wiki.seeedstudio.com/epaper_ee05/"
+  },
+  {
     "id": "seeedstudio_reterminal_e1001",
     "group": "device",
     "label": "Seeed Studio reTerminal E1001",

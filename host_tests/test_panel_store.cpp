@@ -134,6 +134,31 @@ TEST_F(PanelStoreTest, TheApiListsTheBoardsPanelsAndTheOneDriven)
     cJSON_Delete(obj);
 }
 
+TEST_F(PanelStoreTest, OnlyBoardsWithDifferentConnectorsPromptForAJumper)
+{
+    epaper_panel_t first = kEd103, second = kEs103;
+    first.connector = second.connector = "24-pin";
+    const epaper_panel_t *panels[] = {&first, &second};
+    g_panels = panels;
+    for (bool jumper : {false, true}) {
+        if (jumper) {
+            first.connector = "50-pin";
+        }
+        cJSON *obj = cJSON_CreateObject();
+        panel_store_add_json(obj);
+        const auto *list = cJSON_GetObjectItem(obj, "panels");
+        for (int i = 0; i < 2; ++i) {
+            auto *value = cJSON_GetObjectItem(cJSON_GetArrayItem(list, i), "connector");
+            if (jumper) {
+                EXPECT_STREQ(cJSON_GetStringValue(value), panels[i]->connector);
+            } else {
+                EXPECT_TRUE(cJSON_IsNull(value));
+            }
+        }
+        cJSON_Delete(obj);
+    }
+}
+
 // A 304 for the old panel's picture would leave the new one blank
 TEST_F(PanelStoreTest, AnotherPanelForgetsTheImageServersEtag)
 {

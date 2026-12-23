@@ -80,7 +80,7 @@ To change the network or password, hold the [wake key](../README.md#buttons)
 for 5 seconds while the frame is awake. If the frame is asleep, press and
 release the key once to wake it first.
 
-On the **XIAO EE02, EE03 and EE04**, use Button 3. On the **XIAO ESP32-C5**,
+On the **XIAO EE02, EE03, EE04 and EE05**, use Button 3. On the **XIAO ESP32-C5**,
 use the optional button between D0 (GPIO1) and GND. Without a button,
 briefly connect D0 to GND to wake the frame, disconnect it, then reconnect it
 for 5 seconds while the frame is awake. Disconnect it when setup starts.

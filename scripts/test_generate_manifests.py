@@ -87,6 +87,14 @@ class PanelManifests(unittest.TestCase):
             images = {p.name: p.read_bytes() for p in demo.glob("panel-*.bin")}
             return out, images
 
+    def test_ee05_panel_hints(self):
+        out, images = self.manifests("seeedstudio_xiao_ee05", NEW_TABLE)
+        for panel in ("4in26_bw", "7in5_gray4", "7in5_bw"):
+            build = out[f"manifest-{panel}.json"]["builds"][0]
+            self.assertEqual(build["chipFamily"], "ESP32-S3")
+            self.assertEqual(images[f"panel-{panel}.bin"], gm.panel_hint_image(panel))
+        self.assertNotIn("manifest-7in3_spectra6.json", out)
+
     def test_one_manifest_per_panel_writing_its_image(self):
         out, images = self.manifests("seeedstudio_xiao_ee04", NEW_TABLE)
         self.assertEqual(
@@ -225,7 +233,12 @@ class BoardPanelsMatchTheFirmware(unittest.TestCase):
         listed = [b for b in BOARDS if "panels" in b]
         self.assertEqual(
             sorted(b["id"] for b in listed),
-            ["generic_esp32s3", "seeedstudio_xiao_ee03", "seeedstudio_xiao_ee04"],
+            [
+                "generic_esp32s3",
+                "seeedstudio_xiao_ee03",
+                "seeedstudio_xiao_ee04",
+                "seeedstudio_xiao_ee05",
+            ],
         )
         for board in listed:
             source = (

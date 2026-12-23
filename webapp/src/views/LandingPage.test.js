@@ -129,7 +129,12 @@ describe("LandingPage demo", () => {
       ],
       [
         "E-paper driver boards",
-        ["seeedstudio_xiao_ee02", "seeedstudio_xiao_ee03", "seeedstudio_xiao_ee04"],
+        [
+          "seeedstudio_xiao_ee02",
+          "seeedstudio_xiao_ee03",
+          "seeedstudio_xiao_ee04",
+          "seeedstudio_xiao_ee05",
+        ],
       ],
       ["ESP32 boards with a HAT", ["generic_esp32s3", c5]],
     ]);
@@ -154,6 +159,7 @@ describe("LandingPage demo", () => {
       "seeedstudio_xiao_ee02",
       "seeedstudio_xiao_ee03",
       "seeedstudio_xiao_ee04",
+      "seeedstudio_xiao_ee05",
       "seeedstudio_xiao_esp32c5",
     ]);
   });
@@ -161,6 +167,23 @@ describe("LandingPage demo", () => {
 
 describe("LandingPage panel choice", () => {
   const EE04 = "seeedstudio_xiao_ee04";
+
+  it("offers only EE05's 24-pin panels and installs the selected manifest", async () => {
+    const board = "seeedstudio_xiao_ee05";
+    const { setup } = await mounted({
+      [`GET /${board}/manifest-dev.json`]: { version: "dev-abcdef0" },
+      [`GET /${board}/manifest-dev-4in26_bw.json`]: { version: "dev-abcdef0" },
+    });
+    setup.selectedBoard = board;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setup.boardPanels.map((panel) => panel.id)).toEqual([
+      "4in26_bw",
+      "7in5_gray4",
+      "7in5_bw",
+    ]);
+    setup.selectedPanel = "4in26_bw";
+    expect(setup.manifestUrl).toBe(`/${board}/manifest-dev-4in26_bw.json`);
+  });
 
   it("offers no panel choice on a board built around one panel", async () => {
     const { wrapper, setup } = await mounted({});

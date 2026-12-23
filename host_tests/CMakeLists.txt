@@ -557,6 +557,7 @@ firmware_test(
   SOURCES test_epaper_drivers.cpp ../components/epaper/src/epaper.c
           ../components/epaper/src/epaper_row.c
           ../components/epaper_driver_ed2208_gca/src/driver_ed2208_gca.c
+          ../components/epaper_driver_ssd1677/src/driver_ssd1677.c
           ../components/epaper_driver_uc8179/src/driver_uc8179.c
           ../components/epaper_driver_it8951/src/driver_it8951.c
 )

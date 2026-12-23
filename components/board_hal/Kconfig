@@ -44,6 +44,15 @@ menu "Board Configuration"
                 No SD card support.
                 AI rotation mode disabled due to limited PSRAM.
 
+        config BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE05
+            bool "Seeed XIAO EE05 (24-pin panels)"
+            select EP_DRIVER_SSD1677
+            select EP_DRIVER_UC8179
+            help
+                Seeed Studio XIAO EE05 with a 4.26" black and white panel
+                or a 7.5" panel in 4-level gray or black and white.
+                Battery voltage via ADC. Internal flash storage.
+
         config BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE03
             bool "Seeed XIAO EE03 (10.3\" Grayscale GC16)"
             select EP_DRIVER_IT8951
@@ -146,7 +155,7 @@ menu "Board Configuration"
 
     config USE_INTERNAL_FLASH_STORAGE
         bool "Use internal flash as storage (LittleFS)"
-        default y if BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE02 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE03 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE04 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1001 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1002 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1004 || BOARD_DRIVER_GENERIC_ESP32S3 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_ESP32C5
+        default y if BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE02 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE03 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE04 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE05 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1001 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1002 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1004 || BOARD_DRIVER_GENERIC_ESP32S3 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_ESP32C5
         default n
         help
             Mounts a LittleFS partition from internal flash to use as storage.

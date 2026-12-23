@@ -144,7 +144,7 @@ Get device system information.
 (6 inks), `gc16`, `gc4` or `bw` (16, 4 or 2 gray levels). `panels` lists the
 panels the board can drive, its default first, and `panel` is the `id` of the
 one it drives. A board built around one panel lists just that; a driver board
-that takes several (the XIAO EE03 and EE04) lets the owner choose with
+that takes several (the XIAO EE03, EE04 and EE05) lets the owner choose with
 [`POST /api/panel`](#post-apipanel). `connector` is the connector the panel
 takes on a board with more than one, else `null`. Firmware before panel
 selection omits `panel` and `panels`.

@@ -1,4 +1,4 @@
-// The ED2208-GCA, UC8179 and IT8951 drivers over a fake SPI bus and BUSY pin:
+// The ED2208-GCA, UC8179, SSD1677 and IT8951 drivers over a fake SPI bus and BUSY pin:
 // a panel that stops answering is never refreshed, and the failure is reported
 #include <gtest/gtest.h>
 
@@ -14,12 +14,15 @@ extern "C" {
 
 namespace
 {
-enum { CS = 1, DC = 2, RST = 3, BUSY = 4 };
+enum { CS = 1, DC = 2, RST = 3, BUSY = 4, ENABLE = 5 };
 int levels[8];
 bool acquired;
-// The last command sent; BUSY stays low while it is stuck_on
+bool ssd1677, never_starts;
+int busy_polls;
+std::vector<uint8_t> pixels;
+// The last command sent. BUSY stays asserted while it is stuck_on.
 int command, stuck_on;
-// Fail the Nth pixel-data transfer (IT8951)
+// Fail the Nth pixel-data transfer (IT8951 or SSD1677)
 int fail_row;
 // IT8951: the next word is a command; LUTAFSR reads report a refresh running
 // until this time
@@ -54,7 +57,10 @@ void Init(const epaper_panel_t *panel)
     cfg.pin_dc = DC;
     cfg.pin_rst = RST;
     cfg.pin_busy = BUSY;
-    cfg.pin_enable = -1;
+    ssd1677 = panel == &epaper_panel_4in26_bw;
+    pixels.clear();
+    never_starts = false;
+    cfg.pin_enable = ssd1677 ? ENABLE : -1;
     epaper_select(panel);
     epaper_init(&cfg);
     commands.clear();
@@ -64,6 +70,7 @@ void Command(int cmd)
 {
     command = cmd;
     commands.push_back(cmd);
+    busy_polls = 0;
 }
 
 std::vector<uint8_t> image(1872 * 1404 / 2);
@@ -79,7 +86,13 @@ extern "C" int gpio_get_level(gpio_num_t pin)
 {
     EXPECT_EQ(pin, BUSY);
     test_esp_timer_now_us += 1000;  // IT8951 times out by the clock
-    return command != stuck_on;
+    if (ssd1677 && command == 0x20 && !never_starts) {
+        // BUSY rises after a delay, then drops when the panel is done.
+        if (++busy_polls > 1 && busy_polls < 5) {
+            return 1;
+        }
+    }
+    return ssd1677 ? command == stuck_on : command != stuck_on;
 }
 
 extern "C" esp_err_t spi_device_acquire_bus(spi_device_handle_t, TickType_t)
@@ -119,6 +132,23 @@ extern "C" esp_err_t spi_device_polling_end(spi_device_handle_t, TickType_t)
 extern "C" esp_err_t spi_device_polling_transmit(spi_device_handle_t, spi_transaction_t *tx)
 {
     EXPECT_TRUE(acquired);
+    if (ssd1677) {
+        EXPECT_EQ(levels[CS], 0);
+        const auto *bytes = static_cast<const uint8_t *>(tx->tx_buffer);
+        if (!levels[DC]) {
+            EXPECT_EQ(tx->length, 8u);
+            Command(*bytes);
+        } else if (command == 0x24) {
+            EXPECT_EQ(tx->length, 800u);
+            if (fail_row && --fail_row == 0) {
+                return ESP_FAIL;
+            }
+            pixels.insert(pixels.end(), bytes, bytes + tx->length / 8);
+        } else if (command == 0x22) {
+            EXPECT_EQ(*bytes, 0xf7);
+        }
+        return ESP_OK;
+    }
     if (tx->rx_buffer) {
         auto *rx = static_cast<uint8_t *>(tx->rx_buffer);
         std::fill(rx, rx + tx->length / 8, 0);
@@ -191,6 +221,70 @@ TEST_P(SpiPanel, RefreshTimeoutIsAFailureAndTheNextRefreshRecovers)
     Init(GetParam());
     stuck_on = 0x12;
     EXPECT_FALSE(epaper_display(image.data()));
+    stuck_on = -2;
+    EXPECT_TRUE(epaper_display(image.data()));
+}
+
+TEST(Ssd1677, SendsOneMirroredWhiteHighPlaneAndParksPins)
+{
+    Init(&epaper_panel_4in26_bw);
+    EXPECT_STREQ(epaper_get_display_type(), "bw");
+    EXPECT_EQ(epaper_get_width(), 800);
+    EXPECT_EQ(epaper_get_height(), 480);
+    EXPECT_EQ(levels[ENABLE], 1);
+    epaper_clear(image.data(), EPD_7IN3E_WHITE);
+    EXPECT_TRUE(commands.empty());
+    image[0] = 0x0f;
+    ASSERT_TRUE(epaper_display(image.data()));
+    std::vector<uint8_t> expected(480 * 100, 0xff);
+    expected[99] = 0xfe;
+    EXPECT_EQ(pixels, expected);
+    EXPECT_EQ(commands, (std::vector<int>{0x12, 0x0c, 0x3c, 0x01, 0x11, 0x44, 0x45, 0x18, 0x4e,
+                                          0x4f, 0x24, 0x22, 0x20, 0x10}));
+    epaper_enter_deepsleep();
+    for (int pin : {CS, DC, RST, ENABLE}) {
+        EXPECT_EQ(levels[pin], 0);
+    }
+}
+
+TEST(Ssd1677, StuckBusyDuringResetSendsNoPixels)
+{
+    for (int phase : {-1, 0x12, 0x4f}) {
+        Init(&epaper_panel_4in26_bw);
+        stuck_on = phase;
+        EXPECT_FALSE(epaper_display(image.data()));
+        EXPECT_TRUE(pixels.empty());
+        EXPECT_EQ(Count(0x20), 0);
+    }
+}
+
+TEST(Ssd1677, DropsPartialFrameAndReleasesBus)
+{
+    Init(&epaper_panel_4in26_bw);
+    fail_row = 30;
+    EXPECT_FALSE(epaper_display(image.data()));
+    EXPECT_EQ(Count(0x20), 0);
+    EXPECT_FALSE(acquired);
+    EXPECT_EQ(levels[CS], 1);
+    EXPECT_TRUE(epaper_display(image.data()));
+}
+
+TEST(Ssd1677, IdleBusyPinAloneDoesNotConfirmRefresh)
+{
+    Init(&epaper_panel_4in26_bw);
+    never_starts = true;
+    EXPECT_FALSE(epaper_display(image.data()));
+    EXPECT_EQ(Count(0x20), 1);
+    never_starts = false;
+    EXPECT_TRUE(epaper_display(image.data()));
+}
+
+TEST(Ssd1677, RefreshTimeoutFailsAndNextUpdateRecovers)
+{
+    Init(&epaper_panel_4in26_bw);
+    stuck_on = 0x20;
+    EXPECT_FALSE(epaper_display(image.data()));
+    EXPECT_EQ(Count(0x10), 0);
     stuck_on = -2;
     EXPECT_TRUE(epaper_display(image.data()));
 }

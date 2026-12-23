@@ -1,0 +1,2 @@
+config EP_DRIVER_SSD1677
+    bool "Solomon Systech SSD1677 (4.26\" 800x480, black and white)"

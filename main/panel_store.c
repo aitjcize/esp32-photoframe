@@ -131,6 +131,16 @@ void panel_store_add_json(cJSON *obj)
 
     size_t count = 0;
     const epaper_panel_t *const *panels = board_hal_get_panels(&count);
+    // A connector in the API prompts the owner to set a jumper. The EE05
+    // shares the EE04's 7.5" panels but has only the 24-pin connector.
+    bool jumper = false;
+    for (size_t i = 1; i < count; i++) {
+        if (panels[0]->connector && panels[i]->connector &&
+            strcmp(panels[0]->connector, panels[i]->connector) != 0) {
+            jumper = true;
+            break;
+        }
+    }
     cJSON *list = cJSON_AddArrayToObject(obj, "panels");
     for (size_t i = 0; list && i < count; i++) {
         cJSON *item = cJSON_CreateObject();
@@ -140,7 +150,7 @@ void panel_store_add_json(cJSON *obj)
         cJSON_AddStringToObject(item, "id", panels[i]->id);
         cJSON_AddStringToObject(item, "label", panels[i]->label);
         cJSON_AddStringToObject(item, "display_type", panels[i]->display_type);
-        if (panels[i]->connector) {
+        if (jumper && panels[i]->connector) {
             cJSON_AddStringToObject(item, "connector", panels[i]->connector);
         } else {
             cJSON_AddNullToObject(item, "connector");

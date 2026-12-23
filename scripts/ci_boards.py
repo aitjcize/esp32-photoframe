@@ -25,6 +25,7 @@ PR_SUBSET = {
     "waveshare_photopainter_73",  # ED2208-GCA, AXP2101, SDIO card
     "seeedstudio_xiao_ee02",  # ED2208-NCA (13.3")
     "seeedstudio_xiao_ee03",  # IT8951 on a XIAO
+    "seeedstudio_xiao_ee05",  # SSD1677 and the shared EE04/EE05 HAL
     "seeedstudio_reterminal_e1001",  # UC8179
     "seeedstudio_reterminal_e1003",  # IT8951, SY6974B
     "m5stack_m5paper_v11",  # the ESP32 build

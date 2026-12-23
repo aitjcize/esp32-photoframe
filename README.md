@@ -29,6 +29,9 @@ Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio and M
 | &nbsp;&nbsp;└ 7.3" Spectra 6, 50-pin (the default) | | | | Community |
 | &nbsp;&nbsp;└ 7.5" 4-level gray, 24-pin | | | | Untested |
 | &nbsp;&nbsp;└ 7.5" black and white, 24-pin | | | | [Community](https://github.com/aitjcize/esp32-photoframe/issues/169#issuecomment-7438845361) |
+| [Seeed Studio XIAO EE05](https://wiki.seeedstudio.com/epaper_ee05/) | 4.26" black and white or 7.5" grayscale\* | Internal flash | `seeedstudio_xiao_ee05` | |
+| &nbsp;&nbsp;└ 4.26" black and white, 24-pin (the default) | | | | Untested |
+| &nbsp;&nbsp;└ 7.5" 4-level gray or black and white, 24-pin | | | | Untested |
 | [Seeed Studio reTerminal E1001](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/) | 7.5" 4-level grayscale | SD card (SPI) + Internal flash | `seeedstudio_reterminal_e1001` | Community |
 | [Seeed Studio reTerminal E1002](https://www.seeedstudio.com/reTerminal-E1002-p-6533.html) | 7.3" 6-color | SD card (SPI) + Internal flash | `seeedstudio_reterminal_e1002` | Official |
 | [Seeed Studio reTerminal E1003](https://www.seeedstudio.com/reTerminal-E1003-p-6731.html) | 10.3" 16-level grayscale | SD card (SPI) + Internal flash | `seeedstudio_reterminal_e1003` | Official |
@@ -76,7 +79,7 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 | Board | Wake | Rotate | Clear |
 |-------|------|--------|-------|
 | Waveshare PhotoPainter | BOOT button | KEY button | — |
-| Seeed Studio XIAO EE02 / EE03 / EE04 | Button 3 | Button 1 | Button 2 |
+| Seeed Studio XIAO EE02 / EE03 / EE04 / EE05 | Button 3 | Button 1 | Button 2 |
 | Seeed Studio reTerminal E1001 / E1002 / E1003 | Green button | Left button | Right button |
 | Seeed Studio reTerminal E1004 | Refresh button | Right button | Left button |
 | M5Stack M5Paper | Centre (push) button | Left button | Right button (awake only) |

@@ -8,7 +8,7 @@ is in the [README](../README.md#supported-hardware).
 | Board | Temperature / humidity | Real-time clock | Battery monitoring |
 |-------|------------------------|-----------------|--------------------|
 | Waveshare PhotoPainter | SHTC3 | PCF85063 | AXP2101 PMIC |
-| Seeed Studio XIAO EE02 / EE04 | — | — | ADC |
+| Seeed Studio XIAO EE02 / EE04 / EE05 | — | — | ADC |
 | Seeed Studio XIAO EE03 | SHT40 | — | ADC |
 | Seeed Studio reTerminal E1001 / E1002 / E1003 / E1004 | SHT40 | PCF8563 | ADC, SY6974B charger |
 | M5Stack M5Paper v1.1 | SHT30 | BM8563 | ADC |
@@ -17,8 +17,9 @@ is in the [README](../README.md#supported-hardware).
 
 ## Choosing the panel
 
-The XIAO EE03 and EE04, and the generic ESP32-S3, are driver boards: the same
-firmware drives any of the panels below, and you say which one is attached:
+The XIAO EE03, EE04, EE05 and generic ESP32-S3 each have a firmware image
+that supports several panels. Choose the attached panel when you install the
+firmware or change it later.
 
 - **When you install the firmware**: the [web flasher](https://aitjcize.github.io/esp32-photoframe/#flash)
   asks for the panel. Pick it there for a new frame with a panel other than
@@ -33,8 +34,13 @@ A factory reset keeps the choice.
 |-------|--------|
 | XIAO EE03 | 10.3" ED103TC2 (Seeed's, the default), 10.3" ES103TC1 |
 | XIAO EE04 | 7.3" Spectra 6 (50-pin, the default), 7.5" 4-level gray (24-pin), 7.5" black and white (24-pin) |
+| XIAO EE05 | 4.26" black and white (SSD1677, the default), 7.5" 4-level gray, 7.5" black and white |
 | Generic ESP32-S3 | 7.3" Spectra 6 (the default), 7.5" 4-level gray, 7.5" black and white |
 
+- **EE05** has a single 24-pin connector. Select the 4.26" SSD1677 or the
+  7.5" UC8179 panel before flashing. Both are 800×480 and need different
+  controller commands. Other panel sizes listed by [Seeed](https://wiki.seeedstudio.com/epaper_ee05/)
+  are unsupported. Hardware reports are welcome on [#184](https://github.com/aitjcize/esp32-photoframe/issues/184).
 - **EE04**: set the board's jumper to the panel's connector (24-pin or 50-pin)
   before it restarts. The 7.5" panel (800x480, the one on the reTerminal
   E1001) shows 4 gray levels, or black and white with a faster, cleaner
@@ -157,7 +163,7 @@ what you see.
   - The **reTerminal E1001 and E1002 (V1.2 and later), E1003 and E1004** read
     their SY6974B charger, and the **PhotoPainter** its power management IC, so
     any USB input keeps them awake: a computer, a charger or a power bank.
-  - The **XIAO EE02, EE03, EE04 and ESP32-C5**, and **reTerminal E1001 and
+  - The **XIAO EE02, EE03, EE04, EE05 and ESP32-C5**, and **reTerminal E1001 and
     E1002 boards older than V1.2** (with the ETA6003 charger), can only detect
     a USB connection to a **computer**. A charger or power bank does not keep
     them awake.

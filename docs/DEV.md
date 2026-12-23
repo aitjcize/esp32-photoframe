@@ -44,6 +44,9 @@ cd ..
 # Build for Seeed Studio XIAO EE04 (7.3" 6-color or 7.5" grayscale e-paper)
 ./build.py --board seeedstudio_xiao_ee04
 
+# Build for Seeed Studio XIAO EE05 (4.26" black and white or 7.5" grayscale)
+./build.py --board seeedstudio_xiao_ee05
+
 # Build for Seeed Studio reTerminal E1001 (7.5" 4-level grayscale e-paper)
 ./build.py --board seeedstudio_reterminal_e1001
 
