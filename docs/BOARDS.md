@@ -169,6 +169,7 @@ If your module does the reverse, condition the signal before using it.
 | Board | Default Wake connection |
 | --- | --- |
 | XIAO EE02, EE03, EE04 | Button 3, GPIO5 |
+| XIAO EE05 | Button 3, GPIO8 |
 | Generic ESP32-S3 | BOOT, GPIO0 |
 
 1. Check the module and board revisions. Disconnect power before wiring.
@@ -208,6 +209,13 @@ Connect the verified active-high output to an unused 3.3 V RTC input in the list
 physical pinout first. The list excludes the frame's reserved GPIOs but
 does not guarantee a solder pad. In particular, the XIAO modules on EE
 boards may not expose GPIO14–18. Use Button 3 if no spare input is accessible.
+
+On EE05, GPIO5 and GPIO6 are on J2 (I²C), and GPIO11–13 are on J4 (SPI).
+Use a pin only if the corresponding bus is unused. The [EE05 v1.0
+schematic](https://files.seeedstudio.com/wiki/Epaper/EE05/XIAO_ePaper_Display_Board_Ex05_V1.0.pdf#page=4)
+shows a switched supply on J4. Use a separate always-on 3.3 V rail for the
+module and verify the voltage during sleep.
+
 The frame arms the dedicated input only when enabled and idle low. If it is
 already high at bedtime, the frame skips that input for this sleep cycle
 to avoid an immediate wake loop. Release IO1 or disconnect LINK, then press

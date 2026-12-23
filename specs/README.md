@@ -53,6 +53,8 @@ pinned `tla2tools.jar` into `specs/.tools/`).
     panel shows it
   - `StaCredsEntered`: a station joins with a pair the owner gave, never one
     network with another's password
+  - `WakeReleaseGate`: a Bluetooth assertion held across boot cannot clear
+    Wi-Fi credentials. Release allows a new hold on STA and hotspot boots.
   - `HoldOpensSetup`: holding the wake key opens setup; one cut short leaves
     the frame as it was
 - `WifiLink.tla`: the station link's reconnects (`main/wifi_manager.c`,

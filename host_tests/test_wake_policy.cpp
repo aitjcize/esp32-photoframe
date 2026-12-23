@@ -5,6 +5,9 @@
 #include <gtest/gtest.h>
 
 #include <ctime>
+#include <vector>
+
+#include "../components/board_hal/include/board_seeedstudio_xiao_ee05.h"
 
 extern "C" {
 #include "cron.h"
@@ -26,7 +29,7 @@ wakeup_source_t Source(bool timer, bool ext0, bool ext1, uint64_t pins, int wake
 
 TEST(WakeSource, SharedBluetoothWakeWaitsForReleaseOnlyIfAlreadyHeld)
 {
-    for (int wake : {0, 5}) {
+    for (int wake : {0, 5, 8}) {
         EXPECT_EQ(wake_policy_bt_route(false, wake, wake, true), BT_WAKE_BUTTONS_ONLY);
         EXPECT_EQ(wake_policy_bt_route(true, wake, wake, false), BT_WAKE_BUTTONS_ONLY);
         EXPECT_EQ(wake_policy_bt_route(true, wake, wake, true), BT_WAKE_WAIT_RELEASE);
@@ -42,6 +45,41 @@ TEST(WakeSource, DedicatedBluetoothWakeIsInteractiveAndLeavesButtonsIndependent)
     EXPECT_EQ(wake, WAKEUP_SOURCE_BOOT_BUTTON);
     EXPECT_TRUE(wake_policy_starts_sleep_timer(wake));
     EXPECT_TRUE(wake_policy_wifi_performance(true, wake, false));
+}
+
+TEST(WakeSource, AlreadyHighDedicatedInputSkipsExt0WithoutChangingTheButtons)
+{
+    const auto buttons = wake_policy_ext1_mask(8, 2, 3, false, true);
+    for (bool high : {false, true}) {
+        auto dedicated = wake_policy_bt_plan(BT_WAKE_DEDICATED, 5, high, buttons);
+        EXPECT_EQ(dedicated.arm_ext0, !high);
+        EXPECT_EQ(dedicated.ext1_mask, buttons);
+        auto disabled = wake_policy_bt_plan(BT_WAKE_BUTTONS_ONLY, -1, high, buttons);
+        EXPECT_FALSE(disabled.arm_ext0);
+        EXPECT_EQ(disabled.ext1_mask, buttons);
+        // A shared button can be released between the first sample and RTC setup.
+        auto shared = wake_policy_bt_plan(BT_WAKE_WAIT_RELEASE, 8, high, buttons);
+        EXPECT_TRUE(shared.arm_ext0);
+        EXPECT_EQ(shared.ext1_mask, buttons & ~(1ULL << 8));
+    }
+}
+
+TEST(WakeSource, Ee05ExpansionPinsLeaveAllThreeButtonsOnExt1)
+{
+    enum { GPIO_NUM_2 = 2, GPIO_NUM_3 = 3, GPIO_NUM_8 = 8 };
+    const int wake = BOARD_HAL_WAKEUP_KEY, rotate = BOARD_HAL_ROTATE_KEY,
+              clear = BOARD_HAL_CLEAR_KEY;
+    const std::vector<int> pins = BOARD_HAL_BT_WAKE_PINS;
+    ASSERT_EQ(pins, (std::vector<int>{8, 5, 6, 11, 12, 13}));
+    auto buttons = wake_policy_ext1_mask(wake, rotate, clear, false, true);
+    EXPECT_EQ(buttons, (1ULL << 8) | (1ULL << 2) | (1ULL << 3));
+    for (size_t i = 1; i < pins.size(); i++) {
+        int gpio = pins[i];
+        EXPECT_EQ(buttons & (1ULL << gpio), 0u);
+        EXPECT_EQ(wake_policy_bt_route(true, gpio, wake, false), BT_WAKE_DEDICATED);
+    }
+    EXPECT_EQ(Source(false, false, true, 1ULL << wake, wake, rotate, clear),
+              WAKEUP_SOURCE_BOOT_BUTTON);
 }
 
 TEST(WakeSource, TimerWinsOverButtons)

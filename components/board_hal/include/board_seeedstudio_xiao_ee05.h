@@ -10,6 +10,12 @@
 // Button Definitions
 #define BOARD_HAL_WAKEUP_KEY GPIO_NUM_8  // Button 3
 #define BOARD_HAL_WAKEUP_KEY_NAME "Button 3"
+// Button 3, then spare RTC inputs on J2 (I2C) and J4 (SPI).
+#define BOARD_HAL_BT_WAKE_PINS                 \
+    {                                          \
+        BOARD_HAL_WAKEUP_KEY, 5, 6, 11, 12, 13 \
+    }
+
 #define BOARD_HAL_ROTATE_KEY GPIO_NUM_2  // Button 1
 #define BOARD_HAL_CLEAR_KEY GPIO_NUM_3   // Button 2
 

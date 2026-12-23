@@ -90,7 +90,7 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 - **Rotate**: shows the next image (from deep sleep: wakes, rotates, sleeps again)
 - **Clear**: clears the display to white (from deep sleep: wakes, clears, sleeps again)
 
-On XIAO EE02/03/04 and generic ESP32-S3 boards you can add an external
+On XIAO EE02/03/04/05 and generic ESP32-S3 boards you can add an external
 [Bluetooth wake module](docs/BOARDS.md#bluetooth-wake). Check the wiring
 before enabling it in **Settings > Power**.
 

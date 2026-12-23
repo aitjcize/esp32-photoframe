@@ -247,20 +247,23 @@ static void arm_bt_wake(uint64_t *button_mask)
     if (err == ESP_OK) {
         err = shared ? rtc_gpio_pulldown_dis(pin) : rtc_gpio_pulldown_en(pin);
     }
-    if (err == ESP_OK && !shared && rtc_gpio_get_level(pin)) {
-        // A missing release write must not trap the frame in a reboot loop.
-        ESP_LOGW(TAG, "Bluetooth wake GPIO %d already high, leaving BLE unarmed", pin);
-        rtc_gpio_deinit(pin);
-        return;
-    }
     if (err == ESP_OK) {
+        bt_wake_plan_t plan =
+            wake_policy_bt_plan(route, pin, rtc_gpio_get_level(pin), *button_mask);
+        if (!plan.arm_ext0) {
+            ESP_LOGW(TAG, "Bluetooth wake GPIO %d already high, leaving BLE unarmed", pin);
+            rtc_gpio_deinit(pin);
+            return;
+        }
         err = esp_sleep_enable_ext0_wakeup(pin, 1);
+        if (err == ESP_OK) {
+            *button_mask = plan.ext1_mask;
+        }
     }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Cannot arm Bluetooth wake GPIO %d: %s", pin, esp_err_to_name(err));
         rtc_gpio_deinit(pin);
     } else if (shared) {
-        *button_mask &= ~(1ULL << pin);
         ESP_LOGW(TAG, "Shared wake GPIO %d held, waking on release", pin);
     }
 }

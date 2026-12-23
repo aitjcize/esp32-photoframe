@@ -24,6 +24,7 @@ SdPair == CASE SdFile = "good" -> <<"N", "n">>
             [] OTHER -> <<>>
 
 VARIABLES
+    waitRelease, \* shared Wake still held from boot (button_task)
     nvs,       \* [ssid, pass, mode, sp (setup password), hp (hotspot password),
                \*  pending (QR), skipSd (wifi.txt waits for setup)]
     pc,        \* "boot", "busy", or settled: "setup", "sta", "hotspot"
@@ -43,8 +44,10 @@ VARIABLES
     holdFrom,  \* what the frame booted as when the wake key was held, or <<>>
     forgot     \* a hold made all its writes
 
-vars == <<nvs, pc, hq, after, mq, mafter, ap, panel, newPw, replyPw, staCreds,
+frame == <<nvs, pc, hq, after, mq, mafter, ap, panel, newPw, replyPw, staCreds,
           draws, acts, losses, known, entered, holdFrom, forgot>>
+
+vars == <<frame, waitRelease>>
 
 W(k, v) == [k |-> k, v |-> v]
 Apply(n, w) == [n EXCEPT ![w.k] = w.v]
@@ -69,6 +72,7 @@ Forget == <<W("skipSd", TRUE), W("sp", 0), W("ssid", None), W("pass", None),
 SetupDone == <<W("skipSd", FALSE), W("sp", 0)>>
 
 Init ==
+    /\ waitRelease = FALSE
     /\ nvs = [ssid |-> None, pass |-> None, mode |-> "sta", sp |-> 0, hp |-> 0,
               pending |-> FALSE, skipSd |-> FALSE]
     /\ pc = "boot"
@@ -91,6 +95,8 @@ Down ==
 
 Boot ==
     /\ pc = "boot"
+    \* A BLE pulse can still hold a shared Wake key when button_task starts.
+    /\ waitRelease' \in (IF Provisioned(nvs) THEN BOOLEAN ELSE {FALSE})
     /\ IF ~Provisioned(nvs)
        THEN IF SdPair # <<>> /\ ~nvs.skipSd
             THEN \* wifi.txt: saved, then a restart to join it
@@ -283,17 +289,25 @@ HotspotToSta(p) ==
 
 \* Wake key held (button_task runs on STA and hotspot boots): wifi_store_forget
 Hold ==
+    /\ ~waitRelease
     /\ Act /\ pc \in {"sta", "hotspot"}
     /\ hq' = Forget /\ after' = "forgot" /\ pc' = "busy"
     /\ holdFrom' = Boots(nvs) /\ forgot' = FALSE
     /\ UNCHANGED <<nvs, mq, mafter, ap, panel, newPw, replyPw, staCreds,
                    draws, losses, known, entered>>
 
-Next ==
-    \/ Boot \/ Step \/ MStep \/ Continue \/ SetupPoll \/ SetupRestart
+Release ==
+    /\ waitRelease /\ pc \in {"sta", "hotspot"}
+    /\ waitRelease' = FALSE
+    /\ UNCHANGED frame
+
+FrameAction ==
+    \/ Step \/ MStep \/ Continue \/ SetupPoll \/ SetupRestart
     \/ Sleep \/ PowerLoss
     \/ \E p \in GoodPairs : SetupSaveSta(p) \/ StaChangeCreds(p) \/ HotspotToSta(p)
     \/ SetupSaveHotspot \/ StaToHotspot \/ Hold
+
+Next == Boot \/ Release \/ (FrameAction /\ UNCHANGED waitRelease)
 
 Spec == Init /\ [][Next]_vars
 
@@ -310,6 +324,13 @@ HotspotJoinable == pc = "hotspot" => (ap \in known \/ panel = QR("hotspot", ap))
 \* A station joins with a pair the owner gave, never half of one and half of
 \* another
 StaCredsEntered == pc = "sta" => staCreds \in entered
+
+\* A hold inherited at boot cannot enqueue Forget. Release preserves
+\* credentials, and a fresh owner hold is then enabled in either mode.
+WakeReleaseGate ==
+    /\ waitRelease => after # "forgot"
+    /\ (pc \in {"sta", "hotspot"} /\ Idle /\ acts < MaxActs) =>
+        IF waitRelease THEN (ENABLED Release /\ ~ENABLED Hold) ELSE ENABLED Hold
 
 \* Holding the wake key opens setup; one cut short by power loss leaves the
 \* frame as it was

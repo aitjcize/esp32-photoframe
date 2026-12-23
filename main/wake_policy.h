@@ -17,6 +17,15 @@
 typedef enum { BT_WAKE_BUTTONS_ONLY, BT_WAKE_DEDICATED, BT_WAKE_WAIT_RELEASE } bt_wake_route_t;
 bt_wake_route_t wake_policy_bt_route(bool enabled, int gpio, int wake_key, bool wake_pressed);
 
+typedef struct {
+    bool arm_ext0;
+    uint64_t ext1_mask;
+} bt_wake_plan_t;
+
+// Sample the level after configuring the RTC pulls. Apply the new button
+// mask only once EXT0 is armed successfully.
+bt_wake_plan_t wake_policy_bt_plan(bt_wake_route_t route, int pin, bool high, uint64_t buttons);
+
 // What woke the frame from the wake causes (timer, EXT0, EXT1) and, for an
 // EXT1 wake, the pins that triggered it. The timer wins, then EXT0 (Wake or
 // a dedicated BLE module), then the EXT1 pins in wake, rotate, clear order.
