@@ -158,26 +158,28 @@ static bool apply_bt_wake(cJSON *root)
 {
     cJSON *enabled = cJSON_GetObjectItem(root, "bt_wake_enabled");
     cJSON *gpio = cJSON_GetObjectItem(root, "bt_wake_gpio");
+    cJSON *mode = cJSON_GetObjectItem(root, "bt_wake_mode");
     cJSON *mac = cJSON_GetObjectItem(root, "bt_wake_mac");
-    if (!enabled && !gpio && !mac) {
+    if (!enabled && !gpio && !mode && !mac) {
         return true;
     }
     if ((enabled && !cJSON_IsBool(enabled)) ||
         (gpio && (!cJSON_IsNumber(gpio) || gpio->valuedouble != gpio->valueint)) ||
-        (mac && !cJSON_IsString(mac))) {
+        (mode && !cJSON_IsString(mode)) || (mac && !cJSON_IsString(mac))) {
         utils_set_config_error("Invalid Bluetooth wake field type");
         return false;
     }
     bool on = cJSON_IsTrue(enabled);
-    esp_err_t err = config_manager_update_bt_wake(
-        enabled ? &on : NULL, gpio ? &gpio->valueint : NULL, cJSON_GetStringValue(mac));
+    esp_err_t err =
+        config_manager_update_bt_wake(enabled ? &on : NULL, gpio ? &gpio->valueint : NULL,
+                                      cJSON_GetStringValue(mode), cJSON_GetStringValue(mac));
     if (err == ESP_ERR_NOT_SUPPORTED) {
         utils_set_config_error("Bluetooth wake is unavailable on this board");
         return false;
     }
     if (err != ESP_OK) {
         utils_set_config_error(err == ESP_ERR_INVALID_ARG
-                                   ? "Invalid Bluetooth wake GPIO or module MAC address"
+                                   ? "Invalid Bluetooth wake GPIO, mode or module MAC address"
                                    : "Failed to save Bluetooth wake settings");
         return false;
     }
@@ -710,13 +712,13 @@ esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
     }
 
     // Power
+    if (!apply_bt_wake(root)) {
+        had_error = true;
+    }
+
     item = cJSON_GetObjectItem(root, "deep_sleep_enabled");
     if (item && cJSON_IsBool(item)) {
         power_manager_set_deep_sleep_enabled(cJSON_IsTrue(item));
-    }
-
-    if (!apply_bt_wake(root)) {
-        had_error = true;
     }
 
     // Low battery badge

@@ -539,15 +539,22 @@ export function createMockFrame({ profile = "e1002" } = {}) {
         limiter.reset();
       }
     }
-    if ("bt_wake_enabled" in json || "bt_wake_gpio" in json || "bt_wake_mac" in json) {
+    if (
+      "bt_wake_enabled" in json ||
+      "bt_wake_mode" in json ||
+      "bt_wake_gpio" in json ||
+      "bt_wake_mac" in json
+    ) {
       if (
         !c.bt_wake_pins ||
+        ("bt_wake_mode" in json && !["pulse", "link"].includes(json.bt_wake_mode)) ||
         ("bt_wake_enabled" in json && !bool("bt_wake_enabled")) ||
         ("bt_wake_gpio" in json && !c.bt_wake_pins.includes(json.bt_wake_gpio))
       ) {
         fail("Invalid Bluetooth wake settings");
       } else {
         c.bt_wake_enabled = json.bt_wake_enabled ?? c.bt_wake_enabled;
+        if ("bt_wake_mode" in json) c.bt_wake_mode = json.bt_wake_mode;
         c.bt_wake_gpio = json.bt_wake_gpio ?? c.bt_wake_gpio;
         c.bt_wake_mac = json.bt_wake_mac ?? c.bt_wake_mac;
       }

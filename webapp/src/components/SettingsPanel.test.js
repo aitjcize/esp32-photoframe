@@ -43,6 +43,15 @@ it("only offers Bluetooth wake on capable frames and explains both wiring modes"
   store.deviceSettings.btWakeGpio = 14;
   await wrapper.vm.$nextTick();
   expect(wrapper.text()).toContain("short high pulse");
+  store.deviceSettings.btWakeMode = "pulse";
+  store.deviceSettings.btWakeMac = "AA:BB:CC:DD:EE:FF";
+  setup.changeWakeModule("pulse");
+  expect(store.deviceSettings.btWakeMac).toBe("AA:BB:CC:DD:EE:FF");
+  setup.changeWakeModule("link");
+  await wrapper.vm.$nextTick();
+  expect(store.deviceSettings.btWakeMac).toBe("");
+  expect(wrapper.text()).toContain("release LINK");
+  expect(wrapper.text()).not.toContain("IO1");
 });
 
 describe("SettingsPanel device clock", () => {

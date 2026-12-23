@@ -75,6 +75,7 @@ export const useSettingsStore = defineStore("settings", () => {
     deepSleepEnabled: true,
     btWakePins: [],
     btWakeEnabled: false,
+    btWakeMode: null,
     btWakeGpio: null,
     btWakeMac: "",
     lowBatteryIndicator: true,
@@ -237,7 +238,10 @@ export const useSettingsStore = defineStore("settings", () => {
       deviceSettings.value.lastFetchError = data.last_fetch_error || "";
       deviceSettings.value.deepSleepEnabled = data.deep_sleep_enabled !== false;
       const pins = data.bt_wake_pins ?? [];
-      deviceSettings.value.btWakePins = pins;
+      const mode = data.bt_wake_mode;
+      const legacy = !("bt_wake_mode" in data);
+      deviceSettings.value.btWakePins = legacy || mode === "pulse" || mode === "link" ? pins : [];
+      deviceSettings.value.btWakeMode = legacy ? null : mode;
       deviceSettings.value.btWakeMac = data.bt_wake_mac || "";
       deviceSettings.value.btWakeEnabled = data.bt_wake_enabled === true;
       deviceSettings.value.btWakeGpio = data.bt_wake_gpio ?? pins[0] ?? null;
@@ -336,6 +340,9 @@ export const useSettingsStore = defineStore("settings", () => {
       config.bt_wake_enabled = deviceSettings.value.btWakeEnabled;
       // Hidden edits, including a partial address, must not prevent disabling wake.
       if (config.bt_wake_enabled) {
+        if (deviceSettings.value.btWakeMode !== null) {
+          config.bt_wake_mode = deviceSettings.value.btWakeMode;
+        }
         config.bt_wake_gpio = deviceSettings.value.btWakeGpio;
         const mac = deviceSettings.value.btWakeMac.trim().toUpperCase();
         config.bt_wake_mac = /^[0-9A-F]{12}$/.test(mac) ? mac.match(/../g).join(":") : mac;

@@ -271,6 +271,53 @@ TEST_F(ConfigApplyTest, BluetoothWakeDefaultsToWakeButtonAndSurvivesReboot)
     EXPECT_EQ(config_manager_get_bt_wake().gpio, 14);
 }
 
+TEST_F(ConfigApplyTest, BluetoothModeIsLocalAndSavedWithTheModule)
+{
+    EXPECT_FALSE(config_manager_get_bt_wake().on_connect);
+    ASSERT_EQ(
+        Apply(
+            R"({"bt_wake_enabled":true,"bt_wake_mode":"link","bt_wake_mac":"aa:bb:cc:dd:ee:ff"})"),
+        ESP_OK);
+    ASSERT_EQ(Apply(R"({"bt_wake_gpio":14})"), ESP_OK);
+    ASSERT_EQ(Apply(R"({"BT_WAKE_MODE":"pulse"})", true), ESP_OK);
+    ASSERT_EQ(config_manager_init(), ESP_OK);
+    auto bt = config_manager_get_bt_wake();
+    EXPECT_TRUE(bt.on_connect);
+    EXPECT_TRUE(bt.enabled);
+    EXPECT_EQ(bt.gpio, 14);
+    EXPECT_STREQ(bt.mac, "AA:BB:CC:DD:EE:FF");
+
+    for (const char *bad : {"null", "1", "true", "\"\"", "\"LINK\"", "\"other\""}) {
+        auto json = std::string(R"({"bt_wake_enabled":false,"bt_wake_mode":)") + bad + "}";
+        EXPECT_NE(Apply(json.c_str()), ESP_OK);
+        EXPECT_TRUE(config_manager_get_bt_wake().enabled);
+        EXPECT_TRUE(config_manager_get_bt_wake().on_connect);
+    }
+    ASSERT_EQ(Apply(R"({"bt_wake_mode":"pulse"})"), ESP_OK);
+    ASSERT_EQ(config_manager_init(), ESP_OK);
+    EXPECT_FALSE(config_manager_get_bt_wake().on_connect);
+    EXPECT_EQ(config_manager_get_bt_wake().gpio, 14);
+}
+
+TEST_F(ConfigApplyTest, BluetoothWakeAcceptsLegacyPulseRecordsAndRejectsUnknownModes)
+{
+    std::vector<uint8_t> stored(21);
+    stored[0] = 5;
+    stored[1] = 1;
+    stored[2] = 14;
+    fake_nvs_put_blob(NS, NVS_BT_WAKE_KEY, stored);
+    ASSERT_EQ(config_manager_init(), ESP_OK);
+    EXPECT_TRUE(config_manager_get_bt_wake().enabled);
+    EXPECT_EQ(config_manager_get_bt_wake().gpio, 14);
+    EXPECT_FALSE(config_manager_get_bt_wake().on_connect);
+
+    stored.push_back(2);
+    fake_nvs_put_blob(NS, NVS_BT_WAKE_KEY, stored);
+    ASSERT_EQ(config_manager_init(), ESP_OK);
+    EXPECT_FALSE(config_manager_get_bt_wake().enabled);
+    EXPECT_EQ(config_manager_get_bt_wake().gpio, 5);
+}
+
 TEST_F(ConfigApplyTest, BluetoothAddressIsOptionalNormalizedAndBoundToLocalSettings)
 {
     for (const char *bad : {"aa:bb", "11:22:33:44:55:gg", "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff",
@@ -318,7 +365,8 @@ TEST_F(ConfigApplyTest, BluetoothWakeFailsClosedOnInvalidStorageOrWriteFailure)
     EXPECT_FALSE(config_manager_get_bt_wake().enabled);
     EXPECT_EQ(config_manager_get_bt_wake().gpio, 5);
     fake_nvs_fail_commit(ESP_FAIL);
-    EXPECT_NE(Apply(R"({"bt_wake_enabled":true,"bt_wake_gpio":15})"), ESP_OK);
+    EXPECT_NE(Apply(R"({"bt_wake_enabled":true,"bt_wake_gpio":15,"bt_wake_mode":"link"})"), ESP_OK);
+    EXPECT_FALSE(config_manager_get_bt_wake().on_connect);
     EXPECT_FALSE(config_manager_get_bt_wake().enabled);
     EXPECT_EQ(config_manager_get_bt_wake().gpio, 5);
 }

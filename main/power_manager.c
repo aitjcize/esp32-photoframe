@@ -223,7 +223,7 @@ static void power_manager_disable_auto_light_sleep(void)
 
 #ifdef BOARD_HAL_BT_WAKE_PINS
 // EXT1 stays active-low for the buttons. EXT0 watches the high pulse on
-// a dedicated IO1, or the release of an already asserted shared button.
+// a dedicated input, or the release of an already asserted shared button.
 static void arm_bt_wake(uint64_t *button_mask)
 {
     bt_wake_config_t bt = config_manager_get_bt_wake();

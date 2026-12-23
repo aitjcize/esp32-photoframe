@@ -185,7 +185,8 @@ when the frame sleeps, and take it from here only: the `bt_wake_*` fields in
 ```
 
 - `mode` names the whole exchange. For `pulse`, write byte `01` then `00` about
-  100 ms later to BLE service `F000`, characteristic `F001`. Don't wake a
+  100 ms later to BLE service `F000`, characteristic `F001`. For `link`,
+  connect briefly (about 200 ms) and disconnect without writing. Don't wake a
   frame whose mode you don't know.
 - `mac` is the radio's address, empty if the owner entered none.
 
@@ -451,10 +452,12 @@ Get current device configuration.
     entry is the shared, active-low Wake button. Others use active-high pulses.
   - `bt_wake_enabled` is a boolean, initially false.
   - `bt_wake_gpio` defaults to the first entry in `bt_wake_pins`.
+  - `bt_wake_mode` is the module's kind: `pulse` (default, XY-MBO26A) or
+    `link` (XY-MBO6BA). Any connection to a `link` module can wake the frame.
   - `bt_wake_mac` is the external module address, e.g. `AA:BB:CC:DD:EE:FF`.
     A blank string clears it. The frame accepts either case and returns uppercase.
 
-  POST or PATCH any subset of the three writable fields. The frame validates
+  POST or PATCH any subset of the four writable fields. The frame validates
   and stores them together. Changes take effect at the next deep sleep.
 - `low_battery_indicator`: Draw an empty-battery icon on the picture when the battery is at or below `low_battery_threshold` (5-50 %). Not drawn on USB power, while charging, or when the frame has no battery reading
 

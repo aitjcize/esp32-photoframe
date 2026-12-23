@@ -109,7 +109,8 @@ TEST_F(ConfigManagerTest, BoardWithoutBluetoothWakeIgnoresStoredPins)
     EXPECT_FALSE(config_manager_get_bt_wake().enabled);
     EXPECT_EQ(config_manager_get_bt_wake().gpio, -1);
     const int pin = 14;
-    EXPECT_EQ(config_manager_update_bt_wake(nullptr, &pin, nullptr), ESP_ERR_NOT_SUPPORTED);
+    EXPECT_EQ(config_manager_update_bt_wake(nullptr, &pin, nullptr, nullptr),
+              ESP_ERR_NOT_SUPPORTED);
 }
 
 TEST_F(ConfigManagerTest, EmptyNamespaceLoadsDefaults)

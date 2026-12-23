@@ -151,40 +151,49 @@ what you see.
 
 ## Bluetooth wake
 
-An external Newbit XY-MB026A can listen while the ESP32-S3 sleeps. The
-module handles Bluetooth. The frame treats the pulse like a Wake press,
-starts Wi-Fi and serves the web interface. A wake alone does not rotate
-the picture. This is experimental and requires soldering.
+An external BLE module can listen while the ESP32-S3 sleeps. Waking this way
+starts Wi-Fi and the web interface without rotating the picture. This is
+experimental and requires soldering. The module runs its stock firmware.
+
+| Module | Output | How clients wake the frame |
+| --- | --- | --- |
+| [Newbit XY-MBO26A](https://www.newbitinfo.com/static/upload/file/20261116/1794796457747144.pdf#page=7) | IO1 (pin 8, P02) | **Pulse** (default). Write byte `01` to `F001` under service `F000`, then `00` about 100 ms later. |
+| [Newbit XY-MBO6BA](https://www.newbitinfo.com/static/upload/file/20261116/1794796428322827.pdf#page=7) | LINK (pin 14, P14) | **Link**. Connect for about 200 ms and disconnect. No GATT write is needed. |
+
+With LINK, **any connection can wake the frame**, including a scanner that
+connects to inspect services. Disable automatic reconnection. The supplier's
+pin descriptions disagree on polarity. Measure LINK before wiring. This
+design expects LOW when idle, HIGH while connected and LOW after disconnect.
+If your module does the reverse, condition the signal before using it.
 
 | Board | Default Wake connection |
 | --- | --- |
 | XIAO EE02, EE03, EE04 | Button 3, GPIO5 |
 | Generic ESP32-S3 | BOOT, GPIO0 |
 
-1. Check the [module pinout](https://www.newbitinfo.com/static/upload/file/20240115/1705306939606571.pdf#page=6)
-   and your board revision. Disconnect power before wiring. Use a regulated
-   3.3 V supply that stays on in deep sleep and a common ground. The panel's
-   switched supply turns off. Never use the raw battery voltage for the module.
-2. Choose **one** of the connections below. Verify the pulse and its idle
-   level before connecting the output to the ESP32.
-3. Open **Settings > Power > Bluetooth wake**, enable it and select the GPIO.
-   Enter the **module's** Bluetooth address for clients that use it, such as
-   Home Assistant and PhotoFrame Server. Find it with a BLE scanner or the
-   module's `AT+MAC?` command. Save and let clients refresh the settings
-   while the frame is still online. No UART connection to the frame is required.
+1. Check the module and board revisions. Disconnect power before wiring.
+   Use a regulated 3.3 V supply that stays on in deep sleep and a common
+   ground. The panel's switched supply turns off. Never use raw battery
+   voltage for the module. No UART connection to the frame is required.
+2. Choose **one** connection below. Module pin numbers and ESP32 GPIOs
+   refer to separate devices. Verify the output and its idle level first.
+3. In **Settings > Power > Bluetooth wake**, enable wake and choose the
+   module and the frame's GPIO. Changing modules in the form clears the old
+   address. Enter the **module's** Bluetooth address for Home Assistant
+   and PhotoFrame Server. Find it with a BLE scanner or `AT+MAC?`. Save
+   and refresh the clients while the frame is online. On iOS, select the
+   module on the phone too.
 4. Use **Enter Deep Sleep** to test. The generic board assumes external
-   power and stays awake automatically. From a nearby BLE client write
-   the single byte `01` to `0000f001-0000-1000-8000-00805f9b34fb`,
-   then `00` about 100 ms later. Check that Wi-Fi returns, then retest
-   the physical buttons and any scheduled wake. Measure standby current
-   with the module advertising before estimating battery life.
+   power and stays awake automatically. Wake from a nearby client, verify
+   Wi-Fi returns, then retest the physical buttons and any scheduled wake.
+   Measure current while advertising before estimating battery life.
 
 ### Shared Wake button
 
-**Never connect IO1 directly to a button.** Newbit IO1 (P02) idles low
-and drives high on `01`. Use a pulse-limited, inverting open-drain circuit
+**Never connect IO1 or LINK directly to a button.** Use a pulse-limited,
+inverting open-drain circuit
 across Wake that briefly pulls the switch signal to ground and then releases
-it even if the sender disconnects. A five-second press while awake clears
+it even if the module stays high. A five-second press while awake clears
 Wi-Fi settings. Holding GPIO0 low through reset can also enter the bootloader.
 
 With Bluetooth wake enabled, the firmware waits for a held button to be
@@ -195,14 +204,14 @@ electrical wake pulses.
 
 ### Dedicated GPIO
 
-Connect IO1 directly to an unused 3.3 V RTC input in the list. Check the
+Connect the verified active-high output to an unused 3.3 V RTC input in the list. Check the
 physical pinout first. The list excludes the frame's reserved GPIOs but
 does not guarantee a solder pad. In particular, the XIAO modules on EE
 boards may not expose GPIO14–18. Use Button 3 if no spare input is accessible.
 The frame arms the dedicated input only when enabled and idle low. If it is
 already high at bedtime, the frame skips that input for this sleep cycle
-to avoid an immediate wake loop. Release IO1 and use the physical Wake button
-to recover.
+to avoid an immediate wake loop. Release IO1 or disconnect LINK, then press
+the physical Wake button to recover.
 
 ## Known issues
 

@@ -1,6 +1,7 @@
 #include "config_manager.h"
 
 #include <ctype.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -147,6 +148,7 @@ typedef struct {
     uint8_t enabled;
     uint8_t gpio;
     char mac[18];
+    uint8_t on_connect;  // Absent in the original pulse-only record
 } bt_wake_record_t;
 static bt_wake_config_t bt_wake;
 static bool deep_sleep_enabled = true;
@@ -568,15 +570,6 @@ esp_err_t config_manager_init(void)
     bt_wake = (bt_wake_config_t){.gpio = pin_count ? gpios[0] : -1};
     nvs_handle_t nvs_handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs_handle) == ESP_OK) {
-        bt_wake_record_t stored;
-        size_t size = sizeof(stored);
-        if (pin_count && nvs_get_blob(nvs_handle, NVS_BT_WAKE_KEY, &stored, &size) == ESP_OK &&
-            size == sizeof(stored) && stored.wake_key == gpios[0] && stored.enabled <= 1 &&
-            bt_wake_pin_valid(stored.gpio) && bt_wake_mac_valid(stored.mac)) {
-            bt_wake.enabled = stored.enabled;
-            bt_wake.gpio = stored.gpio;
-            memcpy(bt_wake.mac, stored.mac, sizeof(bt_wake.mac));
-        }
         // General
         size_t device_name_len = DEVICE_NAME_MAX_LEN;
         if (nvs_get_str(nvs_handle, NVS_DEVICE_NAME_KEY, device_name, &device_name_len) == ESP_OK) {
@@ -810,6 +803,18 @@ esp_err_t config_manager_init(void)
         }
 
         // Power
+        bt_wake_record_t stored = {0};
+        size_t size = sizeof(stored);
+        if (pin_count && nvs_get_blob(nvs_handle, NVS_BT_WAKE_KEY, &stored, &size) == ESP_OK &&
+            (size == offsetof(bt_wake_record_t, on_connect) || size == sizeof(stored)) &&
+            stored.on_connect <= 1 && stored.wake_key == gpios[0] && stored.enabled <= 1 &&
+            bt_wake_pin_valid(stored.gpio) && bt_wake_mac_valid(stored.mac)) {
+            bt_wake.enabled = stored.enabled;
+            bt_wake.gpio = stored.gpio;
+            bt_wake.on_connect = stored.on_connect;
+            memcpy(bt_wake.mac, stored.mac, sizeof(bt_wake.mac));
+        }
+
         uint8_t deep_sleep_val = 1;
         if (nvs_get_u8(nvs_handle, NVS_DEEP_SLEEP_KEY, &deep_sleep_val) == ESP_OK) {
             deep_sleep_enabled = (deep_sleep_val != 0);
@@ -2224,7 +2229,8 @@ bt_wake_config_t config_manager_get_bt_wake(void)
     return config;
 }
 
-esp_err_t config_manager_update_bt_wake(const bool *enabled, const int *gpio, const char *mac)
+esp_err_t config_manager_update_bt_wake(const bool *enabled, const int *gpio, const char *mode,
+                                        const char *mac)
 {
     size_t count;
     const int *gpios = config_manager_bt_wake_pins(&count);
@@ -2238,6 +2244,15 @@ esp_err_t config_manager_update_bt_wake(const bool *enabled, const int *gpio, co
     if (gpio) {
         next.gpio = *gpio;
     }
+    if (mode) {
+        if (strcmp(mode, "link") == 0) {
+            next.on_connect = true;
+        } else if (strcmp(mode, "pulse") == 0) {
+            next.on_connect = false;
+        } else {
+            return ESP_ERR_INVALID_ARG;
+        }
+    }
     if (!bt_wake_pin_valid(next.gpio) || (mac && !bt_wake_mac_valid(mac))) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -2248,10 +2263,13 @@ esp_err_t config_manager_update_bt_wake(const bool *enabled, const int *gpio, co
         }
     }
     if (next.enabled == bt_wake.enabled && next.gpio == bt_wake.gpio &&
-        strcmp(next.mac, bt_wake.mac) == 0) {
+        next.on_connect == bt_wake.on_connect && strcmp(next.mac, bt_wake.mac) == 0) {
         return ESP_OK;
     }
-    bt_wake_record_t record = {.wake_key = gpios[0], .enabled = next.enabled, .gpio = next.gpio};
+    bt_wake_record_t record = {.wake_key = gpios[0],
+                               .enabled = next.enabled,
+                               .gpio = next.gpio,
+                               .on_connect = next.on_connect};
     memcpy(record.mac, next.mac, sizeof(record.mac));
     nvs_handle_t h;
     esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h);

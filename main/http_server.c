@@ -1443,16 +1443,17 @@ static esp_err_t config_handler(httpd_req_t *req)
         cJSON_AddStringToObject(root, "google_api_key", google_key ? google_key : "");
 
         // Power
-        cJSON_AddBoolToObject(root, "deep_sleep_enabled", config_manager_get_deep_sleep_enabled());
         size_t pin_count;
         const int *gpios = config_manager_bt_wake_pins(&pin_count);
         if (pin_count) {
             bt_wake_config_t bt = config_manager_get_bt_wake();
             cJSON_AddBoolToObject(root, "bt_wake_enabled", bt.enabled);
             cJSON_AddNumberToObject(root, "bt_wake_gpio", bt.gpio);
+            cJSON_AddStringToObject(root, "bt_wake_mode", bt.on_connect ? "link" : "pulse");
             cJSON_AddStringToObject(root, "bt_wake_mac", bt.mac);
             cJSON_AddItemToObject(root, "bt_wake_pins", cJSON_CreateIntArray(gpios, pin_count));
         }
+        cJSON_AddBoolToObject(root, "deep_sleep_enabled", config_manager_get_deep_sleep_enabled());
         cJSON_AddBoolToObject(root, "low_battery_indicator",
                               config_manager_get_low_battery_indicator());
         cJSON_AddNumberToObject(root, "low_battery_threshold",
@@ -1891,7 +1892,7 @@ static esp_err_t system_info_handler(httpd_req_t *req)
     cJSON_AddStringToObject(response, "wakeup_key_name", BOARD_HAL_WAKEUP_KEY_NAME);
 #ifdef BOARD_HAL_BT_WAKE_PINS
     const bt_wake_config_t bt = config_manager_get_bt_wake();
-    bt_wake_info_add(response, bt.enabled, bt.mac);
+    bt_wake_info_add(response, bt.enabled, bt.on_connect, bt.mac);
 #endif
 
     storage_type_t storage_type = storage_get_type();

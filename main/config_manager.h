@@ -250,12 +250,14 @@ const char *config_manager_get_google_api_key(void);
 typedef struct {
     bool enabled;
     int gpio;
-    char mac[18];  // Optional external module address, AA:BB:CC:DD:EE:FF
+    bool on_connect;  // LINK on connection, otherwise an explicit IO1 write
+    char mac[18];     // Optional external module address, AA:BB:CC:DD:EE:FF
 } bt_wake_config_t;
 const int *config_manager_bt_wake_pins(size_t *count);
 bt_wake_config_t config_manager_get_bt_wake(void);
 // Called under the config write lock. NULL fields keep their saved values.
-esp_err_t config_manager_update_bt_wake(const bool *enabled, const int *gpio, const char *mac);
+esp_err_t config_manager_update_bt_wake(const bool *enabled, const int *gpio, const char *mode,
+                                        const char *mac);
 
 void config_manager_set_deep_sleep_enabled(bool enabled);
 bool config_manager_get_deep_sleep_enabled(void);

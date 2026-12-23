@@ -183,6 +183,37 @@ describe("Bluetooth wake", () => {
     expect(fetch.calls[1].body).toEqual({ bt_wake_mac: "" });
   });
 
+  it.each(["pulse", "link"])("loads %s and sends only a changed mode", async (mode) => {
+    const { store, fetch } = await loadedStore(
+      { "PATCH /api/config": { status: "success" } },
+      {
+        ...CONFIG,
+        bt_wake_pins: [5],
+        bt_wake_gpio: 5,
+        bt_wake_enabled: true,
+        bt_wake_mac: "",
+        bt_wake_mode: mode,
+      }
+    );
+    expect(store.deviceSettings.btWakeMode).toBe(mode);
+    expect((await store.saveDeviceSettings()).message).toBe("No changes to save");
+    const next = mode === "link" ? "pulse" : "link";
+    store.deviceSettings.btWakeMode = next;
+    await store.saveDeviceSettings();
+    expect(fetch.calls[0].body).toEqual({ bt_wake_mode: next });
+  });
+
+  it.each([null, "unknown"])("omits unsupported wake mode %s", async (mode) => {
+    const { store, fetch } = await loadedStore(
+      { "PATCH /api/config": { status: "success" } },
+      { ...CONFIG, bt_wake_pins: [5], bt_wake_enabled: true, bt_wake_mode: mode }
+    );
+    expect(store.deviceSettings.btWakePins).toEqual([]);
+    store.deviceSettings.deepSleepEnabled = false;
+    await store.saveDeviceSettings();
+    expect(fetch.calls[0].body).toEqual({ deep_sleep_enabled: false });
+  });
+
   it("can disable wake without saving a hidden pin or incomplete address", async () => {
     const { store, fetch } = await loadedStore(
       { "PATCH /api/config": { status: "success" } },

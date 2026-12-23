@@ -308,6 +308,33 @@ test.describe("settings: Power", () => {
     expect((await mock.state()).config.bt_wake_gpio).toBe(14);
   });
 
+  test("switching to a LINK module clears the previous target and survives reload @mock", async ({
+    page,
+    mock,
+  }) => {
+    await mock.patch({
+      config: {
+        bt_wake_enabled: true,
+        bt_wake_mode: "pulse",
+        bt_wake_gpio: 5,
+        bt_wake_mac: "AA:BB:CC:DD:EE:FF",
+        bt_wake_pins: [5, 14],
+      },
+    });
+    await openApp(page);
+    await openSettingsTab(page, "Power");
+    await selectOption(page, "Bluetooth module", "Newbit XY-MBO6BA · LINK");
+    await expect(page.getByText(/Any Bluetooth connection/)).toBeVisible();
+    await expect(page.getByText(/Never connect LINK directly/)).toBeVisible();
+    await expect(page.getByLabel("Module Bluetooth address (optional)")).toHaveValue("");
+    const patch = nextConfigPatch(page);
+    await saveSettings(page);
+    expect(await patch).toEqual({ bt_wake_mode: "link", bt_wake_mac: "" });
+    await page.reload();
+    await openSettingsTab(page, "Power");
+    await expect(page.getByText(/Any Bluetooth connection/)).toBeVisible();
+  });
+
   test("the low battery threshold round-trips", async ({ page, frame }) => {
     const before = await frame.config();
     await openApp(page);
