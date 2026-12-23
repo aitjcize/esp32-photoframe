@@ -120,11 +120,19 @@ class CiBoards(unittest.TestCase):
             ci_boards.cmd_list(SimpleNamespace(target=target, subset=subset))
         return out.getvalue().split()
 
-    def test_every_board_is_built_for_its_target(self):
+    def test_canvas_gen1_is_local_only(self):
+        board = "bloomin8_133_gen1"
+        self.assertEqual(boards.BOARD_DIMENSIONS[board], (1200, 1600))
+        self.assertEqual(boards.BOARD_TARGET[board], "esp32s3")
+        self.assertEqual(boards.board_flash_size(board), "16MB")
+        self.assertNotIn(board, self.listed("esp32s3"))
+
+    def test_every_released_board_is_built_for_its_target(self):
         built = []
         for target in set(boards.BOARD_TARGET.values()):
             built += self.listed(target)
-        self.assertEqual(sorted(built), sorted(boards.BOARD_TARGET))
+        released = [b["id"] for b in boards.BOARDS if not b.get("experimental")]
+        self.assertEqual(sorted(built), sorted(released))
 
     def test_the_pull_request_subset_builds_every_target(self):
         for target in set(boards.BOARD_TARGET.values()):

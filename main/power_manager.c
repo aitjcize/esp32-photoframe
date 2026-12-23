@@ -230,11 +230,16 @@ static void power_manager_disable_auto_light_sleep(void)
 }
 
 #ifdef BOARD_HAL_BT_WAKE_PINS
-// EXT1 stays active-low for the buttons. EXT0 watches the high pulse on
-// a dedicated input, or the release of an already asserted shared button.
+// EXT1 stays active-low for the buttons. EXT0 watches the dedicated
+// input or the release of an already asserted shared button.
 static void arm_bt_wake(uint64_t *button_mask)
 {
     bt_wake_config_t bt = config_manager_get_bt_wake();
+#ifdef BOARD_HAL_BT_WAKE_BUILTIN
+    const bool active_low = true;
+#else
+    const bool active_low = false;
+#endif
     int pin = bt.gpio;
     bt_wake_route_t route = wake_policy_bt_route(bt.enabled, pin, BOARD_HAL_WAKEUP_KEY,
                                                  !gpio_get_level(BOARD_HAL_WAKEUP_KEY));
@@ -242,6 +247,7 @@ static void arm_bt_wake(uint64_t *button_mask)
         return;
     }
     bool shared = route == BT_WAKE_WAIT_RELEASE;
+    bool pull_up = shared || active_low;
     if (shared) {
         gpio_hold_dis(pin);
     }
@@ -250,20 +256,20 @@ static void arm_bt_wake(uint64_t *button_mask)
         err = rtc_gpio_set_direction(pin, RTC_GPIO_MODE_INPUT_ONLY);
     }
     if (err == ESP_OK) {
-        err = shared ? rtc_gpio_pullup_en(pin) : rtc_gpio_pullup_dis(pin);
+        err = pull_up ? rtc_gpio_pullup_en(pin) : rtc_gpio_pullup_dis(pin);
     }
     if (err == ESP_OK) {
-        err = shared ? rtc_gpio_pulldown_dis(pin) : rtc_gpio_pulldown_en(pin);
+        err = pull_up ? rtc_gpio_pulldown_dis(pin) : rtc_gpio_pulldown_en(pin);
     }
     if (err == ESP_OK) {
         bt_wake_plan_t plan =
-            wake_policy_bt_plan(route, pin, rtc_gpio_get_level(pin), *button_mask);
+            wake_policy_bt_plan(route, pin, rtc_gpio_get_level(pin), active_low, *button_mask);
         if (!plan.arm_ext0) {
-            ESP_LOGW(TAG, "Bluetooth wake GPIO %d already high, leaving BLE unarmed", pin);
+            ESP_LOGW(TAG, "Bluetooth wake GPIO %d already asserted, leaving BLE unarmed", pin);
             rtc_gpio_deinit(pin);
             return;
         }
-        err = esp_sleep_enable_ext0_wakeup(pin, 1);
+        err = esp_sleep_enable_ext0_wakeup(pin, plan.ext0_level);
         if (err == ESP_OK) {
             *button_mask = plan.ext1_mask;
         }
@@ -284,6 +290,9 @@ esp_err_t power_manager_init(void)
 
 #ifdef BOARD_HAL_BT_WAKE_PINS
     bt_wake_config_t bt = config_manager_get_bt_wake();
+#ifdef BOARD_HAL_BT_WAKE_BUILTIN
+    board_hal_set_bt_power(bt.enabled);
+#endif
     if (bt.enabled) {
         // EXT0 leaves the pin muxed to the RTC even after a timer wake.
         rtc_gpio_deinit(bt.gpio);

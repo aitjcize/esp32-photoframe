@@ -51,16 +51,32 @@ TEST(WakeSource, AlreadyHighDedicatedInputSkipsExt0WithoutChangingTheButtons)
 {
     const auto buttons = wake_policy_ext1_mask(8, 2, 3, false, true);
     for (bool high : {false, true}) {
-        auto dedicated = wake_policy_bt_plan(BT_WAKE_DEDICATED, 5, high, buttons);
+        auto dedicated = wake_policy_bt_plan(BT_WAKE_DEDICATED, 5, high, false, buttons);
         EXPECT_EQ(dedicated.arm_ext0, !high);
         EXPECT_EQ(dedicated.ext1_mask, buttons);
-        auto disabled = wake_policy_bt_plan(BT_WAKE_BUTTONS_ONLY, -1, high, buttons);
+        EXPECT_EQ(dedicated.ext0_level, 1);
+        auto disabled = wake_policy_bt_plan(BT_WAKE_BUTTONS_ONLY, -1, high, false, buttons);
         EXPECT_FALSE(disabled.arm_ext0);
         EXPECT_EQ(disabled.ext1_mask, buttons);
         // A shared button can be released between the first sample and RTC setup.
-        auto shared = wake_policy_bt_plan(BT_WAKE_WAIT_RELEASE, 8, high, buttons);
+        auto shared = wake_policy_bt_plan(BT_WAKE_WAIT_RELEASE, 8, high, false, buttons);
         EXPECT_TRUE(shared.arm_ext0);
+        EXPECT_EQ(shared.ext0_level, 1);
         EXPECT_EQ(shared.ext1_mask, buttons & ~(1ULL << 8));
+    }
+}
+
+TEST(WakeSource, CanvasUsesActiveLowExt0AndLeavesThePhysicalButtonAlone)
+{
+    const auto buttons = wake_policy_ext1_mask(8, -1, -1, false, true);
+    EXPECT_EQ(buttons, 1ULL << 8);
+    const auto route = wake_policy_bt_route(true, 3, 8, false);
+    ASSERT_EQ(route, BT_WAKE_DEDICATED);
+    for (bool high : {false, true}) {
+        auto plan = wake_policy_bt_plan(route, 3, high, true, buttons);
+        EXPECT_EQ(plan.arm_ext0, high);
+        EXPECT_EQ(plan.ext0_level, 0);
+        EXPECT_EQ(plan.ext1_mask, buttons);
     }
 }
 

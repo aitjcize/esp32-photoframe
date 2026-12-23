@@ -18,15 +18,18 @@ bt_wake_route_t wake_policy_bt_route(bool enabled, int gpio, int wake_key, bool 
     return wake_pressed ? BT_WAKE_WAIT_RELEASE : BT_WAKE_BUTTONS_ONLY;
 }
 
-bt_wake_plan_t wake_policy_bt_plan(bt_wake_route_t route, int pin, bool high, uint64_t buttons)
+bt_wake_plan_t wake_policy_bt_plan(bt_wake_route_t route, int pin, bool high, bool active_low,
+                                   uint64_t buttons)
 {
     bt_wake_plan_t plan = {.ext1_mask = buttons};
     if (route == BT_WAKE_WAIT_RELEASE && pin >= 0 && pin < 64) {
         plan.arm_ext0 = true;
+        plan.ext0_level = 1;
         plan.ext1_mask &= ~(1ULL << pin);
     } else if (route == BT_WAKE_DEDICATED) {
         // A missing release write must not trap the frame in a reboot loop.
-        plan.arm_ext0 = !high;
+        plan.arm_ext0 = high == active_low;
+        plan.ext0_level = !active_low;
     }
     return plan;
 }

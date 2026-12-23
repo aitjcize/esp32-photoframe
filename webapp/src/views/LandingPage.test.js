@@ -146,7 +146,12 @@ describe("LandingPage demo", () => {
     expect(setup.manifestUrl).toBe(`/${c5}/manifest-dev.json`);
   });
 
-  it("lists every board from boards.json", async () => {
+  it("keeps experimental boards out of the installer", async () => {
+    const { setup } = await mounted({});
+    expect(setup.supportedBoards.map((b) => b.value)).not.toContain("bloomin8_133_gen1");
+  });
+
+  it("lists released boards from boards.json", async () => {
     const { setup } = await mounted({});
     expect(setup.supportedBoards.map((b) => b.value)).toContain("seeedstudio_reterminal_e1002");
     expect(setup.selectedBoardMeta.value).toBe(BOARD);

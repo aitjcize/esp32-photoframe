@@ -74,6 +74,7 @@ export const useSettingsStore = defineStore("settings", () => {
     // Power
     deepSleepEnabled: true,
     btWakePins: [],
+    btWakeBuiltin: false,
     btWakeEnabled: false,
     btWakeMode: null,
     btWakeGpio: null,
@@ -238,6 +239,7 @@ export const useSettingsStore = defineStore("settings", () => {
       deviceSettings.value.lastFetchError = data.last_fetch_error || "";
       deviceSettings.value.deepSleepEnabled = data.deep_sleep_enabled !== false;
       const pins = data.bt_wake_pins ?? [];
+      deviceSettings.value.btWakeBuiltin = data.bt_wake_builtin === true;
       const mode = data.bt_wake_mode;
       const legacy = !("bt_wake_mode" in data);
       deviceSettings.value.btWakePins = legacy || mode === "pulse" || mode === "link" ? pins : [];

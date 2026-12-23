@@ -149,6 +149,41 @@ what you see.
 - **Download mode**: hold **BOOT** and tap **RESET**.
 - **Storage**: photos are kept in internal flash.
 
+## Bloomin8 Canvas 13.3 Gen 1 (experimental)
+
+Build locally with `./build.py --board bloomin8_133_gen1 --fullclean` in
+the [development environment](DEV.md). This target is excluded from
+release packages and the web installer. It assumes the **133 ESP32-S3
+N16R8** board. The **133C5 Gen 2** uses different hardware.
+
+**Before writing anything**, verify the chip, flash size, security state
+and a working recovery connection. Save two matching full 16 MiB factory
+flash reads privately, including bootloader, partitions, calibration and
+NVS. Confirm that the original image can be restored. Stop if the security
+state or recovery path is unclear. The partition layout changes. Never
+feed this build to the vendor updater.
+
+The provisional pin map and panel sequence come from
+[133 v1.8.46 b1227](https://support.bloomin8.com/hc/en-us/articles/13924709138831-Download-Firmware).
+No physical unit has been tested. Check these signals on stock hardware
+before using this target.
+
+- **Panel** — 1200 × 1600 Spectra 6, two controllers. Clock 12, MOSI 11,
+  CS 10 and 15, D/C 16 held low, reset 17, BUSY 18. Verify single-lane
+  transfers and the D/C level. Check GPIO6 (high while awake) and GPIO7
+  (panel supply) before relying on sleep. Compare labeled corners, all
+  six colors and a line across the center on two successive refreshes.
+- **Storage and sleep** — internal LittleFS only. Leave the factory SD card
+  out during testing. The external RTC is unused. Check GPIO8 button wake,
+  a scheduled server download and sleep current. Compare the GPIO1 battery
+  estimate against a meter. USB data connection is a charging proxy.
+- **Bluetooth** — the built-in radio is off by default. After verifying
+  the stock radio's F000/F001 pulse and address, enable Bluetooth wake
+  under Power. The firmware uses GPIO47 for radio power and GPIO3 for
+  active-low wake. It leaves the radio's UART configuration untouched.
+  Test with the frame asleep, then check that the button and timer
+  still work. No external wiring or LINK mode applies.
+
 ## Bluetooth wake
 
 An external BLE module can listen while the ESP32-S3 sleeps. Waking this way

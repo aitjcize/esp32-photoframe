@@ -26,6 +26,7 @@ typedef struct {
 extern "C" {
 #endif
 int gpio_get_level(gpio_num_t pin);
+esp_err_t gpio_sleep_sel_dis(gpio_num_t pin);
 esp_err_t gpio_set_level(gpio_num_t pin, int level);
 #ifdef __cplusplus
 }

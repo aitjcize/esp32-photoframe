@@ -10,6 +10,17 @@
     "url": "https://www.waveshare.com/wiki/ESP32-S3-PhotoPainter"
   },
   {
+    "id": "bloomin8_133_gen1",
+    "experimental": true,
+    "group": "device",
+    "label": "Bloomin8 Canvas Gen 1",
+    "wake_key": "Wake button",
+    "display": "13.3\" 6-color",
+    "resolution": [1200, 1600],
+    "storage": "Internal flash",
+    "url": "https://support.bloomin8.com/hc/en-us/articles/13924709138831-Download-Firmware"
+  },
+  {
     "id": "seeedstudio_xiao_ee02",
     "group": "driver",
     "label": "Seeed Studio XIAO EE02",

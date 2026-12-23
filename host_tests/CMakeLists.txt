@@ -461,6 +461,13 @@ firmware_test(
   SOURCES test_http_upload.cpp ../main/http_upload.c ../main/album_name.c
 )
 
+firmware_test(
+  bloomin8_wake_test
+  DEFINES TEST_BLOOMIN8
+  SOURCES test_bloomin8_wake.cpp ../main/config_manager.c ../main/cron.c ../main/rotation_source.c ../main/wifi_mode.c ../main/url_util.c ../main/pin_store.c ../main/download_name.c
+          stubs/fake_nvs.cpp stubs/fake_storage.c
+)
+
 # system-info's Bluetooth wake fields
 firmware_test(
   bt_wake_info_test

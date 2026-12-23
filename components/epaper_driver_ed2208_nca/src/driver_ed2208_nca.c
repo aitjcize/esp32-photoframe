@@ -34,7 +34,6 @@ static esp_pm_lock_handle_t pm_lock = NULL;
 static const uint8_t PSR_V[] = {0xDF, 0x69};
 static const uint8_t PWR_V[] = {0x0F, 0x00, 0x28, 0x2C, 0x28, 0x38};
 static const uint8_t POF_V[] = {0x00};
-static const uint8_t DRF_V[] = {0x01};
 static const uint8_t CDI_V[] = {0x37};
 static const uint8_t TRES_V[] = {0x04, 0xB0, 0x03, 0x20};
 static const uint8_t CCSET_V_CUR[] = {0x01};
@@ -50,6 +49,14 @@ static const uint8_t rb6DataBuf[] = {0x07};
 static const uint8_t rb7DataBuf[] = {0x01};
 static const uint8_t rb0DataBuf[] = {0x01};
 static const uint8_t rb1DataBuf[] = {0x02};
+
+// The Canvas frames each write with CS. Only its first byte is a command.
+static void select_data(void)
+{
+    if (!g_cfg.nca_bloomin8) {
+        gpio_set_level(g_cfg.pin_dc, 1);
+    }
+}
 
 // Hold the bus for the whole CS window. An SD transaction slipping in between
 // command and data would be clocked into the panel and desync one controller.
@@ -67,7 +74,7 @@ static bool send_command(uint8_t cmd, const uint8_t *data, size_t len, bool both
     esp_err_t ret = spi_device_transmit(spi, &t_cmd);
 
     if (ret == ESP_OK && len > 0) {
-        gpio_set_level(g_cfg.pin_dc, 1);  // data
+        select_data();
         spi_transaction_t t_data = {.length = len * 8, .tx_buffer = data};
         ret = spi_device_transmit(spi, &t_data);
     }
@@ -149,7 +156,7 @@ static void gpio_init(void)
 static void spi_add_device(void)
 {
     spi_device_interface_config_t devcfg = {
-        .clock_speed_hz = 10 * 1000 * 1000,
+        .clock_speed_hz = (g_cfg.nca_bloomin8 ? 20 : 10) * 1000 * 1000,
         .mode = 0,
         .spics_io_num = -1,  // CS is manually controlled
         .queue_size = 7,
@@ -160,10 +167,17 @@ static void spi_add_device(void)
 
 static void hw_reset(void)
 {
-    gpio_set_level(g_cfg.pin_rst, 0);
-    vTaskDelay(pdMS_TO_TICKS(20));
-    gpio_set_level(g_cfg.pin_rst, 1);
-    vTaskDelay(pdMS_TO_TICKS(20));
+    const int ms = g_cfg.nca_bloomin8 ? 30 : 20;
+    const int pulses = g_cfg.nca_bloomin8 ? 2 : 1;
+    if (g_cfg.nca_bloomin8) {
+        vTaskDelay(pdMS_TO_TICKS(ms));
+    }
+    for (int i = 0; i < pulses; i++) {
+        gpio_set_level(g_cfg.pin_rst, 0);
+        vTaskDelay(pdMS_TO_TICKS(ms));
+        gpio_set_level(g_cfg.pin_rst, 1);
+        vTaskDelay(pdMS_TO_TICKS(ms));
+    }
 }
 
 // Two driver ICs: CS selects the left half, CS1 the right (active low)
@@ -174,15 +188,28 @@ static bool send_init_sequence(void)
         return false;
     }
 
+    // Bloomin8 133 v1.8.46 b1227 uses a different PSR, border and CCSET order.
+    if (!cmd_data_both(0xF0, rf0DataBuf, sizeof(rf0DataBuf))) {
+        return false;
+    }
+    if (g_cfg.nca_bloomin8) {
+        if (!cmd_data_both(0x00, (uint8_t[]){0xDF, 0x6B}, 2) ||
+            !cmd_data_both(0xA5, (uint8_t[]){0x44}, 1) ||
+            !cmd_data_both(0x30, (uint8_t[]){0x08}, 1) ||
+            !cmd_data_both(0x50, (uint8_t[]){0xF7}, 1)) {
+            return false;
+        }
+    } else if (!cmd_data_both(0x00, PSR_V, sizeof(PSR_V)) ||
+               !cmd_data_both(0x50, CDI_V, sizeof(CDI_V))) {
+        return false;
+    }
+
     static const struct {
         uint8_t cmd;
         const uint8_t *data;
         size_t len;
         bool both;
     } init[] = {
-        {0xF0, rf0DataBuf, sizeof(rf0DataBuf), true},
-        {0x00, PSR_V, sizeof(PSR_V), true},
-        {0x50, CDI_V, sizeof(CDI_V), true},
         {0x60, r60DataBuf, sizeof(r60DataBuf), true},
         {0x86, r86DataBuf, sizeof(r86DataBuf), true},
         {0xE3, PWS_V, sizeof(PWS_V), true},
@@ -197,6 +224,10 @@ static bool send_init_sequence(void)
         {0xB1, rb1DataBuf, sizeof(rb1DataBuf), false},
     };
     for (size_t i = 0; i < sizeof(init) / sizeof(init[0]); i++) {
+        if (g_cfg.nca_bloomin8 && init[i].cmd == 0x61 &&
+            !cmd_data_both(0xE0, CCSET_V_CUR, sizeof(CCSET_V_CUR))) {
+            return false;
+        }
         if (!send_command(init[i].cmd, init[i].data, init[i].len, init[i].both)) {
             return false;
         }
@@ -302,7 +333,8 @@ static void nca_display(uint8_t *image)
     // so later refreshes leave the picture unchanged (ha-esp32-photoframe #9).
     // Deep-sleeping frames never hit it, as every wake is a boot.
     hw_reset();
-    if (!send_init_sequence() || !cmd_data_both(0xE0, CCSET_V_CUR, sizeof(CCSET_V_CUR)) ||
+    if (!send_init_sequence() ||
+        (!g_cfg.nca_bloomin8 && !cmd_data_both(0xE0, CCSET_V_CUR, sizeof(CCSET_V_CUR))) ||
         !wait_busy("ccset")) {
         goto out;
     }
@@ -333,7 +365,7 @@ static void nca_display(uint8_t *image)
         uint8_t dtm_cmd = 0x10;
         spi_transaction_t t_dtm = {.length = 8, .tx_buffer = &dtm_cmd};
         ret = spi_device_transmit(spi, &t_dtm);
-        gpio_set_level(g_cfg.pin_dc, 1);
+        select_data();
         for (uint16_t row = 0; row < EPD_HEIGHT && ret == ESP_OK; row++) {
             fill_line(line_buf, image + (size_t) row * row_stride_bytes, row_stride_bytes,
                       half * block_w_bytes, block_w_bytes, mirror);
@@ -341,6 +373,9 @@ static void nca_display(uint8_t *image)
             ret = spi_device_transmit(spi, &t_line);
         }
         gpio_set_level(cs[half], 1);
+        if (g_cfg.nca_bloomin8) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
     }
     spi_device_release_bus(spi);
     free(line_buf);
@@ -349,8 +384,13 @@ static void nca_display(uint8_t *image)
     }
 
     // A refresh wait that times out may still have redrawn; it counts as failed
-    s_display_succeeded = cmd_data_both(0x04, NULL, 0) && wait_busy("power_on") &&
-                          cmd_data_both(0x12, DRF_V, sizeof(DRF_V)) && wait_busy("refresh");
+    if (cmd_data_both(0x04, NULL, 0) && wait_busy("power_on")) {
+        if (g_cfg.nca_bloomin8) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+        const uint8_t drf = g_cfg.nca_bloomin8 ? 0x00 : 0x01;
+        s_display_succeeded = cmd_data_both(0x12, &drf, 1) && wait_busy("refresh");
+    }
 
     // Power off even after a failed PON or refresh; a POF failure doesn't undo
     // a refresh that completed
@@ -381,9 +421,12 @@ static void nca_enter_deepsleep(void)
     }
 #endif
 
-    send_command(0x07, (uint8_t[]){0xA5}, 1, false);  // DEEP_SLEEP
-    vTaskDelay(pdMS_TO_TICKS(1));
-    wait_busy("deepsleep");
+    // The Canvas powers down the panel rail after POF.
+    if (!g_cfg.nca_bloomin8) {
+        send_command(0x07, (uint8_t[]){0xA5}, 1, false);  // DEEP_SLEEP
+        vTaskDelay(pdMS_TO_TICKS(1));
+        wait_busy("deepsleep");
+    }
 
     if (g_cfg.pin_enable >= 0) {
         // Drive panel-facing GPIOs low before cutting VDD so they don't

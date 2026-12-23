@@ -256,7 +256,7 @@ const char *config_manager_get_google_api_key(void);
 // Power
 // ============================================================================
 
-// External BLE module. The first pin shares the physical Wake button.
+// External modules list Wake first. A built-in radio has one fixed input.
 // Boards without module support return no pins and gpio = -1.
 typedef struct {
     bool enabled;

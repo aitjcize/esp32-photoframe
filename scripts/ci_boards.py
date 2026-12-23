@@ -36,7 +36,9 @@ PR_SUBSET = {
 
 def cmd_list(args):
     ids = [
-        b["id"] for b in boards.BOARDS if boards.BOARD_TARGET[b["id"]] == args.target
+        b["id"]
+        for b in boards.BOARDS
+        if not b.get("experimental") and boards.BOARD_TARGET[b["id"]] == args.target
     ]
     if args.subset:
         ids = [b for b in ids if b in PR_SUBSET]

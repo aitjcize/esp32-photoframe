@@ -1094,49 +1094,57 @@ async function performFactoryReset() {
                 v-model="settingsStore.deviceSettings.btWakeEnabled"
                 label="Bluetooth wake"
                 color="primary"
-                hint="Use an external Bluetooth module to wake the frame for Wi-Fi access."
+                :hint="
+                  settingsStore.deviceSettings.btWakeBuiltin
+                    ? 'Use the built-in Bluetooth radio to wake the frame for Wi-Fi access (experimental).'
+                    : 'Use an external Bluetooth module to wake the frame for Wi-Fi access.'
+                "
                 persistent-hint
                 class="mb-4"
               />
               <template v-if="settingsStore.deviceSettings.btWakeEnabled">
-                <v-select
-                  v-if="settingsStore.deviceSettings.btWakeMode !== null"
-                  :model-value="settingsStore.deviceSettings.btWakeMode"
-                  :items="btWakeModes"
-                  label="Bluetooth module"
-                  variant="outlined"
-                  hint="Changing modules clears the saved Bluetooth address."
-                  persistent-hint
-                  class="mb-4"
-                  @update:model-value="changeWakeModule"
-                />
-                <v-alert v-if="wakeOnConnect" type="warning" variant="tonal" class="mb-4">
-                  Any Bluetooth connection can wake the frame. Verify that LINK is low when idle and
-                  high while connected before wiring it.
-                </v-alert>
-                <v-select
-                  v-model="settingsStore.deviceSettings.btWakeGpio"
-                  :items="btWakeOptions"
-                  label="Wake GPIO"
-                  variant="outlined"
-                  hide-details
-                />
-                <v-alert
-                  v-if="settingsStore.deviceSettings.btWakeGpio === btWakeOptions[0].value"
-                  type="warning"
-                  variant="tonal"
-                  class="mt-3"
-                >
-                  Use a pulse-limited open-drain inverter across Wake. Never connect
-                  {{ wakeOnConnect ? "LINK" : "IO1" }} directly. A five-second hold can clear Wi-Fi
-                  settings. The button still works when Bluetooth wake is off, so a wired module can
-                  still wake the frame.
-                </v-alert>
-                <p v-else class="text-body-2 mt-3">
-                  Use an accessible, unused 3.3 V input with a common ground.
-                  <template v-if="wakeOnConnect">Disconnect after waking to release LINK.</template>
-                  <template v-else>Use a short high pulse from IO1, idle low.</template>
-                </p>
+                <template v-if="!settingsStore.deviceSettings.btWakeBuiltin">
+                  <v-select
+                    v-if="settingsStore.deviceSettings.btWakeMode !== null"
+                    :model-value="settingsStore.deviceSettings.btWakeMode"
+                    :items="btWakeModes"
+                    label="Bluetooth module"
+                    variant="outlined"
+                    hint="Changing modules clears the saved Bluetooth address."
+                    persistent-hint
+                    class="mb-4"
+                    @update:model-value="changeWakeModule"
+                  />
+                  <v-alert v-if="wakeOnConnect" type="warning" variant="tonal" class="mb-4">
+                    Any Bluetooth connection can wake the frame. Verify that LINK is low when idle
+                    and high while connected before wiring it.
+                  </v-alert>
+                  <v-select
+                    v-model="settingsStore.deviceSettings.btWakeGpio"
+                    :items="btWakeOptions"
+                    label="Wake GPIO"
+                    variant="outlined"
+                    hide-details
+                  />
+                  <v-alert
+                    v-if="settingsStore.deviceSettings.btWakeGpio === btWakeOptions[0].value"
+                    type="warning"
+                    variant="tonal"
+                    class="mt-3"
+                  >
+                    Use a pulse-limited open-drain inverter across Wake. Never connect
+                    {{ wakeOnConnect ? "LINK" : "IO1" }} directly. A five-second hold can clear
+                    Wi-Fi settings. The button still works when Bluetooth wake is off, so a wired
+                    module can still wake the frame.
+                  </v-alert>
+                  <p v-else class="text-body-2 mt-3">
+                    Use an accessible, unused 3.3 V input with a common ground.
+                    <template v-if="wakeOnConnect"
+                      >Disconnect after waking to release LINK.</template
+                    >
+                    <template v-else>Use a short high pulse from IO1, idle low.</template>
+                  </p>
+                </template>
                 <v-text-field
                   v-model="settingsStore.deviceSettings.btWakeMac"
                   label="Module Bluetooth address (optional)"

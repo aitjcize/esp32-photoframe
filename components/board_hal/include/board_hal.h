@@ -30,11 +30,14 @@ typedef enum {
     BOARD_TYPE_GENERIC_ESP32S3,
     BOARD_TYPE_SEEEDSTUDIO_XIAO_ESP32C5,
     BOARD_TYPE_SEEEDSTUDIO_XIAO_EE05,
+    BOARD_TYPE_BLOOMIN8_133_GEN1,
     BOARD_TYPE_UNKNOWN
 } board_type_t;
 
 #ifdef CONFIG_BOARD_DRIVER_WAVESHARE_PHOTOPAINTER_73
 #include "board_waveshare_photopainter_73.h"
+#elif defined(CONFIG_BOARD_DRIVER_BLOOMIN8_133_GEN1)
+#include "board_bloomin8_133_gen1.h"
 #elif defined(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE02)
 #include "board_seeedstudio_xiao_ee02.h"
 #elif defined(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE03)
@@ -79,6 +82,11 @@ const epaper_panel_t *const *board_hal_get_panels(size_t *count);
 //
 // @return esp_err_t ESP_OK on success
 esp_err_t board_hal_init(void);
+
+#ifdef BOARD_HAL_BT_WAKE_BUILTIN
+// Apply the saved setting on boot or immediately after a successful change.
+void board_hal_set_bt_power(bool enabled);
+#endif
 
 // Prepare the system for deep sleep
 //

@@ -19,12 +19,14 @@ bt_wake_route_t wake_policy_bt_route(bool enabled, int gpio, int wake_key, bool 
 
 typedef struct {
     bool arm_ext0;
+    int ext0_level;
     uint64_t ext1_mask;
 } bt_wake_plan_t;
 
 // Sample the level after configuring the RTC pulls. Apply the new button
 // mask only once EXT0 is armed successfully.
-bt_wake_plan_t wake_policy_bt_plan(bt_wake_route_t route, int pin, bool high, uint64_t buttons);
+bt_wake_plan_t wake_policy_bt_plan(bt_wake_route_t route, int pin, bool high, bool active_low,
+                                   uint64_t buttons);
 
 // What woke the frame from the wake causes (timer, EXT0, EXT1) and, for an
 // EXT1 wake, the pins that triggered it. The timer wins, then EXT0 (Wake or

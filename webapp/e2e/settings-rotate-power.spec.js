@@ -284,6 +284,32 @@ test.describe("settings: Auto Rotate without storage @mock", () => {
 });
 
 test.describe("settings: Power", () => {
+  test("a built-in Bluetooth radio has no external wiring options @mock", async ({
+    page,
+    mock,
+  }) => {
+    await mock.patch({
+      config: {
+        bt_wake_builtin: true,
+        bt_wake_enabled: false,
+        bt_wake_gpio: 3,
+        bt_wake_pins: [3],
+        bt_wake_mac: "",
+      },
+    });
+    await openApp(page);
+    await openSettingsTab(page, "Power");
+    await page.getByLabel("Bluetooth wake", { exact: true }).check();
+    await expect(page.getByText(/built-in Bluetooth radio/)).toBeVisible();
+    await expect(page.getByText("Wake GPIO")).toHaveCount(0);
+    await expect(page.getByText("Bluetooth module", { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/open-drain inverter/)).toHaveCount(0);
+    await page.getByLabel("Module Bluetooth address (optional)").fill("AA:BB:CC:DD:EE:FF");
+    const patch = nextConfigPatch(page);
+    await saveSettings(page);
+    expect(await patch).toEqual({ bt_wake_enabled: true, bt_wake_mac: "AA:BB:CC:DD:EE:FF" });
+  });
+
   test("Bluetooth wake defaults to the board button and accepts a dedicated GPIO @mock", async ({
     page,
     mock,

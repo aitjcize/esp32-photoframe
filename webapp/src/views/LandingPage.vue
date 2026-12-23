@@ -20,11 +20,13 @@ const stableAvailable = ref(true);
 const selectedBoard = ref("waveshare_photopainter_73");
 const baseUrl = import.meta.env.BASE_URL;
 
-const supportedBoards = boardsData.map((b) => ({
-  ...b,
-  value: b.id,
-  resolution: `${b.resolution[0]} × ${b.resolution[1]}`,
-}));
+const supportedBoards = boardsData
+  .filter((board) => !board.experimental)
+  .map((b) => ({
+    ...b,
+    value: b.id,
+    resolution: `${b.resolution[0]} × ${b.resolution[1]}`,
+  }));
 
 const boardGroups = [
   { id: "device", label: "Ready-made devices" },

@@ -50,6 +50,15 @@ static bool bt_wake_mac_valid(const char *mac)
            strcasecmp(mac, "FF:FF:FF:FF:FF:FF") != 0;
 }
 
+static bool bt_wake_mode_valid(bool on_connect)
+{
+#ifdef BOARD_HAL_BT_WAKE_BUILTIN
+    return !on_connect;
+#else
+    return true;
+#endif
+}
+
 static bool bt_wake_pin_valid(int gpio)
 {
     size_t count;
@@ -827,8 +836,9 @@ esp_err_t config_manager_init(void)
         size_t size = sizeof(stored);
         if (pin_count && nvs_get_blob(nvs_handle, NVS_BT_WAKE_KEY, &stored, &size) == ESP_OK &&
             (size == offsetof(bt_wake_record_t, on_connect) || size == sizeof(stored)) &&
-            stored.on_connect <= 1 && stored.wake_key == gpios[0] && stored.enabled <= 1 &&
-            bt_wake_pin_valid(stored.gpio) && bt_wake_mac_valid(stored.mac)) {
+            stored.on_connect <= 1 && bt_wake_mode_valid(stored.on_connect) &&
+            stored.wake_key == gpios[0] && stored.enabled <= 1 && bt_wake_pin_valid(stored.gpio) &&
+            bt_wake_mac_valid(stored.mac)) {
             bt_wake.enabled = stored.enabled;
             bt_wake.gpio = stored.gpio;
             bt_wake.on_connect = stored.on_connect;
@@ -2312,7 +2322,8 @@ esp_err_t config_manager_update_bt_wake(const bool *enabled, const int *gpio, co
             return ESP_ERR_INVALID_ARG;
         }
     }
-    if (!bt_wake_pin_valid(next.gpio) || (mac && !bt_wake_mac_valid(mac))) {
+    if (!bt_wake_mode_valid(next.on_connect) || !bt_wake_pin_valid(next.gpio) ||
+        (mac && !bt_wake_mac_valid(mac))) {
         return ESP_ERR_INVALID_ARG;
     }
     if (mac) {
@@ -2341,6 +2352,9 @@ esp_err_t config_manager_update_bt_wake(const bool *enabled, const int *gpio, co
     }
     if (err == ESP_OK) {
         bt_wake = next;
+#ifdef BOARD_HAL_BT_WAKE_BUILTIN
+        board_hal_set_bt_power(next.enabled);
+#endif
     }
     return err;
 }

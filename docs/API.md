@@ -172,8 +172,8 @@ and ESP-IDF capability mask. A deep-sleep wake starts fresh counters.
 Use the debug log for earlier wakes.
 
 `bt_wake` is there while the frame can be
-[woken over Bluetooth](BOARDS.md#bluetooth-wake), through a module the owner
-wired and enabled, and absent otherwise. Remember it for
+[woken over Bluetooth](BOARDS.md#bluetooth-wake), through a built-in radio or
+a module the owner wired and enabled, and absent otherwise. Remember it for
 when the frame sleeps, and take it from here only: the `bt_wake_*` fields in
 [`GET /api/config`](#get-apiconfig) are the owner's settings.
 
@@ -449,17 +449,23 @@ Get current device configuration.
   them from settings transfers between frames. To wake a frame, use the
   [`bt_wake` object in system-info](#get-apisystem-info) instead, which every
   frame that can be woken has.
-  - `bt_wake_pins` is a read-only array of allowed integer GPIOs. The first
-    entry is the shared, active-low Wake button. Others use active-high pulses.
+  - `bt_wake_pins` is a read-only array of allowed integer GPIOs. For
+    external modules the first entry is the shared, active-low Wake
+    button. Others use active-high pulses.
+  - `bt_wake_builtin` is read-only and present only for an integrated radio.
+    When true, hide the module and wiring choices. The Gen 1 Canvas has a
+    single dedicated active-low input and accepts only `pulse` mode, so
+    `bt_wake_mode` is absent.
   - `bt_wake_enabled` is a boolean, initially false.
   - `bt_wake_gpio` defaults to the first entry in `bt_wake_pins`.
   - `bt_wake_mode` is the module's kind: `pulse` (default, XY-MBO26A) or
     `link` (XY-MBO6BA). Any connection to a `link` module can wake the frame.
-  - `bt_wake_mac` is the external module address, e.g. `AA:BB:CC:DD:EE:FF`.
+  - `bt_wake_mac` is the BLE radio address, e.g. `AA:BB:CC:DD:EE:FF`.
     A blank string clears it. The frame accepts either case and returns uppercase.
 
   POST or PATCH any subset of the four writable fields. The frame validates
-  and stores them together. Changes take effect at the next deep sleep.
+  and stores them together. Built-in radio power changes when saved.
+  Wake detection takes effect at the next deep sleep.
 - `low_battery_indicator`: Draw an empty-battery icon on the picture when the battery is at or below `low_battery_threshold` (5-50 %). Not drawn on USB power, while charging, or when the frame has no battery reading
 
 ### `POST /api/config`

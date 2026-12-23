@@ -36,6 +36,8 @@ struct epaper_config {
     // The board cuts the panel's power itself after deep sleep (a PMIC rail),
     // so the driver parks the panel lines as it does for pin_enable.
     bool rail_cut_by_board;
+    // EL133UF1 on the Gen 1 Canvas uses command-first SPI with D/C held low.
+    bool nca_bloomin8;
 
     // --- IT8951-only panel options; ignored by the other drivers ---
     // Panel geometry to fall back on if GetSystemInfo can't be read (0 = use the
