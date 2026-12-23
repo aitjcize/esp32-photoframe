@@ -445,7 +445,8 @@ Get current device configuration.
 - `deep_sleep_enabled`: Enable deep sleep between rotations
 - The following [Bluetooth wake](BOARDS.md#bluetooth-wake) fields appear
   together on capable boards. They are local to the frame. Image server
-  configuration pushes cannot change them. To wake a frame, use the
+  configuration pushes cannot change them. The web UI and app exclude
+  them from settings transfers between frames. To wake a frame, use the
   [`bt_wake` object in system-info](#get-apisystem-info) instead, which every
   frame that can be woken has.
   - `bt_wake_pins` is a read-only array of allowed integer GPIOs. The first

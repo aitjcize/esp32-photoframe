@@ -208,9 +208,18 @@ describe("SettingsPanel maintenance", () => {
     });
   });
 
-  it("exports config, processing, palette and the panel, without the WiFi password", async () => {
+  it("exports config, processing, palette and the panel, without the WiFi password or local wake wiring", async () => {
     const { setup } = await mounted({
-      "GET /api/config": { device_name: "Hall Way", wifi_password: "x", auto_rotate: true },
+      "GET /api/config": {
+        device_name: "Hall Way",
+        wifi_password: "x",
+        auto_rotate: true,
+        bt_wake_enabled: true,
+        bt_wake_mode: "link",
+        bt_wake_gpio: 5,
+        bt_wake_pins: [5, 14],
+        bt_wake_mac: "AA:BB:CC:DD:EE:FF",
+      },
       "GET /api/settings/processing": { exposure: 1 },
       "GET /api/settings/palette": { black_y: 0.01 },
       "GET /api/system-info": {
@@ -279,6 +288,31 @@ describe("SettingsPanel import", () => {
     await choose(setup, content);
     expect(setup.showImportDialog).toBe(false);
     expect(setup.saveMessage).toBe(message);
+  });
+
+  it("keeps the local Bluetooth module and pin when importing another board's settings", async () => {
+    const { setup, fetch } = await mounted({
+      "PATCH /api/config": { status: "success" },
+      "GET /api/config": { device_name: "Office", bt_wake_enabled: false, bt_wake_gpio: 8 },
+      "GET /api/settings/processing": {},
+      "GET /api/settings/palette": {},
+    });
+    await choose(
+      setup,
+      JSON.stringify({
+        config: {
+          device_name: "Office",
+          bt_wake_enabled: true,
+          BT_WAKE_GPIO: 5,
+          bt_wake_mode: "link",
+          bt_wake_pins: [5],
+          bt_wake_mac: "AA:BB:CC:DD:EE:FF",
+        },
+      })
+    );
+    await setup.performImport();
+    expect(fetch.to("PATCH /api/config")[0].body).toEqual({ device_name: "Office" });
+    expect(setup.saveMessage).toBe("Config imported successfully!");
   });
 
   it("sends each section and reloads the settings", async () => {

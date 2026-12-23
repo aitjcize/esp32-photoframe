@@ -318,6 +318,14 @@ const showImportDialog = ref(false);
 const importData = ref(null);
 const importFileName = ref("");
 
+// GPIO5 is the Wake button on EE04 but a dedicated input on EE05.
+// Never copy a module's address or wiring to a different frame.
+function omitBluetoothWake(config) {
+  for (const key of Object.keys(config ?? {})) {
+    if (key.toLowerCase().startsWith("bt_wake_")) delete config[key];
+  }
+}
+
 async function exportConfig() {
   try {
     const [configRes, processingRes, paletteRes, systemInfoRes] = await Promise.all([
@@ -333,6 +341,7 @@ async function exportConfig() {
       const config = await configRes.json();
       // Remove sensitive fields
       delete config.wifi_password;
+      omitBluetoothWake(config);
       exported.config = config;
     }
     if (processingRes.ok) exported.processing = await processingRes.json();
@@ -444,6 +453,7 @@ function onImportFileSelected(event) {
         setTimeout(() => (saveError.value = false), 5000);
         return;
       }
+      omitBluetoothWake(importData.value.config);
       showImportDialog.value = true;
     } catch {
       saveError.value = true;
