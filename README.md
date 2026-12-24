@@ -103,7 +103,7 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 
 **Device password (optional):** off by default. Turn it on under **Settings > General > Advanced** to require a password for the web interface and the API. The image server, the Home Assistant integration and the app then need the same password. It keeps casual visitors on a shared network out; it is not strong protection, since it travels over plain HTTP. See [API.md → Authentication](docs/API.md#authentication), which also explains how to clear a forgotten password.
 
-ESP32-S3 frames can optionally join a tailnet. See [Tailscale setup](docs/WIFI_SETUP.md#tailscale-on-esp32-s3-experimental) for browser sign-in and scheduled image downloads.
+ESP32-S3 frames and the Bloomin8 Canvas 13.3" Gen 2 can optionally join a tailnet. See [Tailscale setup](docs/WIFI_SETUP.md#tailscale-experimental) for browser sign-in and scheduled image downloads.
 
 ### Buttons
 

@@ -84,9 +84,9 @@ page. The frame then keeps its own hotspot instead:
    network and connects.
 3. The frame deletes `wifi.txt` once it has read it.
 
-## Tailscale on ESP32-S3 (experimental)
+## Tailscale (experimental)
 
-The frame can join your private network using [MicroLink 2.3.0](https://components.espressif.com/components/camm2325/microlink/versions/2.3.0), an unofficial client. It is off by default. [Third-party notices](MICROLINK-NOTICES.txt) cover MicroLink and its bundled WireGuard implementation.
+An ESP32-S3 frame or a Bloomin8 Canvas 13.3" Gen 2 can join your private network using [MicroLink 2.3.0](https://components.espressif.com/components/camm2325/microlink/versions/2.3.0), an unofficial client. It is off by default. [Third-party notices](MICROLINK-NOTICES.txt) cover MicroLink and its bundled WireGuard implementation.
 
 1. Connect the frame to home WiFi with internet access. For initial setup, keep it awake on USB power and use a trusted LAN. The local web interface uses plain HTTP.
 2. In **Settings → General → Advanced**, require a device password and save it. Use that password in any clients managing the frame.

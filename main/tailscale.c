@@ -261,7 +261,9 @@ static uint32_t destination(const char *url)
         if (inet_pton(AF_INET6, address, &v6) != 1) {
             return UINT32_MAX;
         }
-        if (!IN6_IS_ADDR_V4MAPPED(&v6)) {
+        // lwIP's IN6_IS_ADDR_V4MAPPED reads past an in6_addr
+        static const uint8_t prefix[12] = {[10] = 0xff, [11] = 0xff};
+        if (memcmp(&v6, prefix, sizeof(prefix)) != 0) {
             return 0;
         }
         memcpy(&ip, &v6.s6_addr[12], sizeof(ip));

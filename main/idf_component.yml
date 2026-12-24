@@ -10,4 +10,4 @@ dependencies:
   camm2325/microlink:
     version: "2.3.0"
     rules:
-      - if: "target == esp32s3"
+      - if: "target in [esp32s3, esp32c5]"

@@ -538,7 +538,7 @@ in that mode), or 400 with `{"error": "..."}` when the network can't be joined.
 
 ### `GET /api/tailscale`
 
-Available when `GET /api/system-info` includes `tailscale_supported: true` (ESP32-S3).
+Available when `GET /api/system-info` includes `tailscale_supported: true` (ESP32-S3 boards and the Bloomin8 Gen 2).
 The response includes `state` and `can_forget`. Possible states are `off`,
 `paused` (hotspot or missing password), `waiting` (WiFi), `connecting`,
 `login`, `connected`, `restart` (needs one to connect), `error` and
@@ -556,7 +556,7 @@ Success returns `{"restart":true}`. Reconnect to check the new state.
 Invalid actions return 400, unmet prerequisites and active installations
 return 409, and storage errors return 500. The generic configuration API,
 exports and server-managed settings exclude the tunnel and its identity.
-See [setup and routing](WIFI_SETUP.md#tailscale-on-esp32-s3-experimental).
+See [setup and routing](WIFI_SETUP.md#tailscale-experimental).
 
 ### `POST /api/trust-certificate`
 

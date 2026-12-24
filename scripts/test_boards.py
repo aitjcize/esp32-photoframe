@@ -145,6 +145,27 @@ class BluetoothWake(unittest.TestCase):
         self.assertEqual(builtin, {"bloomin8_133_gen1"})
 
 
+class Tailscale(unittest.TestCase):
+    def test_c5_boards_with_room_have_the_same_client_settings(self):
+        root = Path(boards.__file__).resolve().parent.parent
+        include = root / "components/board_hal/include"
+        opted_in = {
+            b["id"]
+            for b in boards.BOARDS
+            if "#define BOARD_HAL_TAILSCALE\n"
+            in (include / f"board_{b['id']}.h").read_text()
+        }
+        # The XIAO ESP32-C5's 2.5 MiB app slots are too small for it
+        self.assertEqual(opted_in, {"bloomin8_133_gen2"})
+
+        def settings(chip):
+            lines = (root / f"sdkconfig.defaults.{chip}").read_text().splitlines()
+            return {line for line in lines if line.startswith("CONFIG_ML_")}
+
+        self.assertTrue(settings("esp32s3"))
+        self.assertEqual(settings("esp32c5"), settings("esp32s3"))
+
+
 class Storage(unittest.TestCase):
     def test_boards_list_the_sd_card_their_driver_mounts(self):
         root = Path(boards.__file__).resolve().parent.parent

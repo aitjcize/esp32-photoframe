@@ -11,6 +11,8 @@
 #define BOARD_HAL_COMPANION_POWER
 // Its radio always listens for the pulse that wakes the frame
 #define BOARD_HAL_BT_WAKE_FIXED
+// Its app slots have room for the client; other ESP32-C5 boards' may not
+#define BOARD_HAL_TAILSCALE
 #define BOARD_HAL_WAKEUP_KEY GPIO_NUM_NC
 #define BOARD_HAL_WAKEUP_KEY_NAME "Power button"
 #define BOARD_HAL_ROTATE_KEY GPIO_NUM_NC

@@ -3,9 +3,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "board_hal.h"
 #include "config_manager.h"
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(TEST_TAILSCALE)
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(BOARD_HAL_TAILSCALE) || defined(TEST_TAILSCALE)
 #define FRAME_TAILSCALE 1
 #else
 #define FRAME_TAILSCALE 0
