@@ -85,7 +85,7 @@ TEST(WakeSource, Ee05ExpansionPinsLeaveAllThreeButtonsOnExt1)
     enum { GPIO_NUM_2 = 2, GPIO_NUM_3 = 3, GPIO_NUM_8 = 8 };
     const int wake = BOARD_HAL_WAKEUP_KEY, rotate = BOARD_HAL_ROTATE_KEY,
               clear = BOARD_HAL_CLEAR_KEY;
-    const std::vector<int> pins = BOARD_HAL_BT_WAKE_PINS;
+    const std::vector<int> pins = {BOARD_HAL_BT_WAKE_PINS};
     ASSERT_EQ(pins, (std::vector<int>{8, 5, 6, 11, 12, 13}));
     auto buttons = wake_policy_ext1_mask(wake, rotate, clear, false, true);
     EXPECT_EQ(buttons, (1ULL << 8) | (1ULL << 2) | (1ULL << 3));

@@ -11,10 +11,7 @@
 #define BOARD_HAL_CLEAR_KEY GPIO_NUM_NC
 
 // The factory radio has a dedicated, inverted wake input.
-#define BOARD_HAL_BT_WAKE_PINS \
-    {                          \
-        GPIO_NUM_3             \
-    }
+#define BOARD_HAL_BT_WAKE_PINS GPIO_NUM_3
 #define BOARD_HAL_BT_WAKE_BUILTIN
 #define BOARD_HAL_BT_ENABLE_PIN GPIO_NUM_47
 #define BOARD_HAL_AUX_ENABLE_PIN GPIO_NUM_6

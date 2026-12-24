@@ -35,10 +35,7 @@ void board_hal_set_bt_power(bool enabled);
 
 #ifdef TEST_BT_WAKE_BOARD
 #define BOARD_HAL_WAKEUP_KEY 5
-#define BOARD_HAL_BT_WAKE_PINS                   \
-    {                                            \
-        BOARD_HAL_WAKEUP_KEY, 14, 15, 16, 17, 18 \
-    }
+#define BOARD_HAL_BT_WAKE_PINS BOARD_HAL_WAKEUP_KEY, 14, 15, 16, 17, 18
 #endif
 
 // The board's panels (epaper_panel.h); defined by the tests that need it

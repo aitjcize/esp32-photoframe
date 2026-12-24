@@ -27,7 +27,7 @@ static const char *TAG = "config_manager";
 const int *config_manager_bt_wake_pins(size_t *count)
 {
 #ifdef BOARD_HAL_BT_WAKE_PINS
-    static const int gpios[] = BOARD_HAL_BT_WAKE_PINS;
+    static const int gpios[] = {BOARD_HAL_BT_WAKE_PINS};
     *count = sizeof(gpios) / sizeof(gpios[0]);
     return gpios;
 #else
