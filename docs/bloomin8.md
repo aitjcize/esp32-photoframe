@@ -95,6 +95,10 @@ omit the `#`.
 | `AT+GETCRON?#` | `AT=GETCRON,<seconds>#` | seconds left, 0 once fired |
 | `AT+POWEROFF#` | `AT=POWEROFF=OK` | cuts the C5's power about 1.5 s later |
 
+- `AT+BTMAC?#` answers `AT=BTMAC,<12 hex digits>#`, the address of the N32's
+  radio. While the C5 is off, writing `01` then `00` to characteristic `F001`
+  of its service `F000` powers it on with reason `phone`, the same pulse as
+  Gen 1. Service `FFF0` is the vendor app's channel.
 - `AT=BATT?#` asks for `AT+BATT,<percent>#`.
 - `AT=POWERSHORT#` is a press while the C5 runs. `AT=RESTORE#` is the second of
   two 10 s holds; the C5 decides what to do about it.
@@ -185,6 +189,12 @@ python3 $IDF_PATH/components/partition_table/gen_esp32part.py ptable.bin
 $ESPTOOL --port $PORT --chip esp32c5 --connect-attempts 15 read-flash 0 ALL backup.bin
 ```
 
+On this bridge the stub read is only reliable at the default **115200 baud**
+(~11 kB/s, so a full 16 MB dump takes ~25 min); `-b 460800` and `921600` both
+corrupt mid-read ("Invalid head of packet" / "Serial data stream stopped").
+`read-flash 0 ALL` reads the whole physical chip including the bootloader at
+**0x2000** (offset 0x0 reads blank `0xff`, which is normal on the C5).
+
 ## What the frame reported [verified]
 
 Example unit (one physical Gen 2):
@@ -224,9 +234,14 @@ firmware versions — re-check both on each frame before writing.
 
 ## Before you write anything
 
-- Take **two full flash backups** (`read-flash 0 ALL`), verify they match
-  (`shasum -a 256`), and store them **outside** the repo. Flash encryption is
-  off, so a raw backup fully restores the unit.
+- Take **two full flash backups** (`read-flash 0 ALL`) and compare them. They
+  will **not** be byte-identical: the C5 rewrites `nvs` whenever it runs
+  between the reads, so only `nvs` should differ — every other region
+  (bootloader, partition table, phy_init, otadata, both app slots, storage,
+  the blank tail) must match, which is what proves the read is complete and
+  uncorrupted. Store them **outside** the repo and never commit them: they are
+  Bloomin8's proprietary firmware and `nvs` carries per-unit identity and
+  calibration. Flash encryption is off, so a raw image fully restores the unit.
 - Re-confirm **secure boot / flash encryption are still disabled** on the
   specific unit (`get-security-info`).
 - **Do not push a full PhotoFrame build blind.** The Gen 2 target has not run
