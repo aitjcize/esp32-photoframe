@@ -12,8 +12,11 @@ Dependencies:
 """
 
 import argparse
+import gzip
 import html
+import math
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -31,6 +34,8 @@ from boards import BOARD_DIMENSIONS, BOARD_DISPLAY_TYPE, BOARD_WAKE_KEY
 
 # App download URL
 APP_URL = "https://aitjcize.github.io/esp32-photoframe/#companion-app"
+
+BACKGROUND = "#5a3a20"
 
 # QR code module size in SVG units
 QR_MODULE_SIZE = 4
@@ -139,10 +144,6 @@ def generate_splash_svg(width: int, height: int, wake_key: str) -> tuple:
     svg = f"""<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">
   <defs>
-    <linearGradient id="bg">
-      <stop offset="0%" stop-color="#5a3a20"/>
-      <stop offset="100%" stop-color="#5a3a20"/>
-    </linearGradient>
     <linearGradient id="pic-bg" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#f4c896"/>
       <stop offset="100%" stop-color="#e9b584"/>
@@ -153,8 +154,8 @@ def generate_splash_svg(width: int, height: int, wake_key: str) -> tuple:
     </linearGradient>
   </defs>
 
-  <!-- Gradient background -->
-  <rect x="0" y="0" width="{width}" height="{height}" fill="url(#bg)"/>
+  <!-- Background -->
+  <rect x="0" y="0" width="{width}" height="{height}" fill="{BACKGROUND}"/>
 
   <!-- PhotoFrame icon -->
   <g transform="translate({icon_x - icon_scale * 0.5}, {icon_y - icon_scale * 0.5}) scale({icon_scale / 512})">
@@ -275,6 +276,142 @@ def png_to_epdgz(
         return False
 
 
+# Side of the background's repeating dot pattern. Its rows must repeat within
+# gzip's 32 KB window, on panels up to 1872 pixels wide.
+TILE_SIZE = 32
+
+# Panel ink values, dark to light. On grayscale panels the values are in order.
+COLOR_INKS_BY_LIGHTNESS = [0, 5, 3, 6, 2, 1]
+
+
+def blue_noise_ranks(n: int = TILE_SIZE) -> list:
+    """The order in which to fill an n x n tile that repeats without seams, so
+    that the dots are spread evenly at any density (void-and-cluster)."""
+    count = n * n
+    kernel = [
+        math.exp(-(min(x, n - x) ** 2 + min(y, n - y) ** 2) / (2 * 1.5**2))
+        for y in range(n)
+        for x in range(n)
+    ]
+    energy = [0.0] * count
+    on = set()
+
+    def switch(cell, state):
+        (on.add if state else on.remove)(cell)
+        cy, cx = divmod(cell, n)
+        sign = 1 if state else -1
+        for y in range(n):
+            row = ((y - cy) % n) * n
+            for x in range(n):
+                energy[y * n + x] += sign * kernel[row + (x - cx) % n]
+
+    def tightest():
+        return max(sorted(on), key=energy.__getitem__)
+
+    def emptiest():
+        return min((c for c in range(count) if c not in on), key=energy.__getitem__)
+
+    # Seeded: every build makes the same screens
+    for cell in random.Random(1).sample(range(count), count // 10):
+        switch(cell, True)
+    while True:
+        moved = tightest()
+        switch(moved, False)
+        to = emptiest()
+        switch(to, True)
+        if to == moved:
+            break
+
+    ranks = [0] * count
+    start, start_energy = sorted(on), energy[:]
+    for rank in range(len(start) - 1, -1, -1):
+        cell = tightest()
+        switch(cell, False)
+        ranks[cell] = rank
+    on.update(start)
+    energy[:] = start_energy
+    for rank in range(len(start), count):
+        cell = emptiest()
+        switch(cell, True)
+        ranks[cell] = rank
+    return ranks
+
+
+def tile_background(
+    pixels: bytearray, background: bytes, width: int, gray: bool
+) -> bytearray:
+    """Redraw the background of a dithered screen as a repeating pattern of the
+    same inks in the same amounts. The dithering's own dots are random, so gzip
+    can't shrink them: four screens took over 1 MB of a 3.5 MB firmware.
+
+    pixels has one ink per byte. background is non-zero where the screen shows
+    nothing else."""
+    counts = [0] * 16
+    for ink, plain in zip(pixels, background):
+        if plain:
+            counts[ink] += 1
+    total = sum(counts)
+    if not total:
+        return pixels
+
+    inks = range(16) if gray else COLOR_INKS_BY_LIGHTNESS
+    order = [*inks, *(i for i in range(16) if i not in inks)]
+    cells = TILE_SIZE * TILE_SIZE
+    by_rank, seen = [], 0
+    for ink in order:
+        seen += counts[ink]
+        by_rank += [ink] * (round(seen * cells / total) - len(by_rank))
+    tile = [by_rank[rank] for rank in blue_noise_ranks()]
+
+    out = bytearray(pixels)
+    for start in range(0, len(out), width):
+        row = (start // width) % TILE_SIZE * TILE_SIZE
+        for x in range(width):
+            if background[start + x]:
+                out[start + x] = tile[row + x % TILE_SIZE]
+    return out
+
+
+# Prints 1 for each pixel of the PNG that is exactly the colour, else 0
+FIND_COLOR_JS = """
+const [png, color] = process.argv.slice(1);
+import("canvas").then(async ({ createCanvas, loadImage }) => {
+  const image = await loadImage(png);
+  const context = createCanvas(image.width, image.height).getContext("2d");
+  context.drawImage(image, 0, 0);
+  const { data } = context.getImageData(0, 0, image.width, image.height);
+  const want = parseInt(color.slice(1), 16);
+  const out = Buffer.alloc(data.length / 4);
+  for (let i = 0; i < out.length; i++) {
+    const p = i * 4;
+    out[i] = ((data[p] << 16) | (data[p + 1] << 8) | data[p + 2]) === want ? 1 : 0;
+  }
+  process.stdout.write(out);
+});
+"""
+
+
+def compact_epdgz(png_path: str, epdgz_path: str, width: int, gray: bool):
+    """Make the background of a generated screen compress well."""
+    background = subprocess.run(
+        [shutil.which("node"), "-e", FIND_COLOR_JS, png_path, BACKGROUND],
+        check=True,
+        capture_output=True,
+        cwd=os.path.dirname(PROCESS_CLI),
+    ).stdout
+    with open(epdgz_path, "rb") as f:
+        packed = gzip.decompress(f.read())
+    if len(background) != len(packed) * 2:
+        raise RuntimeError(f"{png_path} and {epdgz_path} differ in size")
+    pixels = bytearray(len(background))
+    pixels[0::2] = bytes(b >> 4 for b in packed)
+    pixels[1::2] = bytes(b & 0x0F for b in packed)
+    pixels = tile_background(pixels, background, width, gray)
+    packed = bytes(a << 4 | b for a, b in zip(pixels[0::2], pixels[1::2]))
+    with open(epdgz_path, "wb") as f:
+        f.write(gzip.compress(packed, 9, mtime=0))
+
+
 def generate_setup_complete_svg(width: int, height: int) -> tuple:
     """Generate setup-complete screen SVG with a single centered QR placeholder.
     Returns (svg_content, qr_x, qr_y, qr_size)."""
@@ -301,10 +438,6 @@ def generate_setup_complete_svg(width: int, height: int) -> tuple:
     svg = f"""<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">
   <defs>
-    <linearGradient id="bg">
-      <stop offset="0%" stop-color="#5a3a20"/>
-      <stop offset="100%" stop-color="#5a3a20"/>
-    </linearGradient>
     <linearGradient id="pic-bg" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#f4c896"/>
       <stop offset="100%" stop-color="#e9b584"/>
@@ -316,7 +449,7 @@ def generate_setup_complete_svg(width: int, height: int) -> tuple:
   </defs>
 
   <!-- Background -->
-  <rect x="0" y="0" width="{width}" height="{height}" fill="url(#bg)"/>
+  <rect x="0" y="0" width="{width}" height="{height}" fill="{BACKGROUND}"/>
 
   <!-- PhotoFrame icon -->
   <g transform="translate({icon_x - icon_scale * 0.5}, {icon_y - icon_scale * 0.5}) scale({icon_scale / 512})">
@@ -381,7 +514,7 @@ def generate_wifi_rejected_svg(
     svg = f"""<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">
   <!-- Background -->
-  <rect x="0" y="0" width="{width}" height="{height}" fill="#5a3a20"/>
+  <rect x="0" y="0" width="{width}" height="{height}" fill="{BACKGROUND}"/>
 
   <!-- Wi-Fi icon with a cross -->
   <g transform="translate({icon_x - icon_scale * 0.5}, {icon_y - icon_scale * 0.5}) scale({icon_scale / 512})"
@@ -432,7 +565,7 @@ def generate_hotspot_complete_svg(width: int, height: int, wake_key: str) -> tup
     svg = f"""<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">
   <!-- Background -->
-  <rect x="0" y="0" width="{width}" height="{height}" fill="#5a3a20"/>
+  <rect x="0" y="0" width="{width}" height="{height}" fill="{BACKGROUND}"/>
 
   <!-- Wi-Fi icon -->
   <g transform="translate({icon_x - icon_scale * 0.5}, {icon_y - icon_scale * 0.5}) scale({icon_scale / 512})"
@@ -568,7 +701,8 @@ def main():
                 sys.exit(1)
 
             epdgz_path = os.path.join(args.output_dir, f"{name}.epdgz")
-            print(f"  EPDGZ: {epdgz_path}")
+            compact_epdgz(os.path.abspath(png_path), epdgz_path, w, gray_levels > 0)
+            print(f"  EPDGZ: {epdgz_path} ({os.path.getsize(epdgz_path)} bytes)")
 
             # Clean up thumbnail generated by process-cli
             thumb_path = os.path.join(args.output_dir, f"{name}.jpg")
