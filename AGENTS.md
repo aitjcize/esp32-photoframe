@@ -26,6 +26,17 @@
 - Preserve existing NVS namespaces, key names, value types and the write order needed for recovery after power loss. Keep internal state such as cached OTA offers, trial records and rollback markers in the owning module.
 - For example, `ota/dev_channel` and `photoframe/auto_update` belong together under Firmware updates. Change the channel through `ota_set_channel()` so OTA clears the destination's cached offer under the same lock before switching. Keep channel changes out of generic config writes.
 
+## System info or config
+
+- `GET /api/system-info` is what the frame is and how to reach it: read-only facts and current state, such as the board, panel, version, storage, supported features and how to wake it. Clients read these here, on every board.
+- `/api/config` is what the owner chooses: writable settings kept in NVS. Everything it reports can be changed there, except read-only fields that only help show or edit a setting, such as `bt_wake_pins`.
+- Ask who decides the value. If the hardware or firmware does, it is system info, even if only some boards have it. If the owner does, it is config, and only on boards where it can be changed.
+- When clients act on the result of a setting, report the result in system-info too and have them read it there. For example, an owner sets `bt_wake_mode` in config for a module they wired, but clients wake every frame from system-info's `bt_wake`.
+- Follow the fields already there: snake_case names, one nested object for several related facts (`bt_wake`, `last_crash`), flat keys with a shared prefix for settings (`bt_wake_*`). Leave out what doesn't apply to the board rather than sending a placeholder, and say in the docs what an absent field means.
+- What a board can do comes from its `board_*.h` through a define named for that ability, not from its name or an unrelated define.
+- A new or changed field updates `docs/API.md` and its tests in the same change. Check the clients that read it: the web UI and its mock frame (`webapp/e2e/mock-frame/`), the app, the server and the Home Assistant integration. Keep the released meaning of a field, since clients and frames are updated separately.
+- For a new setting, also decide whether an image server may change it (`main/remote_config.c` lists the owner-only ones) and whether it belongs in a settings export to another frame. Never return a password.
+
 ## TLA+ models stay in sync with the code
 
 - `specs/` models the firmware logic where the order of flash writes and resets matters (`specs/README.md`): today the OTA update, trial and rollback (`main/ota_manager.c`, `main/ota_trial.c`, `main/ota_policy.c`, `main/ota_wake.c`), and Wi-Fi setup with the STA / hotspot modes (`main/wifi_store.c`, `config_manager_set_wifi_credentials`, the setup and hotspot paths in `main/main.c`, `main/wifi_provisioning.c` and the mode switch in `main/http_server.c`), the station link's reconnects (`main/wifi_manager.c`, `main/wifi_retry_policy.c`), the current-image files (`main/display_flow.c`, `display_received_image` in `main/http_server.c`, the link in `main/display_manager.c`), and the rotation schedules, pinned certificates and image ETag in NVS with their copies for older firmware (`main/config_manager.c`, the save in `main/config_apply.c`, the fetch in `main/utils.c`).
