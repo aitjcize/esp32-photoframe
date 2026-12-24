@@ -14,7 +14,10 @@ export function flashImage(size = 0x200000, fill = 0x5a) {
   return image;
 }
 
-export function fakeEsptool(flash, { mac = "aa:bb:cc:dd:ee:01", security = {}, fail = {} } = {}) {
+export function fakeEsptool(
+  flash,
+  { mac = "aa:bb:cc:dd:ee:01", security = {}, fail = {}, chip = C5 } = {}
+) {
   const log = [];
   class Transport {
     async disconnect() {
@@ -24,7 +27,7 @@ export function fakeEsptool(flash, { mac = "aa:bb:cc:dd:ee:01", security = {}, f
   class ESPLoader {
     constructor({ baudrate }) {
       log.push(`baud ${baudrate}`);
-      this.chip = { ...C5, readMac: async () => mac };
+      this.chip = { ...chip, readMac: async () => mac };
     }
     async detectChip(_mode, attempts) {
       log.push(`connect x${attempts}`);

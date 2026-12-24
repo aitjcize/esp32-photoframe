@@ -1,22 +1,10 @@
 <script setup>
-import BackupGate from "./BackupGate.vue";
-
 defineEmits(["install"]);
 
 const DOCS = "https://github.com/aitjcize/esp32-photoframe/blob/main/docs";
+const ESPTOOL = `${DOCS}/bloomin8.md#back-up-install-and-restore-gen-2`;
 
 const identify = "curl http://<FRAME_IP>/deviceInfo";
-
-const build = `git clone https://github.com/aitjcize/esp32-photoframe.git
-cd esp32-photoframe
-./build.py --board bloomin8_133_gen2 --fullclean`;
-
-const tool = "esptool --port $PORT --chip esp32c5 --connect-attempts 15";
-const flash = `cd build
-${tool} write-flash @flash_args`;
-const security = `${tool} get-security-info`;
-const backup = `${tool} read-flash 0 ALL backup.bin`;
-const restore = `${tool} write-flash 0 backup.bin`;
 </script>
 
 <template>
@@ -49,8 +37,17 @@ const restore = `${tool} write-flash 0 backup.bin`;
           until you <strong>press the power button 4 times</strong>. A new serial port then appears
           on your computer.
         </p>
+      </li>
+      <li>
+        <h3>Press it once more to wake the frame</h3>
+        <p>
+          The port alone isn't enough: the frame must be awake too.
+          <strong>Press the power button once and listen for the start-up sound</strong>, then carry
+          on right away, before it goes back to sleep. Do this each time before you back up, install
+          or restore.
+        </p>
         <ul>
-          <li>Port there, but no answer? The frame is asleep: press the power button once.</li>
+          <li>No sound? The frame was awake and has just turned off. Press once more.</li>
           <li>Port gone? The reset button turns USB off. Press the power button 4 times again.</li>
           <li>
             Don't hold the power button for 10 seconds twice: on the Bloomin8 firmware that formats
@@ -62,9 +59,9 @@ const restore = `${tool} write-flash 0 backup.bin`;
         <h3>Back up your frame</h3>
         <p>
           Use <a href="#backup">Back up my frame</a> above and pick the new port. It takes
-          <strong>around 11 minutes</strong>. Nobody has tried this frame from the browser yet. If
-          it can't connect, <a href="#bloomin8-esptool">use esptool</a>, which has been done on a
-          real Gen 2.
+          <strong>around 5 to 10 minutes</strong>. If the browser can't connect,
+          <a :href="ESPTOOL" target="_blank" rel="noopener">use esptool</a>, which has been done on
+          a real Gen 2.
         </p>
       </li>
       <li>
@@ -72,8 +69,8 @@ const restore = `${tool} write-flash 0 backup.bin`;
         <p>
           Pick <strong>Bloomin8 Canvas Gen 2</strong> in the
           <a href="#flash" @click.prevent="$emit('install')">web installer</a> and choose the same
-          port. It takes around 4 minutes. Installing from the browser hasn't been tried on this
-          frame yet; if it can't connect, build it and <a href="#bloomin8-esptool">use esptool</a>.
+          port. It takes around 4 minutes. If the browser can't connect, build it and
+          <a :href="ESPTOOL" target="_blank" rel="noopener">use esptool</a>.
         </p>
         <p>
           Never upload PhotoFrame through the Bloomin8 app or the frame's own update page. It uses a
@@ -83,43 +80,13 @@ const restore = `${tool} write-flash 0 backup.bin`;
       <li>
         <h3>Go back to the Bloomin8 firmware</h3>
         <p>
-          Turn on USB as in step 1, then use <a href="#backup">Restore my frame</a> with your backup
-          file. If the browser can't connect, <a href="#bloomin8-esptool">use esptool</a>. Restoring
-          takes <strong>around 11 minutes</strong>; it has not been tried on a real Canvas yet.
+          Turn on USB and wake the frame as in steps 1 and 2, then use
+          <a href="#backup">Restore my frame</a> with your backup file. If the browser can't
+          connect, <a :href="ESPTOOL" target="_blank" rel="noopener">use esptool</a>. Restoring
+          takes <strong>around 5 minutes</strong>.
         </p>
       </li>
     </ol>
-
-    <div id="bloomin8-esptool" class="anchor-target">
-      <h3>Using esptool on Gen 2</h3>
-      <p>
-        <code>$PORT</code> is <code>/dev/cu.wchusbserial…</code> on macOS and
-        <code>/dev/ttyACM…</code> or <code>/dev/ttyUSB…</code> on Linux. You need esptool v5. Leave
-        the speed at its default: faster reads fail on this frame. "No serial data received" means
-        the frame is off: press the power button once and try again.
-      </p>
-      <p>Check that Secure Boot and Flash Encryption are both disabled. If not, stop.</p>
-      <pre><code>{{ security }}</code></pre>
-      <p>
-        Back up all 16 MB. This takes around 25 minutes; the website is faster because it skips the
-        blank parts.
-      </p>
-      <pre><code>{{ backup }}</code></pre>
-      <p>
-        Build and flash PhotoFrame with ESP-IDF (<a
-          :href="`${DOCS}/DEV.md`"
-          target="_blank"
-          rel="noopener"
-          >setup</a
-        >). Flashing takes around 4 minutes:
-      </p>
-      <BackupGate label="Show the build and flash commands">
-        <pre><code>{{ build }}</code></pre>
-        <pre><code>{{ flash }}</code></pre>
-      </BackupGate>
-      <p>Restore, also around 11 minutes:</p>
-      <pre><code>{{ restore }}</code></pre>
-    </div>
 
     <p class="small">
       Technical details:
@@ -143,10 +110,6 @@ const restore = `${tool} write-flash 0 backup.bin`;
 }
 .guide p {
   margin: 0 0 0.8rem;
-}
-.steps li > button + p,
-.steps li > .gate + p {
-  margin-top: 0.9rem;
 }
 .guide a {
   color: var(--accent-deep);

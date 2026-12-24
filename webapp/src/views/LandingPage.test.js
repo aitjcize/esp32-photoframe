@@ -215,6 +215,19 @@ describe("LandingPage devices", () => {
     expect(wrapper.get("#bloomin8").text()).toContain("press the power button 4 times");
   });
 
+  it("adds the Canvas's button presses to the installer's steps, only for it", async () => {
+    const { wrapper, setup } = await mounted({});
+    const steps = () => wrapper.findAll(".flash-steps li").map((li) => li.text());
+    expect(steps()).toHaveLength(5);
+    expect(steps().join()).not.toContain("power button");
+    setup.selectedBoard = "bloomin8_133_gen2";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(steps()).toHaveLength(7);
+    expect(steps()[1]).toContain("4 times to turn on its USB port");
+    expect(steps()[2]).toMatch(/once more to wake the frame, listen for the start-up\s+sound/);
+    expect(steps()[4]).toContain("around 4 minutes");
+  });
+
   it("asks Bloomin8 owners to confirm a backup before the install button works", async () => {
     const { wrapper, setup } = await mounted({});
     const install = () => wrapper.find("#flash esp-web-install-button").exists();

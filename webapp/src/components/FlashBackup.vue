@@ -61,7 +61,11 @@ async function withFrame(name, work) {
     done.value = await work(frame);
   } catch (e) {
     const reason = e?.message || String(e);
-    if (!frame) {
+    if (e?.noAnswer) {
+      error.value =
+        `Couldn't connect to the frame: ${reason}. A Bloomin8 Canvas may be asleep: press its ` +
+        "power button once, listen for the start-up sound and try again right away.";
+    } else if (!frame) {
       error.value = `Couldn't connect to the frame: ${reason}`;
     } else if (name === "restore" && touched) {
       error.value =
@@ -78,6 +82,8 @@ async function withFrame(name, work) {
 }
 
 function report(value) {
+  // The first call of a restore comes when the writing starts
+  if (value === 0) started = Date.now();
   touched = true;
   progress.value = value;
   remaining.value = minutesLeft(value, Date.now() - started);
@@ -97,8 +103,15 @@ function forgetSaved() {
 
 const backup = () =>
   withFrame("backup", async (frame) => {
-    stage.value = `Reading ${frame.size / 0x100000} MB from the ${frame.chip}…`;
-    const image = await readBackup(frame, report);
+    const total = frame.size / 0x100000;
+    stage.value = `Checking which parts of the ${total} MB memory hold data…`;
+    const image = await readBackup(frame, report, (bytes) => {
+      started = Date.now(); // the check says nothing about the reading speed
+      stage.value =
+        bytes < frame.size
+          ? `Reading ${(bytes / 0x100000).toFixed(1)} MB of data. The rest of the ${total} MB is blank…`
+          : `Reading ${total} MB of data…`;
+    });
     forgetSaved();
     saved.value = {
       name: backupName(frame),
@@ -133,6 +146,23 @@ onBeforeUnmount(forgetSaved);
         Studio, let you reinstall their firmware from a web page. Check that yours does before you
         skip the backup.
       </p>
+      <p id="canvas-usb">
+        <strong>Bloomin8 Canvas Gen 2: connect it like this, each time.</strong>
+      </p>
+      <ol aria-labelledby="canvas-usb">
+        <li>
+          Plug in the USB-C cable. To restore, choose your backup file and tick the box below now.
+        </li>
+        <li>Press the power button <strong>4 times</strong>. This turns on the USB port.</li>
+        <li>
+          Press it <strong>once more</strong> to wake the frame. You should hear the start-up sound.
+          If you don't, press it once again.
+        </li>
+        <li>
+          Right away, click <strong>Back up my frame</strong> or <strong>Restore my frame</strong>
+          below, and pick the port that has just appeared.
+        </li>
+      </ol>
     </div>
     <div class="backup-grid">
       <section class="backup-card">
@@ -143,8 +173,8 @@ onBeforeUnmount(forgetSaved);
           uploaded.
         </p>
         <p class="time">
-          <strong>Takes around 11 minutes.</strong> Keep the frame plugged in and this tab open. A
-          frame with many photos in its internal memory can take longer.
+          <strong>Takes around 5 to 10 minutes.</strong> Keep the frame plugged in and this tab
+          open. A frame with many photos in its internal memory can take longer.
         </p>
         <button
           type="button"
@@ -175,7 +205,7 @@ onBeforeUnmount(forgetSaved);
           <span>I made this backup from this frame</span>
         </label>
         <p class="time">
-          <strong>Takes around 11 minutes.</strong> Don't unplug the frame or close this tab.
+          <strong>Takes around 5 minutes.</strong> Don't unplug the frame or close this tab.
         </p>
         <button
           type="button"
@@ -277,6 +307,13 @@ h4 {
   display: grid;
   gap: 0.6rem;
   max-width: 75ch;
+}
+.who ol {
+  margin: 0;
+  padding-left: 1.4rem;
+  list-style: decimal;
+  display: grid;
+  gap: 0.3rem;
 }
 .who strong {
   color: var(--ink);

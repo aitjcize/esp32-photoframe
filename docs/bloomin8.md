@@ -248,8 +248,10 @@ the N32 banks), not the bootloader, partition table, `phy_init` or `nvs`, and
 a PhotoFrame install replaces the partition layout. The downloads alone can't
 bring a frame back.
 
-1. Press the power button 4 times to turn on USB.
-2. Back up, either with **Back up my frame** on the website (around 11
+1. Press the power button 4 times to turn on USB, then once more to wake the
+   frame: it plays a start-up sound. The port is there without that, but nothing
+   answers on it.
+2. Back up, either with **Back up my frame** on the website (around 5 to 10
    minutes) or with `read-flash 0 ALL backup.bin` (around 25). The website asks the chip for the
    MD5 of each 128 KB, skips the blank ones and saves a full 16 MB image.
 3. Build, then flash from `build/` (around 4 minutes):
@@ -265,8 +267,8 @@ bring a frame back.
    $ESPTOOL write-flash 0 backup.bin
    ```
 
-Flashing with esptool is verified on a Gen 2. Not yet tried: writing a backup
-back, and connecting from the browser. Each owner restores their
+Flashing with esptool and restoring a backup from the website (under 5 minutes) are
+verified on a Gen 2. Not yet tried: backing up and installing from the browser. Each owner restores their
 own backup; the vendor's firmware is not ours to distribute.
 
 ## Open items

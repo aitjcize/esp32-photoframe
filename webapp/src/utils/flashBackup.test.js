@@ -107,7 +107,7 @@ describe("flash backup", () => {
     const frame = await openFrame(fakePort(), esptool);
     const good = flashImage();
     const otherChip = flashImage();
-    otherChip[0x2000 + 12] = 9;
+    otherChip[0x2000 + 12] = 13;
     const blank = new Uint8Array(good.length).fill(0xff);
     const refused = [
       [good.subarray(0, 0x100000), "firmware.bin", /bytes/],
@@ -122,6 +122,18 @@ describe("flash backup", () => {
     // a renamed backup can't be traced to a frame, but is accepted
     await writeBackup(frame, good, "my canvas.bin", quiet);
     expect(esptool.log).toContain("write");
+  });
+
+  it("says when the port is another kind of frame than the file's", async () => {
+    // an S3 frame with twice the flash, and a Canvas backup
+    const s3 = fakeEsptool(new Uint8Array(0x400000), {
+      chip: { CHIP_NAME: "ESP32-S3", IMAGE_CHIP_ID: 9, BOOTLOADER_FLASH_OFFSET: 0 },
+    });
+    const frame = await openFrame(fakePort(), s3);
+    await expect(writeBackup(frame, flashImage(), "backup.bin", quiet)).rejects.toThrow(
+      /port you picked is an ESP32-S3 frame, but this file is from an ESP32-C5/
+    );
+    expect(s3.log).not.toContain("write");
   });
 
   it("doesn't hand out a read that could not be restored", async () => {

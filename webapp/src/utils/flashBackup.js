@@ -9,6 +9,12 @@ const READ_BLOCK = 0x20000;
 // MD5 of READ_BLOCK bytes of 0xff
 const BLANK_MD5 = "41d2e2c0c0edfccf76fa1c3e38bc1cf2";
 const PARTITION_TABLE = 0x8000;
+// The chips our frames use, to name the frame a file came from
+const CHIPS = [
+  { name: "ESP32", id: 0, bootloader: 0x1000 },
+  { name: "ESP32-S3", id: 9, bootloader: 0 },
+  { name: "ESP32-C5", id: 23, bootloader: 0x2000 },
+];
 const ROM_BAUD = 115200;
 const CONNECT_ATTEMPTS = 15;
 
@@ -29,7 +35,10 @@ function encryptionOn(security) {
   return count % 2 === 1;
 }
 
-/** Connects and identifies the frame; throws if a raw copy couldn't restore it. */
+/**
+ * Connects and identifies the frame; throws if a raw copy couldn't restore it.
+ * The error's `noAnswer` tells a frame that is off or asleep from the rest.
+ */
 export async function openFrame(port, esptool) {
   const transport = new esptool.Transport(port);
   const loader = new esptool.ESPLoader({
@@ -38,9 +47,11 @@ export async function openFrame(port, esptool) {
     romBaudrate: ROM_BAUD,
   });
   let security = null;
+  let answered = false;
   const detectChip = loader.detectChip.bind(loader);
   loader.detectChip = async (mode) => {
     await detectChip(mode, CONNECT_ATTEMPTS);
+    answered = true;
     // The plain ESP32 doesn't report it; checkImage() still catches encryption
     security = await loader.getSecurityInfo().catch(() => null);
     if (security && (security.parsedFlags.SECURE_DOWNLOAD_ENABLE || encryptionOn(security))) {
@@ -55,6 +66,7 @@ export async function openFrame(port, esptool) {
     return { loader, transport, chip: loader.chip.CHIP_NAME, mac, size };
   } catch (error) {
     await transport.disconnect().catch(() => {});
+    if (!answered) throw Object.assign(new Error(error?.message || error), { noAnswer: true });
     throw error;
   }
 }
@@ -74,18 +86,30 @@ export function backupName({ chip, mac }, date = new Date()) {
   return `frame-backup-${chip.toLowerCase()}-${mac}-${date.toISOString().slice(0, 10)}.bin`;
 }
 
+function isCopyOf(image, { bootloader, id }) {
+  const chipId = image[bootloader + 12] | (image[bootloader + 13] << 8);
+  const table = image[PARTITION_TABLE] === 0xaa && image[PARTITION_TABLE + 1] === 0x50;
+  return image[bootloader] === 0xe9 && chipId === id && table;
+}
+
 /** Throws unless `image` is a full copy of this chip's flash. */
 export function checkImage(image, { loader, size, chip }) {
-  if (image.length !== size) {
+  const { BOOTLOADER_FLASH_OFFSET: bootloader, IMAGE_CHIP_ID: id } = loader.chip;
+  const matches = isCopyOf(image, { bootloader, id });
+  const other = !matches && CHIPS.find((c) => c.id !== id && isCopyOf(image, c));
+  if (other) {
     throw new Error(
-      `A backup of this frame is ${size} bytes, but this file is ${image.length}. ` +
-        "Firmware downloads can't be restored here."
+      `The port you picked is an ${chip} frame, but this file is from an ${other.name} frame. ` +
+        "Try again and pick the other frame's port."
     );
   }
-  const boot = loader.chip.BOOTLOADER_FLASH_OFFSET;
-  const chipId = image[boot + 12] | (image[boot + 13] << 8);
-  const table = image[PARTITION_TABLE] === 0xaa && image[PARTITION_TABLE + 1] === 0x50;
-  if (image[boot] !== 0xe9 || chipId !== loader.chip.IMAGE_CHIP_ID || !table) {
+  if (image.length !== size) {
+    throw new Error(
+      `The frame on this port has ${size} bytes of flash, but this file is ${image.length}. ` +
+        "Check that you picked the right port. Firmware downloads can't be restored here."
+    );
+  }
+  if (!matches) {
     throw new Error(`This isn't a working copy of an ${chip} frame's flash.`);
   }
 }
@@ -126,14 +150,16 @@ export function completeImage(image, { size, loader }) {
 /**
  * The whole flash. Blocks the chip's checksum shows to be blank are filled in
  * without sending them; the others are checked against the chip's as they're read.
+ * `onFound` gets the number of bytes to read, once that is known.
  */
-export async function readBackup(frame, onProgress) {
+export async function readBackup(frame, onProgress, onFound = () => {}) {
   const { loader, size } = frame;
   const image = new Uint8Array(size).fill(0xff);
   const used = [];
   for (let at = 0; at < size; at += READ_BLOCK) {
     if ((await loader.flashMd5sum(at, READ_BLOCK)) !== BLANK_MD5) used.push(at);
   }
+  onFound(used.length * READ_BLOCK);
   for (const [i, at] of used.entries()) {
     const data = await loader.readFlash(at, READ_BLOCK, (_packet, done) =>
       onProgress((i + done / READ_BLOCK) / used.length)
