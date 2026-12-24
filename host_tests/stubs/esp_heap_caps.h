@@ -22,11 +22,18 @@ esp_err_t heap_caps_register_failed_alloc_callback(esp_alloc_failed_hook_t hook)
 
 #ifdef TEST_HEAP_PREFER
 void *heap_caps_calloc_prefer(size_t n, size_t size, size_t num, ...);
+void *heap_caps_malloc_prefer(size_t size, size_t num, ...);
 #else
 static inline void *heap_caps_calloc_prefer(size_t n, size_t size, size_t num, ...)
 {
     (void) num;
     return calloc(n, size);
+}
+
+static inline void *heap_caps_malloc_prefer(size_t size, size_t num, ...)
+{
+    (void) num;
+    return malloc(size);
 }
 #endif
 

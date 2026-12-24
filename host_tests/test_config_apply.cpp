@@ -83,6 +83,20 @@ extern "C" void *heap_caps_calloc_prefer(size_t n, size_t size, size_t num, ...)
     return calloc(n, size);
 }
 
+extern "C" void *heap_caps_malloc_prefer(size_t size, size_t num, ...)
+{
+    g.reported_bytes = size;
+    va_list args;
+    va_start(args, num);
+    EXPECT_EQ(num, 2u);
+    if (num == 2) {
+        EXPECT_EQ(va_arg(args, unsigned), MALLOC_CAP_SPIRAM);
+        EXPECT_EQ(va_arg(args, unsigned), MALLOC_CAP_DEFAULT);
+    }
+    va_end(args);
+    return malloc(size);
+}
+
 extern "C" {
 
 esp_err_t mdns_service_update_hostname(void)
@@ -634,6 +648,14 @@ TEST_F(ConfigApplyTest, PreferredAllocationReportsWholeBufferAndRejectsOverflow)
     g.reported_bytes = 0;
     EXPECT_EQ(psram_calloc(SIZE_MAX / 2 + 1, 2), nullptr);
     EXPECT_EQ(g.reported_bytes, 0u);
+}
+
+TEST_F(ConfigApplyTest, JsonAllocatorPrefersPsram)
+{
+    void *piece = psram_malloc(64);
+    EXPECT_NE(piece, nullptr);
+    free(piece);
+    EXPECT_EQ(g.reported_bytes, 64u);
 }
 
 TEST_F(ConfigApplyTest, ScheduleScratchPrefersPsramAndFailureKeepsOldSchedules)

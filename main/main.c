@@ -7,6 +7,7 @@
 
 #include "album_manager.h"
 #include "board_hal.h"
+#include "cJSON.h"
 #include "color_palette.h"
 #include "config.h"
 #include "config_manager.h"
@@ -45,6 +46,7 @@
 #include "periodic_tasks.h"
 #include "power_manager.h"
 #include "processing_settings.h"
+#include "psram.h"
 #include "rtc_clock.h"
 #include "splash_screen.h"
 #include "storage.h"
@@ -706,6 +708,7 @@ void app_main(void)
     heap_watch_start(reset_reason == ESP_RST_PANIC);
     const char *reset_reason_str = reset_reason_name(reset_reason);
     ESP_LOGI(TAG, "PhotoFrame starting...");
+    cJSON_InitHooks(&(cJSON_Hooks){.malloc_fn = psram_malloc, .free_fn = free});
 
     ESP_LOGI(TAG, "Free heap: %lu bytes, Largest free block: %lu bytes", esp_get_free_heap_size(),
              heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
