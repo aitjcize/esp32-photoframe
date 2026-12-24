@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsPanel from "./SettingsPanel.vue";
-import { useSettingsStore } from "../stores";
+import { useAppStore, useSettingsStore } from "../stores";
 import { fakeFetch, jsonResponse, textResponse } from "../test/fakeFetch.js";
 import { flushPromises, mountApp } from "../test/mount.js";
 
@@ -52,6 +52,21 @@ it("only offers Bluetooth wake on capable frames and explains both wiring modes"
   expect(store.deviceSettings.btWakeMac).toBe("");
   expect(wrapper.text()).toContain("release LINK");
   expect(wrapper.text()).not.toContain("IO1");
+});
+
+it("says that a short Home Assistant name does not use Tailscale", async () => {
+  const { wrapper } = await mounted();
+  const store = useSettingsStore();
+  store.activeSettingsTab = "network";
+  store.deviceSettings.haUrl = "http://agent-claw:8000";
+  await wrapper.vm.$nextTick();
+  expect(wrapper.text()).toContain("Configure for dynamic image serving");
+  useAppStore().systemInfo = { ...useAppStore().systemInfo, tailscale_supported: true };
+  await wrapper.vm.$nextTick();
+  expect(wrapper.text()).toContain("“agent-claw” is looked up on your home network");
+  store.deviceSettings.haUrl = "http://agent-claw.tail1.ts.net:8000";
+  await wrapper.vm.$nextTick();
+  expect(wrapper.text()).toContain("Configure for dynamic image serving");
 });
 
 describe("SettingsPanel device clock", () => {

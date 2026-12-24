@@ -23,6 +23,7 @@ import {
   validateTimezone,
   zoneForRule,
 } from "../utils/timezone";
+import { shortNameHint } from "../utils/hostname";
 import { wideEditOn } from "../utils/uiPrefs";
 import { looksLikeConfigExport, settingsNotTakenIn } from "../utils/configImport";
 
@@ -242,6 +243,13 @@ const btWakeOptions = computed(() =>
     value: gpio,
     title: index === 0 ? `Wake button (GPIO ${gpio})` : `GPIO ${gpio}`,
   }))
+);
+
+const haUrlHint = computed(
+  () =>
+    (appStore.systemInfo.tailscale_supported &&
+      shortNameHint(settingsStore.deviceSettings.haUrl)) ||
+    "Configure for dynamic image serving and battery level reporting"
 );
 
 const orientationOptions = computed(() => {
@@ -887,7 +895,7 @@ async function performFactoryReset() {
               label="Home Assistant URL"
               variant="outlined"
               placeholder="http://homeassistant.local:8123"
-              hint="Configure for dynamic image serving and battery level reporting"
+              :hint="haUrlHint"
               persistent-hint
             />
           </v-tabs-window-item>
@@ -914,6 +922,7 @@ async function performFactoryReset() {
                   :ca-cert-servers="settingsStore.deviceSettings.caCertServers"
                   :saved-urls="settingsStore.savedScheduleUrls"
                   :trust="trustScheduleUrl"
+                  :tailscale="!!appStore.systemInfo.tailscale_supported"
                 />
 
                 <v-alert

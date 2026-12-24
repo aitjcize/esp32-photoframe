@@ -18,6 +18,7 @@ import {
   serverOf,
   shareManageConfig,
 } from "../utils/cron";
+import { shortNameHint } from "../utils/hostname";
 
 const props = defineProps({
   // The frame's schedules (#180): { id, cron: [rules], source, url, ... }
@@ -35,6 +36,8 @@ const props = defineProps({
   // (url) => Promise<{ ok, text }>: runs the frame's trust decision
   trust: { type: Function, default: null },
   disabled: { type: Boolean, default: false },
+  // The frame can use Tailscale, so say which names go through it
+  tailscale: { type: Boolean, default: false },
 });
 const emit = defineEmits(["update:modelValue"]);
 
@@ -190,6 +193,7 @@ const draftServerShared = computed(() => {
     !!server && cards.value.some((c, i) => i !== editIndex.value && serverOf(c.url) === server)
   );
 });
+const draftUrlHint = computed(() => (props.tailscale ? shortNameHint(draft.value.url) : ""));
 const draftUrlSaved = computed(() => props.savedUrls.includes((draft.value.url || "").trim()));
 const trusting = ref(false);
 const trustResult = ref(null); // { ok, text }
@@ -544,7 +548,9 @@ function rawValid(card) {
                 density="compact"
                 placeholder="https://example.com/image"
                 class="mb-4"
-                :hide-details="urlValid(draft.url)"
+                :hint="draftUrlHint"
+                persistent-hint
+                :hide-details="urlValid(draft.url) && !draftUrlHint"
                 :error-messages="urlValid(draft.url) ? [] : ['Enter an http:// or https:// URL']"
               />
               <div v-if="draftHttps" class="mb-3 d-flex flex-wrap align-center ga-2">

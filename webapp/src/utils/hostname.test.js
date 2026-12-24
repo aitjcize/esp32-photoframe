@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mdnsHostname } from "./hostname.js";
+import { mdnsHostname, shortNameHint } from "./hostname.js";
 
 // The cases of the firmware's own test (host_tests/test_hostname.cpp)
 describe("mdnsHostname", () => {
@@ -29,4 +29,22 @@ describe("mdnsHostname", () => {
     expect(mdnsHostname("abc def", 4)).toBe("abc");
     expect(mdnsHostname("a".repeat(80))).toHaveLength(63);
   });
+});
+
+describe("shortNameHint", () => {
+  it.each(["http://nas", "http://NAS:8080/image", " https://me:pw@nas/x ", "http://nas."])(
+    "explains %s",
+    (url) => expect(shortNameHint(url)).toContain("ending in .ts.net")
+  );
+
+  it.each([
+    "http://nas.tail1.ts.net:8000",
+    "http://homeassistant.local:8123",
+    "http://100.85.10.3:8080",
+    "http://[fd7a::1]/x",
+    "http://",
+    "nas",
+    "",
+    undefined,
+  ])("says nothing for %s", (url) => expect(shortNameHint(url)).toBe(""));
 });

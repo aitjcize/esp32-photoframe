@@ -20,3 +20,13 @@ export function mdnsHostname(deviceName, maxLength = 63) {
   if (host.endsWith("-")) host = host.slice(0, -1);
   return host || "photoframe".slice(0, maxLength);
 }
+
+// The frame sends only full names (*.ts.net) and Tailscale addresses through
+// Tailscale, unlike computers, which also take a device's short name. Says so
+// for a URL with a one-word host, "" for any other.
+export function shortNameHint(url) {
+  const host = /^https?:\/\/(?:[^/?#]*@)?([^/?#:[\]]+)/i.exec((url || "").trim())?.[1];
+  return host && !host.replace(/\.$/, "").includes(".")
+    ? `“${host}” is looked up on your home network. For a Tailscale device, enter its full name, ending in .ts.net.`
+    : "";
+}

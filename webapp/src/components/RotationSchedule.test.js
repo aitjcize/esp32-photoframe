@@ -341,6 +341,16 @@ describe("RotationSchedule", () => {
     expect(dialogText()).toContain("Certificate Pinned");
   });
 
+  it("says that a short name does not use Tailscale, on frames that have it", async () => {
+    const schedules = [sched("0 8 *", { source: "url", url: "http://nas:8080/image" })];
+    for (const tailscale of [false, true]) {
+      const w = mounted(schedules, { sourceOptions: BOTH, tailscale });
+      await w.find('[data-testid="schedule-row"]').trigger("click");
+      expect(dialogText().includes("“nas” is looked up on your home network")).toBe(tailscale);
+      w.unmount();
+    }
+  });
+
   it("a frame without schedule settings gets no source or URL fields", async () => {
     const w = mounted(["0 8 *"], { sourceOptions: BOTH, scheduleSettings: false });
     expect(w.text()).not.toContain("· Storage");
