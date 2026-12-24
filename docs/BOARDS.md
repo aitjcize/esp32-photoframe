@@ -186,17 +186,17 @@ before using this target.
 
 ## Bloomin8 Canvas 13.3 Gen 2 (experimental)
 
-Build locally with `./build.py --board bloomin8_133_gen2 --fullclean` in
-the [development environment](DEV.md). This target is excluded from
-release packages and the web installer. It is for the **133C5** board: an
+Install it from the [web installer](https://aitjcize.github.io/esp32-photoframe/#bloomin8),
+or build it with `./build.py --board bloomin8_133_gen2 --fullclean` in the
+[development environment](DEV.md). It is for the **133C5** board: an
 ESP32-C5HR8 with 16 MB flash and a Nations N32 companion. The **Gen 1**
 ESP32-S3 board uses different hardware.
 
 The pin map, panel sequence and companion protocol come from the 133C5
-v1.1.13 firmware. **No build has run on a frame yet.** Read
-[the hardware notes](bloomin8.md) first, and make two matching full flash
-backups. Flash over the USB-C serial bridge only: the partition layout
-changes, so never feed this build to the vendor updater.
+v1.1.13 firmware. It has only run on one frame. Read
+[the hardware notes](bloomin8.md) first, and make a full flash backup.
+Flash over the USB-C serial bridge only: the partition layout changes, so
+never feed this build to the vendor updater.
 
 - **Companion** — the N32 keeps its factory firmware. It switches the
   ESP32-C5's power, so a sleeping frame is off and its state is kept in NVS.

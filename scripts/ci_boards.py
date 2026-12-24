@@ -31,6 +31,7 @@ PR_SUBSET = {
     "m5stack_m5paper_v11",  # the ESP32 build
     "generic_esp32s3",  # RMT (the RGB LED)
     "seeedstudio_xiao_esp32c5",  # the ESP32-C5 (RISC-V) build
+    "bloomin8_133_gen2",  # power, keys and alarm on a companion MCU
 }
 
 
@@ -38,7 +39,7 @@ def cmd_list(args):
     ids = [
         b["id"]
         for b in boards.BOARDS
-        if not b.get("experimental") and boards.BOARD_TARGET[b["id"]] == args.target
+        if not b.get("unlisted") and boards.BOARD_TARGET[b["id"]] == args.target
     ]
     if args.subset:
         ids = [b for b in ids if b in PR_SUBSET]

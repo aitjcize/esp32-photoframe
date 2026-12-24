@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import boards from "../../../boards/boards.json";
 import LandingPage from "./LandingPage.vue";
 import { fakeFetch, textResponse } from "../test/fakeFetch.js";
 import { mountApp } from "../test/mount.js";
@@ -120,6 +121,7 @@ describe("LandingPage demo", () => {
         "Ready-made devices",
         [
           BOARD,
+          "bloomin8_133_gen2",
           "seeedstudio_reterminal_e1001",
           "seeedstudio_reterminal_e1002",
           "seeedstudio_reterminal_e1003",
@@ -146,11 +148,11 @@ describe("LandingPage demo", () => {
     expect(setup.manifestUrl).toBe(`/${c5}/manifest-dev.json`);
   });
 
-  it("keeps experimental boards out of the installer", async () => {
+  it("installs the Bloomin8 Gen 2, not the untried Gen 1", async () => {
     const { setup } = await mounted({});
     const ids = setup.supportedBoards.map((b) => b.value);
     expect(ids).not.toContain("bloomin8_133_gen1");
-    expect(ids).not.toContain("bloomin8_133_gen2");
+    expect(ids).toContain("bloomin8_133_gen2");
   });
 
   it("lists released boards from boards.json", async () => {
@@ -169,6 +171,72 @@ describe("LandingPage demo", () => {
       "seeedstudio_xiao_ee05",
       "seeedstudio_xiao_esp32c5",
     ]);
+  });
+});
+
+describe("LandingPage devices", () => {
+  const card = (wrapper, id) => wrapper.get(`[data-board="${id}"]`);
+
+  it("shows every board under its vendor with a picture, screen and status", async () => {
+    const { wrapper } = await mounted({});
+    expect(wrapper.findAll("[data-vendor] h3").map((h) => h.text())).toEqual([
+      "Waveshare",
+      "Seeed Studio",
+      "M5Stack",
+      "Bloomin8",
+      "Build your own",
+    ]);
+    const cards = wrapper.findAll("[data-board]");
+    expect(cards).toHaveLength(boards.filter((b) => !b.unlisted).length);
+    for (const c of cards) expect(c.find("svg.device-art").exists()).toBe(true);
+    const e1002 = card(wrapper, "seeedstudio_reterminal_e1002").text();
+    for (const text of ["Supported", "reTerminal E1002", '7.3" 6-color', "800 × 480"]) {
+      expect(e1002).toContain(text);
+    }
+  });
+
+  it("picks the board in the installer from its card", async () => {
+    const { wrapper, setup } = await mounted({});
+    await card(wrapper, "m5stack_m5paper_v11").get("button").trigger("click");
+    expect(setup.selectedBoard).toBe("m5stack_m5paper_v11");
+    expect(wrapper.get("#flash-board").element.value).toBe("m5stack_m5paper_v11");
+  });
+
+  it("sends Bloomin8 owners to the instructions before the installer", async () => {
+    const { wrapper, setup } = await mounted({});
+    const gen2 = card(wrapper, "bloomin8_133_gen2");
+    expect(gen2.text()).toContain("Experimental");
+    expect(gen2.get("button").text()).toContain("Instructions");
+    await gen2.get("button").trigger("click");
+    expect(setup.selectedBoard).toBe(BOARD);
+    expect(wrapper.text()).not.toContain("Gen 1");
+    await wrapper.get('#bloomin8 a[href="#flash"]').trigger("click");
+    expect(setup.selectedBoard).toBe("bloomin8_133_gen2");
+    expect(wrapper.get("#bloomin8").text()).toContain("press the power button 4 times");
+  });
+
+  it("asks Bloomin8 owners to confirm a backup before the install button works", async () => {
+    const { wrapper, setup } = await mounted({});
+    const install = () => wrapper.find("#flash esp-web-install-button").exists();
+    expect(install()).toBe(true); // other boards aren't asked
+    setup.selectedBoard = "bloomin8_133_gen2";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(install()).toBe(false);
+    await wrapper.get("#flash [data-test=ask]").trigger("click");
+    expect(install()).toBe(false);
+    await wrapper.get("#flash [data-test=confirm]").trigger("click");
+    expect(install()).toBe(true);
+    // asked again after another board
+    setup.selectedBoard = BOARD;
+    await vi.advanceTimersByTimeAsync(0);
+    setup.selectedBoard = "bloomin8_133_gen2";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(install()).toBe(false);
+  });
+
+  it("offers a backup next to the installer", async () => {
+    const { wrapper } = await mounted({});
+    expect(wrapper.get("#flash #backup").text()).toContain("Back up my frame");
   });
 });
 

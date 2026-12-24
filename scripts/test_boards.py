@@ -163,6 +163,33 @@ class Storage(unittest.TestCase):
             )
 
 
+class DefaultOrientation(unittest.TestCase):
+    def test_boards_hang_the_way_they_say(self):
+        include = (
+            Path(__file__).resolve().parent.parent / "components/board_hal/include"
+        )
+        portrait = set()
+        for board in boards.BOARD_TARGET:
+            header = (include / f"board_{board}.h").read_text()
+            found = re.findall(
+                r"^#define BOARD_HAL_DEFAULT_ORIENTATION DISPLAY_ORIENTATION_(\w+)$",
+                header,
+                re.M,
+            )
+            self.assertEqual(len(found), 1, board)
+            if found == ["PORTRAIT"]:
+                portrait.add(board)
+        self.assertEqual(
+            portrait,
+            {
+                "bloomin8_133_gen1",
+                "bloomin8_133_gen2",
+                "seeedstudio_xiao_ee02",
+                "seeedstudio_reterminal_e1004",
+            },
+        )
+
+
 class CiBoards(unittest.TestCase):
     def listed(self, target, subset=False):
         out = io.StringIO()
@@ -177,25 +204,49 @@ class CiBoards(unittest.TestCase):
         self.assertEqual(boards.board_flash_size(board), "16MB")
         self.assertNotIn(board, self.listed("esp32s3"))
 
-    def test_canvas_gen2_is_local_only(self):
+    def test_canvas_gen2_is_released(self):
         board = "bloomin8_133_gen2"
         self.assertEqual(boards.BOARD_DIMENSIONS[board], (1200, 1600))
         self.assertEqual(boards.BOARD_TARGET[board], "esp32c5")
         self.assertEqual(boards.board_flash_size(board), "16MB")
         self.assertEqual(boards.board_flash_args(board), ("esp32c5", "0x2000"))
-        self.assertNotIn(board, self.listed("esp32c5"))
+        self.assertIn(board, self.listed("esp32c5"))
 
     def test_every_released_board_is_built_for_its_target(self):
         built = []
         for target in set(boards.BOARD_TARGET.values()):
             built += self.listed(target)
-        released = [b["id"] for b in boards.BOARDS if not b.get("experimental")]
+        released = [b["id"] for b in boards.BOARDS if not b.get("unlisted")]
         self.assertEqual(sorted(built), sorted(released))
 
     def test_the_pull_request_subset_builds_every_target(self):
         for target in set(boards.BOARD_TARGET.values()):
             self.assertTrue(self.listed(target, subset=True), target)
-        self.assertEqual(self.listed("esp32c5", subset=True), [C5])
+        self.assertEqual(
+            sorted(self.listed("esp32c5", subset=True)), ["bloomin8_133_gen2", C5]
+        )
+
+    def test_the_site_serves_every_released_board(self):
+        workflow = (
+            Path(__file__).resolve().parent.parent / ".github/workflows/build.yml"
+        ).read_text()
+        served = workflow.split('BOARDS="', 1)[1].split('"', 1)[0].split()
+        released = [b["id"] for b in boards.BOARDS if not b.get("unlisted")]
+        self.assertEqual(sorted(served), sorted(released))
+
+    def test_a_release_carries_every_released_board(self):
+        workflow = (
+            Path(__file__).resolve().parent.parent / ".github/workflows/build.yml"
+        ).read_text()
+        files, body = workflow.split("name: Create Release", 1)[1].split("body: |", 1)
+        for board in (b["id"] for b in boards.BOARDS if not b.get("unlisted")):
+            for name in (
+                f"/photoframe-firmware-{board}-merged.bin\n",
+                f"/esp32-photoframe-{board}.bin\n",
+                f"/{board}-${{{{ github.ref_name }}}}.elf\n",
+            ):
+                self.assertIn(name, files)
+            self.assertIn(f"`photoframe-firmware-{board}-merged.bin`", body)
 
     def test_workflow_matrix_has_every_target(self):
         workflow = (

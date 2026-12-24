@@ -1,6 +1,31 @@
-# ESP32 PhotoFrame
+<h1 align="center">
+  <img src="webapp/public/icon.svg" alt="" width="96"><br>
+  ESP32 PhotoFrame
+</h1>
 
-Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio and M5Stack. It replaces the stock firmware with a web interface, a REST API and **significantly better image quality**.
+<p align="center">
+  <strong>Open firmware that makes ESP32 e-paper photo frames look their best.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/aitjcize/esp32-photoframe/releases/latest"><img src="https://img.shields.io/github/v/release/aitjcize/esp32-photoframe?label=release" alt="Latest release"></a>
+  <a href="https://github.com/aitjcize/esp32-photoframe/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/aitjcize/esp32-photoframe/build.yml?branch=main&label=build" alt="Build status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/aitjcize/esp32-photoframe" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="https://aitjcize.github.io/esp32-photoframe/"><strong>Website</strong></a> ·
+  <a href="https://aitjcize.github.io/esp32-photoframe/#flash"><strong>Web installer</strong></a> ·
+  <a href="https://aitjcize.github.io/esp32-photoframe/#hardware"><strong>Supported devices</strong></a> ·
+  <a href="https://github.com/aitjcize/esp32-photoframe-app"><strong>App</strong></a> ·
+  <a href="https://github.com/aitjcize/esp32-photoframe-server"><strong>Server</strong></a> ·
+  <a href="https://github.com/aitjcize/ha-esp32-photoframe"><strong>Home Assistant</strong></a> ·
+  <a href="docs"><strong>Docs</strong></a>
+</p>
+
+---
+
+Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio, M5Stack and Bloomin8. It replaces the stock firmware with a web interface, a REST API and **significantly better image quality**.
 
 ![PhotoFrame](.img/esp32-photoframe.png)
 
@@ -42,12 +67,14 @@ Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio and M
 | &nbsp;&nbsp;└ 7.5" 4-level gray | | | | Untested |
 | &nbsp;&nbsp;└ 7.5" black and white | | | | Untested |
 | [Seeed Studio XIAO ESP32-C5 + Waveshare e-Paper HAT](docs/BOARDS.md#seeed-studio-xiao-esp32-c5--waveshare-e-paper-hat) | 7.3" 6-color | Internal flash | `seeedstudio_xiao_esp32c5` | Community |
+| Bloomin8 Canvas 13.3" [Gen 2](docs/BOARDS.md#bloomin8-canvas-133-gen-2-experimental) | 13.3" 6-color | SD (SPI) + Internal flash | `bloomin8_133_gen2` | Experimental |
 
 \* A driver board that takes more than one panel: you pick yours in the web flasher, or later under **Settings > General > Panel**. See [Choosing the panel](docs/BOARDS.md#choosing-the-panel).
 
 - **Official**: I own the board and test changes on it.
 - **Community**: I don't have the board. Support was built from its documentation and is tested by users who have one, so a release can break it without my noticing; please [open an issue](https://github.com/aitjcize/esp32-photoframe/issues) if it does.
 - **Untested**: built from the panel's documentation, but nobody has reported it working yet. If you have one, please [open an issue](https://github.com/aitjcize/esp32-photoframe/issues) with what you see.
+- **Experimental**: only tried on one frame so far. Back up the original firmware first; see the [Bloomin8 instructions](https://aitjcize.github.io/esp32-photoframe/#bloomin8).
 
 Sensors, storage and known issues for each board are in [Board Notes](docs/BOARDS.md). Want a board added, or moved to Official? See [Donate a board](#donate-a-board-). Your driver board takes a panel that isn't listed? Panel support can be added on request: [open an issue](https://github.com/aitjcize/esp32-photoframe/issues/new) naming the board and the panel (its model number, usually printed on the panel's ribbon cable).
 
@@ -57,9 +84,11 @@ Sensors, storage and known issues for each board are in [Board Notes](docs/BOARD
 
 **[🌐 Flash from your browser](https://aitjcize.github.io/esp32-photoframe/#flash)** (Chrome, Edge or Opera). Your settings and WiFi are kept unless you tick "Erase device".
 
+**Want to be able to go back to the original firmware?** Before the first install, use [Back up my frame](https://aitjcize.github.io/esp32-photoframe/#backup) on the same page. It saves everything in the frame's memory to a file on your computer (around 11 minutes), and the same page can write it back. **On a Bloomin8 Canvas this is essential**: its official downloads contain only the app, so your own backup is the only way back. Most other makers, such as Seeed Studio, let you reinstall their firmware from a web page. Keep the file private: it holds your WiFi password and the manufacturer's firmware, which we can't provide.
+
 ### 2. Connect it to WiFi
 
-The frame starts a setup hotspot and shows a **Scan to connect WiFi** QR code. Either:
+The frame starts a setup hotspot and shows a **Scan to connect** QR code. Either:
 
 - use the **ESP Frame** app ([App Store](https://apps.apple.com/tw/app/esp-frame/id6762510995?l=en-GB), [Google Play](https://play.google.com/store/apps/details?id=com.aitjcize.espframe)): tap **+** and follow the steps, or
 - scan the QR code with your phone's camera to join the hotspot, then pick your network on the setup page that opens.
@@ -85,6 +114,7 @@ ESP32-S3 frames can optionally join a tailnet. See [Tailscale setup](docs/WIFI_S
 | Seeed Studio reTerminal E1001 / E1002 / E1003 | Green button | Left button | Right button |
 | Seeed Studio reTerminal E1004 | Refresh button | Right button | Left button |
 | M5Stack M5Paper | Centre (push) button | Left button | Right button (awake only) |
+| Bloomin8 13.3" Gen 2 | Power button (press again to sleep) | — | — |
 | Generic ESP32-S3 | BOOT button | — | — |
 | Seeed Studio XIAO ESP32-C5 | [D0 to GND](docs/WIFI_SETUP.md#changing-the-wifi-network) (optional button) | — | — |
 

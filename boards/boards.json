@@ -11,7 +11,7 @@
   },
   {
     "id": "bloomin8_133_gen1",
-    "experimental": true,
+    "unlisted": true,
     "group": "device",
     "label": "Bloomin8 Canvas Gen 1",
     "wake_key": "Wake button",

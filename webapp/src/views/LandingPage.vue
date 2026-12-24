@@ -4,6 +4,11 @@ import { getPreset, getPresetOptions, getDefaultParams } from "@aitjcize/epaper-
 import { useSettingsStore } from "../stores";
 import ImageProcessing from "../components/ImageProcessing.vue";
 import ProcessingControls from "../components/ProcessingControls.vue";
+import BackupGate from "../components/BackupGate.vue";
+import DeviceArt from "../components/DeviceArt.vue";
+import FlashBackup from "../components/FlashBackup.vue";
+import Bloomin8Guide from "../components/Bloomin8Guide.vue";
+import { groupByVendor, needsBackup } from "../utils/deviceCatalog";
 import boardsData from "../../../boards/boards.json";
 
 const settingsStore = useSettingsStore();
@@ -21,12 +26,14 @@ const selectedBoard = ref("waveshare_photopainter_73");
 const baseUrl = import.meta.env.BASE_URL;
 
 const supportedBoards = boardsData
-  .filter((board) => !board.experimental)
+  .filter((board) => !board.unlisted)
   .map((b) => ({
     ...b,
     value: b.id,
     resolution: `${b.resolution[0]} × ${b.resolution[1]}`,
   }));
+
+const vendors = groupByVendor(boardsData);
 
 const boardGroups = [
   { id: "device", label: "Ready-made devices" },
@@ -324,6 +331,11 @@ function newImage() {
   if (fileInput.value) fileInput.value.value = "";
 }
 
+function installOn(boardId) {
+  selectedBoard.value = boardId;
+  scrollTo("flash");
+}
+
 function scrollTo(id) {
   const el = document.getElementById(id);
   if (el) {
@@ -343,9 +355,9 @@ function scrollTo(id) {
           <span class="nav-wordmark">esp32<span class="nav-hyphen">-</span>photoframe</span>
         </a>
         <nav class="nav-links">
+          <a @click.prevent="scrollTo('hardware')">Devices</a>
           <a @click.prevent="scrollTo('quality')">Quality</a>
           <a @click.prevent="scrollTo('demo')">Demo</a>
-          <a @click.prevent="scrollTo('hardware')">Hardware</a>
           <a @click.prevent="scrollTo('flash')">Flash</a>
           <a @click.prevent="scrollTo('companion-app')">App</a>
         </nav>
@@ -383,18 +395,19 @@ function scrollTo(id) {
             </h1>
             <p class="dek">
               <strong>esp32-photoframe</strong> is an open-source replacement firmware for
-              off-the-shelf ESP32 e-paper photo frames (<em>Waveshare PhotoPainter</em>,
-              <em>Seeed Studio XIAO</em> and <em>reTerminal</em>). It ships with measured-palette
-              dithering, a proper REST API, AI image generation, Home Assistant integration, and
-              weeks of battery on deep sleep — for an always-on ambient display you'd actually want
-              to look at.
+              off-the-shelf ESP32 e-paper photo frames from <em>Waveshare</em>,
+              <em>Seeed Studio</em> and <em>M5Stack</em>. It ships with measured-palette dithering,
+              a proper REST API, AI image generation, Home Assistant integration, and weeks of
+              battery on deep sleep — for an always-on ambient display you'd actually want to look
+              at.
             </p>
             <div class="cta-row">
-              <button class="btn btn-primary" @click="scrollTo('demo')">
-                Try the demo
+              <button class="btn btn-primary" @click="scrollTo('hardware')">
+                Is my frame supported?
                 <span class="btn-arrow" aria-hidden="true">→</span>
               </button>
               <button class="btn btn-ghost" @click="scrollTo('flash')">Flash my frame</button>
+              <button class="btn btn-ghost" @click="scrollTo('demo')">Try the demo</button>
             </div>
             <div class="hero-meta">
               <span
@@ -422,6 +435,72 @@ function scrollTo(id) {
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- ─────────────────────────────────────────  HARDWARE  ──────────────────────────────────── -->
+      <section id="hardware" class="section section-hardware">
+        <div class="section-head">
+          <span class="section-kicker">Supported devices</span>
+        </div>
+        <h2 class="section-title">Find <em class="wonk">your</em> frame.</h2>
+        <p class="section-lede">
+          Buy a ready-made frame, or pair a driver board with an e-paper panel. Every supported
+          device installs from this page over USB.
+        </p>
+
+        <dl class="status-key">
+          <div>
+            <dt class="status status-supported">Supported</dt>
+            <dd>Installs from this page and gets every release.</dd>
+          </div>
+          <div>
+            <dt class="status status-experimental">Experimental</dt>
+            <dd>Installs from this page, but has only been tried on one frame so far.</dd>
+          </div>
+        </dl>
+
+        <div v-for="v in vendors" :key="v.id" class="vendor" :data-vendor="v.id">
+          <h3 class="vendor-name">{{ v.name }}</h3>
+          <div class="board-grid">
+            <article v-for="d in v.devices" :key="d.id" class="board" :data-board="d.id">
+              <div class="board-art"><DeviceArt :art="d.art" /></div>
+              <span
+                class="status"
+                :class="d.experimental ? 'status-experimental' : 'status-supported'"
+                >{{ d.experimental ? "Experimental" : "Supported" }}</span
+              >
+              <h4 class="board-name">{{ d.name }}</h4>
+              <div class="board-kind">{{ d.kind }}</div>
+              <div class="board-display">{{ d.display }}</div>
+              <div class="board-meta">{{ d.resolution }} px · {{ d.storage }}</div>
+              <ul v-if="d.panels.length" class="board-panels" aria-label="Panels it can drive">
+                <li v-for="p in d.panels" :key="p">{{ p }}</li>
+              </ul>
+              <div class="board-actions">
+                <button v-if="!d.experimental" type="button" @click="installOn(d.id)">
+                  Install<span class="sr-only"> on {{ d.name }}</span>
+                </button>
+                <button v-else-if="v.id === 'bloomin8'" type="button" @click="scrollTo('bloomin8')">
+                  Instructions<span class="sr-only"> for {{ d.name }}</span>
+                </button>
+                <a :href="d.url" target="_blank" rel="noopener"
+                  >About<span class="sr-only"> {{ d.name }}</span> ↗</a
+                >
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <p class="board-foot">
+          Pictures are drawings that show each screen's shape and colors, not the exact case. Some
+          boards are tested by us, some by their owners, and a few by nobody yet:
+          <a
+            href="https://github.com/aitjcize/esp32-photoframe#supported-hardware"
+            target="_blank"
+            rel="noopener"
+            >see how each one is tested</a
+          >.
+        </p>
       </section>
 
       <!-- ───────────────────────────────────  QUALITY SHOWCASE  ─────────────────────────────────── -->
@@ -553,38 +632,6 @@ function scrollTo(id) {
         </div>
       </section>
 
-      <!-- ─────────────────────────────────────────  HARDWARE  ──────────────────────────────────── -->
-      <section id="hardware" class="section section-hardware">
-        <div class="section-head">
-          <span class="section-kicker">Supported hardware</span>
-        </div>
-        <h2 class="section-title">Off-the-shelf boards, <em class="wonk">opened</em> up.</h2>
-        <p class="section-lede">
-          Choose a ready-made frame or wire your own display. All supported boards share the same
-          image processing and settings.
-        </p>
-
-        <div class="board-grid">
-          <a
-            v-for="b in supportedBoards"
-            :key="b.value"
-            :href="b.url"
-            target="_blank"
-            rel="noopener"
-            class="board"
-          >
-            <div class="board-display">{{ b.display }}</div>
-            <div class="board-name">{{ b.label }}</div>
-            <div class="board-meta">
-              <span>{{ b.resolution }} px</span>
-              <span class="dot">·</span>
-              <span>{{ b.storage }}</span>
-            </div>
-            <span class="board-arrow" aria-hidden="true">↗</span>
-          </a>
-        </div>
-      </section>
-
       <!-- ──────────────────────────────────────────  FLASH  ────────────────────────────────────── -->
       <section id="flash" class="section section-flash">
         <div class="section-head">
@@ -656,16 +703,32 @@ function scrollTo(id) {
                 Couldn't check this version's panels.
                 <button type="button" class="btn btn-ghost" @click="checkPanelChoice">Retry</button>
               </p>
-              <esp-web-install-button v-else :key="manifestUrl" :manifest="manifestUrl">
-                <!-- native web-component slot (not a Vue slot): the attribute must stay -->
-                <!-- eslint-disable-next-line vue/no-deprecated-slot-attribute -->
-                <button slot="activate" class="btn btn-primary btn-large">
-                  ⚡ Install firmware
-                  <span class="btn-arrow" aria-hidden="true">→</span>
-                </button>
-              </esp-web-install-button>
+              <component
+                :is="needsBackup(selectedBoard) ? BackupGate : 'div'"
+                v-else
+                :key="selectedBoard"
+                label="Install firmware"
+              >
+                <esp-web-install-button :key="manifestUrl" :manifest="manifestUrl">
+                  <!-- native web-component slot (not a Vue slot): the attribute must stay -->
+                  <!-- eslint-disable-next-line vue/no-deprecated-slot-attribute -->
+                  <button slot="activate" class="btn btn-primary btn-large">
+                    ⚡ Install firmware
+                    <span class="btn-arrow" aria-hidden="true">→</span>
+                  </button>
+                </esp-web-install-button>
+              </component>
               <p class="flash-note">
                 Requires Chrome, Edge, or Opera. Web Serial is not available in Safari or Firefox.
+              </p>
+              <p class="flash-note">
+                Want to be able to go back to the original firmware?
+                <a href="#backup" @click.prevent="scrollTo('backup')">Back up your frame first</a>.
+              </p>
+              <p class="flash-note">
+                Bloomin8 Canvas: its USB port is off until you
+                <a href="#bloomin8" @click.prevent="scrollTo('bloomin8')">follow its instructions</a
+                >.
               </p>
             </div>
           </div>
@@ -687,6 +750,20 @@ function scrollTo(id) {
             </div>
           </aside>
         </div>
+
+        <div id="backup" class="backup-block">
+          <h3 class="backup-title">Back up and restore</h3>
+          <FlashBackup />
+        </div>
+      </section>
+
+      <!-- ────────────────────────────────────────  BLOOMIN8  ───────────────────────────────────── -->
+      <section id="bloomin8" class="section">
+        <div class="section-head">
+          <span class="section-kicker">Bloomin8 Canvas 13.3"</span>
+        </div>
+        <h2 class="section-title">Back up, flash, <em class="wonk">restore</em>.</h2>
+        <Bloomin8Guide @install="installOn('bloomin8_133_gen2')" />
       </section>
 
       <!-- ────────────────────────────────────────  COMPANION  ──────────────────────────────────── -->
@@ -1412,72 +1489,172 @@ em.wonk {
 }
 
 /* ───────────────────────────────  HARDWARE  ─────────────────────────────── */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.status {
+  display: inline-block;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1;
+  padding: 0.35rem 0.6rem;
+  border-radius: 999px;
+}
+.status-supported {
+  background: #dfe8d3;
+  color: #35522b;
+}
+.status-experimental {
+  background: #f8e3cf;
+  color: #85420f;
+}
+.status-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem 2rem;
+  margin: 0 0 2.4rem;
+  font-size: 0.9rem;
+  color: var(--ink-2);
+}
+.status-key > div {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.status-key dt {
+  flex: none;
+}
+.status-key dd {
+  margin: 0;
+}
+.vendor {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 1.5rem;
+  padding: 2rem 0;
+  border-top: 1px solid var(--rule);
+}
+.vendor-name {
+  font-family: var(--serif);
+  font-size: 1.6rem;
+  font-weight: 450;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+@media (max-width: 880px) {
+  .vendor {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.1rem;
+  }
+}
 .board-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 1.25rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(215px, 100%), 1fr));
+  gap: 1.1rem;
+}
+@media (max-width: 560px) {
+  .board-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem;
+  }
+  .board-grid .board {
+    padding: 0.8rem;
+  }
 }
 .board {
   position: relative;
-  text-decoration: none;
-  color: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   background: var(--paper-soft);
   border: 1px solid var(--rule);
   border-radius: 6px;
-  padding: 1.6rem 1.6rem 1.4rem;
-  transition:
-    transform 0.25s,
-    box-shadow 0.25s,
-    border-color 0.25s;
-  display: block;
+  padding: 1rem 1.1rem 1.1rem;
 }
-.board:hover {
-  transform: translateY(-3px);
-  border-color: var(--accent);
-  box-shadow: 0 18px 40px -22px rgba(43, 29, 15, 0.24);
-}
-.board-display {
-  font-family: var(--serif);
-  font-size: 2rem;
-  font-weight: 360;
-  letter-spacing: -0.02em;
-  color: var(--accent-deep);
-  font-variation-settings:
-    "opsz" 60,
-    "SOFT" 30,
-    "WONK" 1;
-  font-style: italic;
+.board-art {
+  width: 100%;
+  max-width: 260px;
+  margin: 0 auto 0.8rem;
 }
 .board-name {
   font-family: var(--serif);
-  font-size: 1.15rem;
+  font-size: 1.2rem;
   font-weight: 500;
-  margin: 0.4rem 0 0.5rem;
-  font-variation-settings:
-    "opsz" 24,
-    "SOFT" 30;
+  line-height: 1.25;
+  margin: 0.7rem 0 0.15rem;
   color: var(--ink);
 }
-.board-meta {
+.board-kind,
+.board-meta,
+.board-panels {
   font-size: 0.82rem;
+  line-height: 1.5;
   color: var(--ink-3);
+}
+.board-display {
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 0.7rem 0 0.15rem;
+  color: var(--ink);
+}
+.board-panels {
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+}
+.board-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem 0.7rem;
+  align-items: center;
+  gap: 0.5rem 1.1rem;
+  margin-top: auto;
+  padding-top: 1rem;
+  font-size: 0.88rem;
 }
-.board-arrow {
-  position: absolute;
-  top: 1.4rem;
-  right: 1.4rem;
+.board-actions button {
+  padding: 0.45rem 0.95rem;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+.board-actions button:hover {
+  background: var(--ink);
+  color: var(--cream);
+}
+.board-actions button:focus-visible {
+  outline: 2px solid var(--accent-deep);
+  outline-offset: 2px;
+}
+.board-actions a,
+.board-foot a,
+.flash-note a {
+  color: var(--accent-deep);
+}
+.board-foot {
+  font-size: 0.88rem;
   color: var(--ink-3);
-  font-size: 1.05rem;
-  transition:
-    color 0.25s,
-    transform 0.25s;
+  margin: 0;
+  padding-top: 1.4rem;
+  border-top: 1px solid var(--rule);
 }
-.board:hover .board-arrow {
-  color: var(--accent);
-  transform: translate(2px, -2px);
+.backup-block {
+  margin-top: 3rem;
+  scroll-margin-top: 5rem;
+}
+.backup-title {
+  font-family: var(--serif);
+  font-size: clamp(1.6rem, 3vw, 2.1rem);
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  margin: 0 0 1.2rem;
 }
 
 /* ───────────────────────────────  FLASH  ─────────────────────────────── */

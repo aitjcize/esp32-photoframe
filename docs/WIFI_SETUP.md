@@ -1,7 +1,7 @@
 # WiFi Setup
 
 A frame with no WiFi network saved starts a setup hotspot and shows a
-**Scan to connect WiFi** QR code on its screen. There are three ways to give it
+**Scan to connect** QR code on its screen. There are three ways to give it
 your network. All boards can join **2.4 GHz** networks. The XIAO ESP32-C5
 can also join **5 GHz** networks.
 
@@ -13,7 +13,7 @@ can also join **5 GHz** networks.
 2. Tap **+** on the home screen and allow Bluetooth access. If the app
    finds the same frame over WiFi and Bluetooth, it lists it once and
    prefers Bluetooth.
-3. Select the frame and scan its **Scan to connect WiFi** code in ESP Frame.
+3. Select the frame and scan its **Scan to connect** code in ESP Frame.
    Bluetooth setup uses this code to authenticate and encrypt the exchange.
    Your phone can stay on its WiFi network.
 4. Pick your network and enter the password, or choose **Hotspot** to keep

@@ -64,7 +64,7 @@ From the 133C5 v1.1.13 app.
 | Panel CS left / right | 13 / 2 |
 | Panel reset / BUSY (low = busy) / supply enable | 3 / 14 / 25 |
 | SD CS / enable (active low) / detect (low = inserted) | 24 / 0 / 1 |
-| N32 UART TX / RX | 4 / 5 (UART1, 115200 8N1) |
+| N32 UART TX / RX | 4 / 5 (UART1, 921600 8N1) |
 | I²C SDA / SCL | 7 / 6 (100 kHz) |
 | Status output / power self-hold | 23 / 27 |
 
@@ -104,6 +104,11 @@ omit the `#`.
   two 10 s holds; the C5 decides what to do about it.
 - An alarm that fires before the power is cut only sends `AT=CRON_FIRED#`. The
   frame would then stay off, so never set one for the next few seconds.
+- `AT+SETNAME,<name>#` renames that radio and answers `AT=SETNAME=OK`. It
+  takes 18 characters, but advertises only the first 11. The N32 keeps the
+  name, writing flash only when it changes. PhotoFrame uses `PF-1A2B3` until
+  WiFi is set up, so the app can offer and wake a frame that fell asleep
+  during setup, then `Frame 1A2B3`.
 - `AT+SETTIME` is acknowledged but stores nothing. The N32 has no wall clock.
 - GETBOOT keeps its answer across a C5 software restart.
 - No timeout was found that powers off a C5 that stays silent.
@@ -152,41 +157,24 @@ That confirms the bridge is on C5 UART0.
 
 ## Entering download mode and dumping firmware [verified]
 
-esptool's **own** reset (DTR/RTS) does **not** work here — those lines are
-not wired to the C5's EN/boot-strap, so a plain `esptool ... read-flash`
-reports `Failed to connect ... No serial data received`.
-
-The trick that works: let esptool retry the connection while a **separate
-`idf.py reset`** drives the chip into the ROM download stub, which esptool
-then latches onto.
-
-Prerequisites: ESP-IDF with esptool v5.x (esptool v5.7.0 used here), the USB
-bridge enabled (4-press), and an IDF project configured for `esp32c5` in the
-other terminal.
+With the USB bridge enabled (4-press), esptool v5.x (v5.7.0 used here)
+connects with its normal reset, both from the vendor app and from PhotoFrame.
+Early attempts failed with `No serial data received`, most likely because the
+C5 was off: press the power button once and run the command again.
 
 ```sh
 PORT=/dev/cu.wchusbserial5CDA1155621   # your bridge device
-ESPTOOL=~/.espressif/python_env/idf6.0_py3.15_env/bin/esptool.py
+ESPTOOL="esptool --port $PORT --chip esp32c5 --connect-attempts 15"
 
-# Terminal A — start the reader (it retries for a while):
-$ESPTOOL --port $PORT --chip esp32c5 --connect-attempts 15 read-flash 0x8000 0x1000 ptable.bin
-
-# Terminal B — immediately kick the chip into download mode:
-idf.py -p $PORT reset
-```
-
-Useful read-only commands (each needs the concurrent `idf.py reset`):
-
-```sh
 # Chip, revision, MAC, security state:
-$ESPTOOL --port $PORT --chip esp32c5 --connect-attempts 15 get-security-info
+$ESPTOOL get-security-info
 
 # Partition table (then decode it):
-$ESPTOOL --port $PORT --chip esp32c5 --connect-attempts 15 read-flash 0x8000 0x1000 ptable.bin
+$ESPTOOL read-flash 0x8000 0x1000 ptable.bin
 python3 $IDF_PATH/components/partition_table/gen_esp32part.py ptable.bin
 
 # FULL flash backup (do this before any write):
-$ESPTOOL --port $PORT --chip esp32c5 --connect-attempts 15 read-flash 0 ALL backup.bin
+$ESPTOOL read-flash 0 ALL backup.bin
 ```
 
 On this bridge the stub read is only reliable at the default **115200 baud**
@@ -223,7 +211,7 @@ firmware versions — re-check both on each frame before writing.
 ## Installing a custom image — the two routes
 
 1. **esptool over the UART bridge.** Not bound by the OTA slot size (can
-   rewrite the whole flash), but needs the `idf.py reset` dance and a backup.
+   rewrite the whole flash), but needs a backup.
 2. **Vendor Wi-Fi OTA** (no cable). The C5 app serves `/update` (a raw app
    image → "OTA(raw)… reboot") and `/ota/upload` (the `133C5` zip:
    `c5_app.bin` + `n32_bank{1,2}.bin` + `manifest.json`). It uses standard
@@ -244,12 +232,42 @@ firmware versions — re-check both on each frame before writing.
   calibration. Flash encryption is off, so a raw image fully restores the unit.
 - Re-confirm **secure boot / flash encryption are still disabled** on the
   specific unit (`get-security-info`).
-- **Do not push a full PhotoFrame build blind.** The Gen 2 target has not run
-  on a frame yet. Push a tiny probe first — join Wi-Fi,
-  print the partition table and eFuse/secure-boot state, reboot — to confirm
-  slot size and recovery before trusting a real image.
+- The Gen 2 build has been flashed to one frame: it boots, refreshes the panel
+  and opens Wi-Fi setup. Sleep, scheduled wakes and battery readings are not
+  proven yet, so keep the backup at hand.
 - **Never** feed a PhotoFrame image to the vendor updater, and keep the
   factory SD card with the backup: PhotoFrame writes to the card it finds.
+
+## Back up, install and restore (Gen 2)
+
+The [website](https://aitjcize.github.io/esp32-photoframe/#bloomin8) has these
+steps for owners.
+
+The backup is not optional. Bloomin8's downloads carry only the C5 app (plus
+the N32 banks), not the bootloader, partition table, `phy_init` or `nvs`, and
+a PhotoFrame install replaces the partition layout. The downloads alone can't
+bring a frame back.
+
+1. Press the power button 4 times to turn on USB.
+2. Back up, either with **Back up my frame** on the website (around 11
+   minutes) or with `read-flash 0 ALL backup.bin` (around 25). The website asks the chip for the
+   MD5 of each 128 KB, skips the blank ones and saves a full 16 MB image.
+3. Build, then flash from `build/` (around 4 minutes):
+
+   ```sh
+   $ESPTOOL write-flash @flash_args
+   ```
+
+4. To go back, use **Restore my frame** on the website (it also takes the shorter
+   file), or:
+
+   ```sh
+   $ESPTOOL write-flash 0 backup.bin
+   ```
+
+Flashing with esptool is verified on a Gen 2. Not yet tried: writing a backup
+back, and connecting from the browser. Each owner restores their
+own backup; the vendor's firmware is not ours to distribute.
 
 ## Open items
 
