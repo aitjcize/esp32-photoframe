@@ -210,3 +210,20 @@ TEST(WifiModeTest, AlphabetLeavesOutLookAlikes)
 }
 
 }  // namespace
+
+// A dual-band scan collects its networks channel by channel
+TEST(WifiScanSlot, KeepsTheStrongestOfEachNetwork)
+{
+    wifi_scan_entry_t list[2] = {{"Home", -60}, {"Cafe", -80}};
+    auto slot = [&](int count, int max, const char *ssid, int8_t rssi) {
+        return wifi_mode_scan_slot(list, count, max, (const uint8_t *) ssid, rssi);
+    };
+    EXPECT_EQ(slot(0, 2, "Home", -60), 0);
+    EXPECT_EQ(slot(1, 2, "Cafe", -80), 1);
+    EXPECT_EQ(slot(2, 3, "Home", -50), 0);
+    EXPECT_EQ(slot(2, 3, "Home", -70), -1);
+    // Full: only a stronger network pushes out the weakest
+    EXPECT_EQ(slot(2, 2, "Shop", -70), 1);
+    EXPECT_EQ(slot(2, 2, "Shop", -90), -1);
+    EXPECT_EQ(slot(0, 0, "Home", -10), -1);
+}

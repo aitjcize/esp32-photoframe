@@ -102,3 +102,21 @@ void wifi_mode_make_password(char *out, size_t len, uint32_t (*next_random)(void
     }
     out[len] = '\0';
 }
+
+int wifi_mode_scan_slot(const wifi_scan_entry_t *list, int count, int max, const uint8_t *ssid,
+                        int8_t rssi)
+{
+    int weakest = 0;
+    for (int i = 0; i < count; i++) {
+        if (strcmp((const char *) list[i].ssid, (const char *) ssid) == 0) {
+            return rssi > list[i].rssi ? i : -1;
+        }
+        if (list[i].rssi < list[weakest].rssi) {
+            weakest = i;
+        }
+    }
+    if (count < max) {
+        return count;
+    }
+    return count > 0 && rssi > list[weakest].rssi ? weakest : -1;
+}

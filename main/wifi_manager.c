@@ -1,5 +1,6 @@
 #include "wifi_manager.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "config.h"
@@ -18,8 +19,10 @@
 #include "lwip/sys.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "soc/soc_caps.h"
 #include "storage.h"
 #include "utils.h"
+#include "wifi_mode.h"
 #include "wifi_retry_policy.h"
 
 static const char *TAG = "wifi_manager";
@@ -449,6 +452,55 @@ EventGroupHandle_t wifi_manager_get_event_group(void)
     return s_wifi_event_group;
 }
 
+#if SOC_WIFI_SUPPORT_5G
+// Both bands in one go keep the radio away for up to 20 s, and a phone on the
+// setup hotspot or Bluetooth leaves. So one channel at a time, and back.
+#define SCAN_PASSIVE_MS 110  // just over the usual 102.4 ms beacon interval
+#define SCAN_HOME_MS 100
+
+static int scan_by_channel(wifi_ap_record_t *results, int max_results)
+{
+    static const uint8_t channels[] = {1,   2,   3,   4,   5,   6,   7,   8,   9,   10,
+                                       11,  12,  13,  36,  40,  44,  48,  52,  56,  60,
+                                       64,  100, 104, 108, 112, 116, 120, 124, 128, 132,
+                                       136, 140, 144, 149, 153, 157, 161, 165};
+    wifi_scan_entry_t *seen = calloc(max_results, sizeof(*seen));
+    wifi_ap_record_t *found = calloc(max_results, sizeof(*found));
+    int count = 0;
+    for (size_t c = 0; seen && found && c < sizeof(channels); c++) {
+        // Active time left at the default 120 ms: with Bluetooth on, the driver
+        // logs an error for any other
+        wifi_scan_config_t config = {
+            .channel = channels[c],
+            .scan_time = {.passive = SCAN_PASSIVE_MS},
+        };
+        if (esp_wifi_scan_start(&config, true) != ESP_OK) {
+            continue;  // not allowed in this country
+        }
+        uint16_t n = max_results;
+        if (esp_wifi_scan_get_ap_records(&n, found) != ESP_OK) {
+            esp_wifi_clear_ap_list();
+            n = 0;
+        }
+        for (int i = 0; i < n; i++) {
+            int slot = wifi_mode_scan_slot(seen, count, max_results, found[i].ssid, found[i].rssi);
+            if (slot < 0) {
+                continue;
+            }
+            results[slot] = found[i];
+            memcpy(seen[slot].ssid, found[i].ssid, sizeof(seen[slot].ssid));
+            seen[slot].rssi = found[i].rssi;
+            count += slot == count;
+        }
+        vTaskDelay(pdMS_TO_TICKS(SCAN_HOME_MS));
+    }
+    free(seen);
+    free(found);
+    ESP_LOGI(TAG, "WiFi scan found %d networks", count);
+    return count;
+}
+#endif
+
 int wifi_manager_scan(wifi_ap_record_t *results, int max_results)
 {
     if (!results || max_results <= 0) {
@@ -474,6 +526,15 @@ int wifi_manager_scan(wifi_ap_record_t *results, int max_results)
             return 0;
         }
     }
+
+#if SOC_WIFI_SUPPORT_5G
+    if (original_mode == WIFI_MODE_AP) {
+        int count = scan_by_channel(results, max_results);
+        esp_wifi_set_mode(original_mode);
+        s_station_for_scan = false;
+        return count;
+    }
+#endif
 
     wifi_scan_config_t scan_config = {0};
     err = esp_wifi_scan_start(&scan_config, true);

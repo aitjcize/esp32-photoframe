@@ -55,6 +55,16 @@ bool wifi_mode_would_lose_picture(bool persistent_storage);
 // chose the hotspot, unless the join QR took the panel
 bool wifi_mode_show_hotspot_setup_complete(bool after_setup, bool qr_shown);
 
+// Where a scanned network goes in a list of `count` (at most `max`) others: its
+// own SSID's entry if it is stronger, a free one (== count), or in a full list
+// the weakest's. -1 to drop it.
+typedef struct {
+    uint8_t ssid[33];
+    int8_t rssi;
+} wifi_scan_entry_t;
+int wifi_mode_scan_slot(const wifi_scan_entry_t *list, int count, int max, const uint8_t *ssid,
+                        int8_t rssi);
+
 // Whether the frame is on a network for time sync and update checks
 bool wifi_mode_has_network(wifi_op_mode_t mode);
 
