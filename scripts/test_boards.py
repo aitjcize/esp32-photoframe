@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import re
 import subprocess
 import sys
 import tempfile
@@ -113,6 +114,55 @@ class DemoFirmware(unittest.TestCase):
                 )
 
 
+class BluetoothWake(unittest.TestCase):
+    def test_boards_say_whether_it_can_be_configured(self):
+        include = Path(boards.__file__).resolve().parent.parent / (
+            "components/board_hal/include"
+        )
+        fixed, builtin, configurable = set(), set(), set()
+        for board in (b["id"] for b in boards.BOARDS):
+            header = (include / f"board_{board}.h").read_text()
+            if "#define BOARD_HAL_BT_WAKE_FIXED" in header:
+                fixed.add(board)
+                self.assertNotIn("#define BOARD_HAL_BT_WAKE_PINS", header)
+            if "#define BOARD_HAL_BT_WAKE_BUILTIN" in header:
+                builtin.add(board)
+                self.assertIn("#define BOARD_HAL_BT_WAKE_PINS", header)
+            if "#define BOARD_HAL_BT_WAKE_PINS" in header:
+                configurable.add(board)
+        # Other ready-made frames have no radio that could wake them
+        self.assertEqual(
+            configurable - builtin,
+            {
+                "generic_esp32s3",
+                "seeedstudio_xiao_ee02",
+                "seeedstudio_xiao_ee03",
+                "seeedstudio_xiao_ee04",
+                "seeedstudio_xiao_ee05",
+            },
+        )
+        self.assertEqual(fixed, {"bloomin8_133_gen2"})
+        self.assertEqual(builtin, {"bloomin8_133_gen1"})
+
+
+class Storage(unittest.TestCase):
+    def test_boards_list_the_sd_card_their_driver_mounts(self):
+        root = Path(boards.__file__).resolve().parent.parent
+        kconfig = (root / "components/board_hal/Kconfig").read_text()
+        for board in boards.BOARDS:
+            entry = re.search(
+                rf"config BOARD_DRIVER_{board['id'].upper()}\n(.*?)\n\s*help",
+                kconfig,
+                re.S,
+            )
+            self.assertIsNotNone(entry, board["id"])
+            self.assertEqual(
+                "select SDCARD_DRIVER_" in entry[1],
+                "SD" in board["storage"],
+                board["id"],
+            )
+
+
 class CiBoards(unittest.TestCase):
     def listed(self, target, subset=False):
         out = io.StringIO()
@@ -126,6 +176,14 @@ class CiBoards(unittest.TestCase):
         self.assertEqual(boards.BOARD_TARGET[board], "esp32s3")
         self.assertEqual(boards.board_flash_size(board), "16MB")
         self.assertNotIn(board, self.listed("esp32s3"))
+
+    def test_canvas_gen2_is_local_only(self):
+        board = "bloomin8_133_gen2"
+        self.assertEqual(boards.BOARD_DIMENSIONS[board], (1200, 1600))
+        self.assertEqual(boards.BOARD_TARGET[board], "esp32c5")
+        self.assertEqual(boards.board_flash_size(board), "16MB")
+        self.assertEqual(boards.board_flash_args(board), ("esp32c5", "0x2000"))
+        self.assertNotIn(board, self.listed("esp32c5"))
 
     def test_every_released_board_is_built_for_its_target(self):
         built = []

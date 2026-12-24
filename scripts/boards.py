@@ -16,6 +16,12 @@ BOARD_DIMENSIONS = {b["id"]: tuple(b["resolution"]) for b in BOARDS}
 # named on screens that tell the user to press or hold it.
 BOARD_WAKE_KEY = {b["id"]: b["wake_key"] for b in BOARDS}
 
+# How long to hold that key to set up WiFi again (WIFI_SETUP_HOLD_MS, or the
+# gesture of a companion MCU that owns the key)
+BOARD_WIFI_SETUP_HOLD = {
+    b["id"]: b.get("wifi_setup_hold", "for 5 seconds") for b in BOARDS
+}
+
 # Display color model per board: "gc16" / "gc4" / "bw" (16 / 4 / 2 grays), "spectra6" (6-color,
 # the default). Used to pick the dithering palette for splash generation, etc.
 BOARD_DISPLAY_TYPE = {b["id"]: b.get("display_type", "spectra6") for b in BOARDS}

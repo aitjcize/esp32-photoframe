@@ -49,9 +49,60 @@ Gen 2 is a two-processor design:
   `n32_bank2.bin`) and is itself updatable over that UART (`AT=N32OTA_...`).
 
 Because the N32 controls power and wake, a PhotoFrame port must speak this AT
-protocol to sleep, wake on schedule, drive display power and read the
-battery. A PhotoFrame build that ignores the N32 will boot to a dark screen
-and will not sleep or wake correctly.
+protocol to sleep and wake on schedule. The experimental `bloomin8_133_gen2`
+target does; the N32 keeps its factory firmware. `main/wake_scheduler.h` is the
+interface: `wake_scheduler_companion.c` uses the N32's alarm, and other boards
+use the ESP32's RTC through `wake_scheduler_rtc.c`.
+
+### C5 pin map [from firmware]
+
+From the 133C5 v1.1.13 app.
+
+| Function | GPIO |
+| --- | --- |
+| Panel and SD clock / MOSI / MISO | 10 / 9 / 8 (SPI2, 20 MHz, mode 0) |
+| Panel CS left / right | 13 / 2 |
+| Panel reset / BUSY (low = busy) / supply enable | 3 / 14 / 25 |
+| SD CS / enable (active low) / detect (low = inserted) | 24 / 0 / 1 |
+| N32 UART TX / RX | 4 / 5 (UART1, 115200 8N1) |
+| I²C SDA / SCL | 7 / 6 (100 kHz) |
+| Status output / power self-hold | 23 / 27 |
+
+The panel has no D/C pin: the first byte of each CS window is the command.
+GPIO13 and 14 are also the C5's native USB pins, so USB-Serial-JTAG must stay
+disabled.
+
+The I²C bus carries an ETA9002 fuel gauge (`0x24`) and an ETA69631 charger
+(`0x6B`, BQ25601 register layout). The N32 reads them while the C5 is off, so
+release both pins before powering off.
+
+### Panel sequence [from firmware]
+
+The init commands match Gen 1 except that `0xA5` goes to the left controller
+only. The reset is a single 20 ms pulse. Before the pixel data, the left
+controller gets command `0x40` with no data, a BUSY wait and 30 ms. Both CS
+lines stay low until BUSY clears after power-on, refresh and power-off.
+
+### N32 protocol [from firmware]
+
+The N32 sends `AT=...`, the C5 sends `AT+...#` and a newline. Some N32 replies
+omit the `#`.
+
+| C5 sends | N32 answers | |
+| --- | --- | --- |
+| `AT+GETBOOT?#` | `AT=GETBOOT,<reason>#` | `cold`, `reset`, `cron`, `powerkey`, `phone`, `lowpower`, `lowbatt`, `lowbatt_recover`, `factory`, `colorcycle`, `unknown` |
+| `AT+SETCRON,<seconds>#` | `AT=SETCRON=OK` | alarm that many seconds from now, 0 clears it |
+| `AT+GETCRON?#` | `AT=GETCRON,<seconds>#` | seconds left, 0 once fired |
+| `AT+POWEROFF#` | `AT=POWEROFF=OK` | cuts the C5's power about 1.5 s later |
+
+- `AT=BATT?#` asks for `AT+BATT,<percent>#`.
+- `AT=POWERSHORT#` is a press while the C5 runs. `AT=RESTORE#` is the second of
+  two 10 s holds; the C5 decides what to do about it.
+- An alarm that fires before the power is cut only sends `AT=CRON_FIRED#`. The
+  frame would then stay off, so never set one for the next few seconds.
+- `AT+SETTIME` is acknowledged but stores nothing. The N32 has no wall clock.
+- GETBOOT keeps its answer across a C5 software restart.
+- No timeout was found that powers off a C5 that stays silent.
 
 ### N32 power-button gestures [from firmware]
 
@@ -144,7 +195,7 @@ Example unit (one physical Gen 2):
   = 0, no secure-boot key programmed. → the bootloader accepts **unsigned**
   images (both esptool and the vendor OTA path work).
 
-Partition table (8 MB flash):
+The flash is **16 MB**. The vendor partition table uses only the first 8 MB:
 
 ```
 # Name,   Type, SubType, Offset,   Size
@@ -168,8 +219,8 @@ firmware versions — re-check both on each frame before writing.
    `c5_app.bin` + `n32_bank{1,2}.bin` + `manifest.json`). It uses standard
    `esp_ota_*` with two slots and is **rollback-aware**, so a bad image that
    never marks itself valid should roll back to the vendor app. **Constraint:
-   the OTA slots are 3 MB**, so a full PhotoFrame build (~3.15 MB in an early
-   C5 proxy build) must be slimmed to use this route; a small probe fits.
+   the OTA slots are 3 MB**, and this route keeps the vendor's partition
+   table, which PhotoFrame does not support. Use it for a small probe only.
 
 ## Before you write anything
 
@@ -178,17 +229,18 @@ firmware versions — re-check both on each frame before writing.
   off, so a raw backup fully restores the unit.
 - Re-confirm **secure boot / flash encryption are still disabled** on the
   specific unit (`get-security-info`).
-- **Do not push a full PhotoFrame build blind.** It cannot yet drive the
-  Gen 2 N32/panel and will boot dark. Push a tiny probe first — join Wi-Fi,
+- **Do not push a full PhotoFrame build blind.** The Gen 2 target has not run
+  on a frame yet. Push a tiny probe first — join Wi-Fi,
   print the partition table and eFuse/secure-boot state, reboot — to confirm
   slot size and recovery before trusting a real image.
 - **Never** feed a PhotoFrame image to the vendor updater, and keep the
-  factory SD card out during bring-up.
+  factory SD card with the backup: PhotoFrame writes to the card it finds.
 
 ## Open items
 
 - Decode the N32's remaining GPIO channels (C5 reset / boot-strap) and the
   factory-flash sequence, to document the vendor's intended production path.
-- Gen 2 PhotoFrame port: N32 AT bridge (power, wake, battery, display power,
-  RTC/alarm), C5 pin map, panel transport (HT133A01, dual-controller
-  Spectra 6), and a slimmed app that fits a 3 MB OTA slot.
+- Test the `bloomin8_133_gen2` target on a frame: panel, power-off current,
+  key and alarm wakes, and how far the N32's alarm drifts.
+- What the N32 expects after it wakes the C5 for `lowbatt` or `lowpower`. The
+  target goes straight back to sleep.

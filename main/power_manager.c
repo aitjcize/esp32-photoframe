@@ -11,16 +11,15 @@
 #include <freertos/task.h>
 #include <nvs.h>
 #include <nvs_flash.h>
+#include <stdatomic.h>
+#include <sys/time.h>
 #include <time.h>
-
-#if CONFIG_SOC_USB_SERIAL_JTAG_SUPPORTED
-#include <hal/usb_serial_jtag_ll.h>
-#endif
 
 #include "board_hal.h"
 #include "config.h"
 #include "config_manager.h"
 #include "debug_log.h"
+#include "display_manager.h"
 #include "ha_integration.h"
 #include "heap_log.h"
 #include "heap_watch.h"
@@ -29,15 +28,18 @@
 #include "storage.h"
 #include "utils.h"
 #include "wake_policy.h"
+#include "wake_scheduler.h"
 #include "wifi_manager.h"
 
-RTC_DATA_ATTR static time_t expected_wakeup_time = 0;
+#ifdef BOARD_HAL_COMPANION_POWER
+static const wake_scheduler_t *const scheduler = &wake_scheduler_companion;
+#else
+static const wake_scheduler_t *const scheduler = &wake_scheduler_rtc;
+#endif
 
-// Network backoff state (#121): failed unattended wakes and the earliest next try;
-// cleared by a power cycle. Anchored at the failure, not recomputed at each
-// sleep, so an early-wake re-sleep can't push the schedule out again.
-RTC_DATA_ATTR static uint32_t network_failures = 0;
-RTC_DATA_ATTR static time_t network_retry_after = 0;
+// Its network backoff (#121) counts failed unattended wakes and holds the next
+// try, anchored at the failure, not recomputed at each sleep, so an early-wake
+// re-sleep can't push the schedule out again.
 
 // Boundary this timer wake targeted, to detect a wake that RTC drift made early:
 // if a clock correction shows it is still ahead, the caller re-sleeps until then.
@@ -283,6 +285,22 @@ static void arm_bt_wake(uint64_t *button_mask)
 }
 #endif
 
+bool power_manager_restore_clock(void)
+{
+    time_t now = scheduler->begin();
+    if (now == 0) {
+        return false;
+    }
+    struct timeval tv = {.tv_sec = now};
+    settimeofday(&tv, NULL);
+    return true;
+}
+
+bool power_manager_woke_on_low_battery(void)
+{
+    return scheduler->cause().low_battery;
+}
+
 esp_err_t power_manager_init(void)
 {
     bool deep_sleep_enabled = config_manager_get_deep_sleep_enabled();
@@ -299,45 +317,43 @@ esp_err_t power_manager_init(void)
     }
 #endif
 
-    // Bitmap API, new in ESP-IDF v6.0
-    uint32_t wakeup_causes = esp_sleep_get_wakeup_causes();
+    const wake_cause_t cause = scheduler->cause();
+    wake_state_t *state = scheduler->state();
     ext1_wakeup_pin_mask = 0;
-
-    const bool timer_wake = wakeup_causes & (1 << ESP_SLEEP_WAKEUP_TIMER);
-    const bool ext0_wake = wakeup_causes & (1 << ESP_SLEEP_WAKEUP_EXT0);
-    const bool ext1_wake = wakeup_causes & (1 << ESP_SLEEP_WAKEUP_EXT1);
-    if (!timer_wake && !ext0_wake && ext1_wake) {
+    if (!cause.timer && !cause.key && cause.ext1) {
         ext1_wakeup_pin_mask = esp_sleep_get_ext1_wakeup_status();
     }
     wakeup_source =
-        wake_policy_source(timer_wake, ext0_wake, ext1_wake, ext1_wakeup_pin_mask,
+        wake_policy_source(cause.timer, cause.key, cause.ext1, ext1_wakeup_pin_mask,
                            BOARD_HAL_WAKEUP_KEY, BOARD_HAL_ROTATE_KEY, BOARD_HAL_CLEAR_KEY);
 
     switch (wakeup_source) {
     case WAKEUP_SOURCE_TIMER:
         ESP_LOGI(TAG, "Wakeup caused by timer (auto-rotate)");
 
-        if (expected_wakeup_time > 0) {
-            wake_target_boundary = expected_wakeup_time;
+        if (state->target > 0) {
+            wake_target_boundary = state->target;
 
             time_t now;
             time(&now);
-            int drift = (int) (now - expected_wakeup_time);
+            int drift = (int) (now - state->target);
             ESP_LOGI(TAG, "Wakeup time drift: %d seconds (expected: %ld, actual: %ld)", drift,
-                     (long) expected_wakeup_time, (long) now);
+                     (long) state->target, (long) now);
 
             // Drift over 30 s forces an NTP sync
-            if (wake_policy_drift_needs_sync(expected_wakeup_time, now)) {
+            if (wake_policy_drift_needs_sync(state->target, now)) {
                 ESP_LOGW(TAG, "Time drift exceeds 30s, will force NTP sync");
                 periodic_tasks_force_run(SNTP_TASK_NAME);
             }
-            expected_wakeup_time = 0;
+            state->target = 0;
         }
         break;
     case WAKEUP_SOURCE_BOOT_BUTTON:
-        if (ext0_wake) {
+        if (cause.key) {
 #ifdef BOARD_HAL_BT_WAKE_PINS
             ESP_LOGI(TAG, "Bluetooth wake (EXT0, GPIO %d)", bt.gpio);
+#elif defined(BOARD_HAL_COMPANION_POWER)
+            ESP_LOGI(TAG, "Wakeup caused by the companion's key or radio");
 #else
             ESP_LOGI(TAG, "Wakeup caused by wake button (EXT0, GPIO %d)", BOARD_HAL_WAKEUP_KEY);
 #endif
@@ -363,16 +379,17 @@ esp_err_t power_manager_init(void)
     // Any non-timer wake means the owner is around and may have fixed the
     // network, so drop the backoff left by earlier failed timer wakes. If it's
     // still down, the next timer wake fails once and re-arms it from 5 min.
-    if (wake_policy_clears_backoff(wakeup_source, network_failures)) {
+    if (wake_policy_clears_backoff(wakeup_source, power_manager_woke_on_low_battery(),
+                                   state->network_failures)) {
         ESP_LOGI(TAG, "Interactive wake; clearing network backoff (%lu failed wakes)",
-                 (unsigned long) network_failures);
-        network_failures = 0;
-        network_retry_after = 0;
+                 (unsigned long) state->network_failures);
+        state->network_failures = 0;
+        state->network_retry_after = 0;
     }
 
     uint64_t pin_mask = 0;
     if (BOARD_HAL_WAKEUP_KEY != GPIO_NUM_NC) {
-        pin_mask |= (1ULL << BOARD_HAL_WAKEUP_KEY);
+        pin_mask |= (1ULL << (BOARD_HAL_WAKEUP_KEY < 0 ? 0 : BOARD_HAL_WAKEUP_KEY));
     }
     if (BOARD_HAL_ROTATE_KEY != GPIO_NUM_NC) {
         pin_mask |= (1ULL << (BOARD_HAL_ROTATE_KEY < 0 ? 0 : BOARD_HAL_ROTATE_KEY));
@@ -445,6 +462,12 @@ void power_manager_set_before_sleep(void (*fn)(void))
 
 void power_manager_enter_sleep(void)
 {
+    // The power key, the countdown and the API can all ask; it never returns
+    static atomic_flag entered = ATOMIC_FLAG_INIT;
+    if (atomic_flag_test_and_set(&entered)) {
+        vTaskSuspend(NULL);
+    }
+
     power_manager_disable_auto_light_sleep();
 
     if (s_before_sleep) {
@@ -480,6 +503,7 @@ void power_manager_enter_sleep(void)
         int wake_seconds = get_seconds_until_next_wakeup();
         time_t now;
         time(&now);
+        wake_state_t *state = scheduler->state();
 
         // Network backoff (#121) only ever lengthens the wait, and only for the
         // slots that fetch from the URL
@@ -487,16 +511,16 @@ void power_manager_enter_sleep(void)
         cron_rule_t storage_rules[MAX_CRON_RULES];
         int n_url, n_storage;
         config_manager_get_rules_by_source(url_rules, &n_url, storage_rules, &n_storage);
-        wake_seconds =
-            wake_policy_sleep_seconds(now, wake_seconds, network_failures, &network_retry_after,
-                                      url_rules, n_url, storage_rules, n_storage);
+        wake_seconds = wake_policy_sleep_seconds(now, wake_seconds, state->network_failures,
+                                                 &state->network_retry_after, url_rules, n_url,
+                                                 storage_rules, n_storage);
 
         ESP_LOGI(TAG, "Auto-rotate enabled, setting timer wake-up for %d seconds (%s)",
                  wake_seconds, "cron");
-        esp_sleep_enable_timer_wakeup(wake_seconds * 1000000ULL);
+        scheduler->arm(wake_seconds);
 
         // For drift detection on the next wake
-        expected_wakeup_time = now + wake_seconds;
+        state->target = now + wake_seconds;
     }
 
     // See the button routing notes at the top of this file
@@ -523,6 +547,12 @@ void power_manager_enter_sleep(void)
     // anything that must survive.
     debug_log_flush();
 
+#ifdef BOARD_HAL_COMPANION_POWER
+    // The panel loses its power too: finish a refresh and let none start
+    while (display_manager_lock() == ESP_ERR_TIMEOUT) {
+    }
+#endif
+
     ESP_LOGI(TAG, "Configuring Board HAL for deep sleep");
     board_hal_prepare_for_sleep();
 
@@ -534,13 +564,7 @@ void power_manager_enter_sleep(void)
     ESP_LOGI(TAG, "Entering deep sleep now");
     vTaskDelay(pdMS_TO_TICKS(100));
 
-#if CONFIG_SOC_USB_SERIAL_JTAG_SUPPORTED
-    // The USB-Serial-JTAG PHY draws ~250 µA in deep sleep. The console is dead
-    // after this, which is fine since we never return.
-    usb_serial_jtag_ll_phy_enable_pad(false);
-#endif
-
-    esp_deep_sleep_start();
+    scheduler->sleep();
 }
 
 void power_manager_reset_sleep_timer(void)
@@ -574,7 +598,9 @@ void power_manager_record_network_wake(bool succeeded)
 
     time_t now;
     time(&now);
-    wake_policy_record_network(succeeded, now, &network_failures, &network_retry_after);
+    wake_state_t *state = scheduler->state();
+    wake_policy_record_network(succeeded, now, &state->network_failures,
+                               &state->network_retry_after);
 }
 
 int power_manager_get_seconds_until_wake_target(void)
@@ -586,7 +612,7 @@ int power_manager_get_seconds_until_wake_target(void)
 
 bool power_manager_url_slot_held(time_t at)
 {
-    return wake_policy_url_slot_held(wakeup_source, network_retry_after, at);
+    return wake_policy_url_slot_held(wakeup_source, scheduler->state()->network_retry_after, at);
 }
 
 time_t power_manager_get_rotation_time(void)

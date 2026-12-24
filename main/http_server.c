@@ -57,6 +57,7 @@
 #include "storage.h"
 #include "tailscale.h"
 #include "utils.h"
+#include "wake_policy.h"
 #include "wifi_manager.h"
 #include "wifi_provisioning.h"
 #include "wifi_store.h"
@@ -1899,9 +1900,14 @@ static esp_err_t system_info_handler(httpd_req_t *req)
 #endif
     panel_store_add_json(response);
     cJSON_AddStringToObject(response, "wakeup_key_name", BOARD_HAL_WAKEUP_KEY_NAME);
-#ifdef BOARD_HAL_BT_WAKE_PINS
+#ifdef BOARD_HAL_BT_WAKE_FIXED
+    char bt_name[12];
+    wake_policy_radio_name(bt_name, get_setup_ap_ssid(), false);
+    const char *bt_mac = board_hal_get_bt_wake_mac();
+    bt_wake_info_add(response, true, false, bt_mac[0] ? bt_mac : NULL, bt_name);
+#elif defined(BOARD_HAL_BT_WAKE_PINS)
     const bt_wake_config_t bt = config_manager_get_bt_wake();
-    bt_wake_info_add(response, bt.enabled, bt.on_connect, bt.mac);
+    bt_wake_info_add(response, bt.enabled, bt.on_connect, bt.mac, NULL);
 #endif
 
     storage_type_t storage_type = storage_get_type();

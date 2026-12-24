@@ -281,9 +281,8 @@ static void show_wifi_rejected(void)
 {
     static bool shown = false;
     ESP_LOGW(TAG,
-             "WiFi password rejected; keeping it and retrying. Hold the %s for %d s to set "
-             "up WiFi again",
-             BOARD_HAL_WAKEUP_KEY_NAME, WIFI_SETUP_HOLD_MS / 1000);
+             "WiFi password rejected; keeping it and retrying. Hold the %s to set up WiFi again",
+             BOARD_HAL_WAKEUP_KEY_NAME);
     if (!shown) {
         shown = display_wifi_rejected_screen();
     }
@@ -340,6 +339,21 @@ static void button_task(void *arg)
     uint32_t key_press_time = 0;
 
     while (1) {
+#ifdef BOARD_HAL_COMPANION_POWER
+        switch (board_hal_take_request()) {
+        case BOARD_HAL_REQUEST_SLEEP:
+            // The power goes, so let an install finish
+            ota_wait_for_install(OTA_WAKE_INSTALL_MAX_SEC);
+            power_manager_enter_sleep();
+            break;
+        case BOARD_HAL_REQUEST_WIFI_SETUP:
+            forget_wifi_and_reprovision();
+            break;
+        case BOARD_HAL_REQUEST_NONE:
+            break;
+        }
+#endif
+
         if (BOARD_HAL_WAKEUP_KEY != GPIO_NUM_NC) {
             current_boot_state = gpio_get_level(BOARD_HAL_WAKEUP_KEY);
 
@@ -464,6 +478,16 @@ static void show_hotspot_qr(void)
         return;
     }
     power_manager_set_before_sleep(restore_photo_before_sleep);
+}
+
+// Before the frame can sleep: the app finds and wakes it by this name
+static void name_wake_radio(bool setup)
+{
+#ifdef BOARD_HAL_COMPANION_POWER
+    char name[12];
+    wake_policy_radio_name(name, get_setup_ap_ssid(), setup);
+    board_hal_set_bt_wake_name(name);
+#endif
 }
 
 // Standalone hotspot mode (#90), on a wake-key wake or power-on: the full web UI on the
@@ -777,6 +801,8 @@ void app_main(void)
         ESP_LOGI(TAG, "External RTC not available, skipping time restoration");
     }
 
+    const bool time_estimated = power_manager_restore_clock();
+
     if (!time_restored) {
         ESP_LOGW(TAG,
                  "External RTC unavailable/invalid, will force SNTP sync after WiFi connection");
@@ -784,7 +810,9 @@ void app_main(void)
     }
 
     // Untrusted on RTC-less boards until the "SNTP sync" line
-    log_wall_clock(time_restored ? "external RTC" : "internal, pre-sync");
+    log_wall_clock(time_restored    ? "external RTC"
+                   : time_estimated ? "companion alarm, pre-sync"
+                                    : "internal, pre-sync");
 
     ESP_LOGI(TAG, "Initializing periodic tasks...");
     ESP_ERROR_CHECK(periodic_tasks_init());
@@ -814,6 +842,11 @@ void app_main(void)
     // wake by sleeping until the next scheduled one
     if (ota_take_sleep_after_update()) {
         ESP_LOGI(TAG, "Restarted after a firmware update during a scheduled wake, sleeping");
+        power_manager_enter_sleep();
+    }
+
+    if (power_manager_woke_on_low_battery()) {
+        ESP_LOGW(TAG, "Woken for a low battery, going back to sleep");
         power_manager_enter_sleep();
     }
 
@@ -898,6 +931,7 @@ void app_main(void)
             ESP_LOGI(TAG, "===========================================");
 
             ESP_ERROR_CHECK(wifi_provisioning_start_ap());
+            name_wake_radio(true);
 
             // After the AP is up, since the QR carries the password it draws
             splash_screen_display();
@@ -913,6 +947,8 @@ void app_main(void)
             esp_restart();
         }
     }
+
+    name_wake_radio(false);
 
     if (config_manager_get_wifi_op_mode() == WIFI_OP_MODE_HOTSPOT) {
         start_standalone_hotspot();

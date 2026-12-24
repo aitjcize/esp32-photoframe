@@ -26,6 +26,7 @@ except ImportError:
     sys.exit(1)
 
 # boards.py lives alongside this script (scripts/ is sys.path[0] when run directly).
+import boards
 from boards import BOARD_DIMENSIONS, BOARD_DISPLAY_TYPE, BOARD_WAKE_KEY
 
 # App download URL
@@ -349,7 +350,9 @@ def generate_setup_complete_svg(width: int, height: int) -> tuple:
     return svg, qr_x, qr_y_pos, qr_size
 
 
-def generate_wifi_rejected_svg(width: int, height: int, wake_key: str) -> tuple:
+def generate_wifi_rejected_svg(
+    width: int, height: int, wake_key: str, setup_hold: str = "for 5 seconds"
+) -> tuple:
     """Generate the screen shown when the Wi-Fi network keeps rejecting the saved
     password: the frame keeps the password and keeps trying, and holding the
     wake key opens Wi-Fi setup. No QR code. Returns (svg_content, 0, 0, 0)."""
@@ -367,7 +370,7 @@ def generate_wifi_rejected_svg(width: int, height: int, wake_key: str) -> tuple:
     key = wake_key_phrase(wake_key)
     lines = [
         "The frame keeps your Wi-Fi password and tries again every minute.",
-        f"To set up Wi-Fi again, hold {key} for 5 seconds.",
+        f"To set up Wi-Fi again, hold {key} {setup_hold}.",
     ]
     text = "\n".join(
         f'  <text x="{width / 2}" y="{title_y + line_gap * (i + 1.4)}" text-anchor="middle"\n'
@@ -517,7 +520,12 @@ def main():
     screens = [
         ("splash", lambda w, h: generate_splash_svg(w, h, wake_key)),
         ("setup_complete", generate_setup_complete_svg),
-        ("wifi_rejected", lambda w, h: generate_wifi_rejected_svg(w, h, wake_key)),
+        (
+            "wifi_rejected",
+            lambda w, h: generate_wifi_rejected_svg(
+                w, h, wake_key, boards.BOARD_WIFI_SETUP_HOLD[args.board]
+            ),
+        ),
         (
             "hotspot_complete",
             lambda w, h: generate_hotspot_complete_svg(w, h, wake_key),

@@ -475,6 +475,28 @@ firmware_test(
 )
 target_include_directories(bt_wake_info_test PRIVATE ../main)
 
+# The Bloomin8 Gen 2 companion MCU's messages and battery registers
+firmware_test(
+  n32_proto_test
+  SOURCES test_n32_proto.cpp ../components/board_hal/src/n32_proto.c
+)
+target_include_directories(n32_proto_test PRIVATE ../components/board_hal/include)
+
+# Sleep state kept in NVS where a companion cuts the power
+firmware_test(
+  sleep_record_test
+  SOURCES test_sleep_record.cpp ../main/sleep_record.c stubs/fake_nvs.cpp
+)
+target_include_directories(sleep_record_test PRIVATE ../components/board_hal/include)
+
+# Sleeping by having that companion cut the power
+firmware_test(
+  wake_scheduler_companion_test
+  SOURCES test_wake_scheduler_companion.cpp ../main/wake_scheduler_companion.c ../main/sleep_record.c
+          stubs/fake_nvs.cpp
+)
+target_include_directories(wake_scheduler_companion_test PRIVATE ../components/board_hal/include)
+
 # Settings: what a boot loads from NVS, defaults, migrations, setters
 firmware_test(
   config_manager_test

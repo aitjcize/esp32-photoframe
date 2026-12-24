@@ -38,6 +38,9 @@ struct epaper_config {
     bool rail_cut_by_board;
     // EL133UF1 on the Gen 1 Canvas uses command-first SPI with D/C held low.
     bool nca_bloomin8;
+    // HT133A01 on the Gen 2 Canvas: the same framing without a D/C pin
+    // (pin_dc -1), and the select lines stay low while the panel is busy.
+    bool nca_bloomin8_gen2;
 
     // --- IT8951-only panel options; ignored by the other drivers ---
     // Panel geometry to fall back on if GetSystemInfo can't be read (0 = use the

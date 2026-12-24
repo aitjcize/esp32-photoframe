@@ -56,7 +56,7 @@ A factory reset keeps the choice.
 ## Storage
 
 Every board except the Waveshare PhotoPainter and the M5Paper keeps photos in
-its internal flash. On the reTerminal an inserted SD card takes priority, with
+its internal flash. On the reTerminal and the Bloomin8 Gen 2 an inserted SD card takes priority, with
 internal flash as the fallback. The PhotoPainter and the M5Paper use their whole
 16 MB flash for the two firmware slots, so they store photos on their SD card.
 The XIAO ESP32-C5 has 8 MB of flash, which leaves about 2.9 MB for photos.
@@ -183,6 +183,36 @@ before using this target.
   active-low wake. It leaves the radio's UART configuration untouched.
   Test with the frame asleep, then check that the button and timer
   still work. No external wiring or LINK mode applies.
+
+## Bloomin8 Canvas 13.3 Gen 2 (experimental)
+
+Build locally with `./build.py --board bloomin8_133_gen2 --fullclean` in
+the [development environment](DEV.md). This target is excluded from
+release packages and the web installer. It is for the **133C5** board: an
+ESP32-C5HR8 with 16 MB flash and a Nations N32 companion. The **Gen 1**
+ESP32-S3 board uses different hardware.
+
+The pin map, panel sequence and companion protocol come from the 133C5
+v1.1.13 firmware. **No build has run on a frame yet.** Read
+[the hardware notes](bloomin8.md) first, and make two matching full flash
+backups. Flash over the USB-C serial bridge only: the partition layout
+changes, so never feed this build to the vendor updater.
+
+- **Companion** — the N32 keeps its factory firmware. It switches the
+  ESP32-C5's power, so a sleeping frame is off and its state is kept in NVS.
+- **Power button** — press to wake, press again to sleep. Hold for 10
+  seconds, twice, to set up WiFi again. Pictures and settings stay.
+- **Clock** — estimated from the N32's alarm after each wake, then synced
+  over WiFi. Without auto-rotate there is no alarm, so a frame in hotspot
+  mode loses the time when it sleeps.
+- **Storage** — the SD card when one is in at power-on, otherwise about 8.9 MB
+  of internal flash. Use a card of your own and keep the factory one with your
+  backup: the frame adds its albums to the card, and can format it.
+- **Battery** — read from the gauge and charger, so any charger counts as
+  external power.
+- **Bluetooth** — setup works over the ESP32-C5's own radio. The N32's radio
+  wakes the frame from ESP Frame, PhotoFrame Server and Home Assistant with no
+  wiring or settings. It cannot be turned off.
 
 ## Bluetooth wake
 

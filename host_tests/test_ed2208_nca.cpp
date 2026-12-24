@@ -14,7 +14,10 @@ namespace
 {
 enum { CS, CS1, DC, RST, BUSY, ENABLE, PIN_COUNT };
 int levels[PIN_COUNT];
-bool acquired, command_pending, canvas;
+bool acquired, command_pending, canvas, gen2;
+int busy_polls;                        // reads that find the panel busy after a command
+std::vector<int> selected_while_busy;  // commands held in their CS window meanwhile
+std::vector<int> left_only;
 int reset_pulses, rows[2];
 std::vector<std::vector<uint8_t>> payloads;
 int command, fail_command, fail_row, busy_after, refreshes, power_offs;
@@ -30,9 +33,13 @@ class Nca : public testing::Test
         init(false);
     }
 
-    void init(bool bloomin8)
+    void init(bool bloomin8, bool second = false)
     {
-        canvas = bloomin8;
+        canvas = bloomin8 || second;
+        gen2 = second;
+        busy_polls = 0;
+        selected_while_busy.clear();
+        left_only.clear();
         command_pending = false;
         reset_pulses = rows[0] = rows[1] = 0;
         payloads.clear();
@@ -43,11 +50,12 @@ class Nca : public testing::Test
         epaper_config_t cfg = {};
         cfg.pin_cs = CS;
         cfg.pin_cs1 = CS1;
-        cfg.pin_dc = DC;
+        cfg.pin_dc = gen2 ? -1 : DC;
         cfg.pin_rst = RST;
         cfg.pin_busy = BUSY;
         cfg.pin_enable = ENABLE;
-        cfg.nca_bloomin8 = canvas;
+        cfg.nca_bloomin8 = bloomin8;
+        cfg.nca_bloomin8_gen2 = gen2;
         epaper_select(&epaper_panel_13in3_spectra6);
         epaper_init(&cfg);
     }
@@ -61,6 +69,11 @@ class Nca : public testing::Test
 
 extern "C" esp_err_t gpio_set_level(gpio_num_t pin, int level)
 {
+    // A missing pin must never reach the GPIO driver
+    if (pin < 0 || pin >= PIN_COUNT) {
+        ADD_FAILURE() << "GPIO " << pin;
+        return ESP_FAIL;
+    }
     if ((pin == CS || pin == CS1) && !level) {
         command_pending = true;
     }
@@ -70,7 +83,7 @@ extern "C" esp_err_t gpio_set_level(gpio_num_t pin, int level)
     if (pin == ENABLE && !level) {
         // Check at the falling edge, before back-feeding can occur.
         for (int output : {CS, CS1, DC, RST}) {
-            EXPECT_EQ(levels[output], 0);
+            EXPECT_TRUE(levels[output] == 0 || (gen2 && output == DC));
         }
     }
     levels[pin] = level;
@@ -80,6 +93,13 @@ extern "C" esp_err_t gpio_set_level(gpio_num_t pin, int level)
 extern "C" int gpio_get_level(gpio_num_t pin)
 {
     EXPECT_EQ(pin, BUSY);
+    if (busy_polls > 0) {
+        busy_polls--;
+        if (!levels[CS] && !levels[CS1]) {
+            selected_while_busy.push_back(command);
+        }
+        return 0;
+    }
     return command != busy_after;
 }
 
@@ -102,13 +122,19 @@ extern "C" esp_err_t spi_device_transmit(spi_device_handle_t, spi_transaction_t 
 {
     EXPECT_TRUE(acquired);
     const auto *bytes = static_cast<const uint8_t *>(tx->tx_buffer);
-    EXPECT_EQ(levels[DC], !canvas && !command_pending);
+    if (!gen2) {
+        EXPECT_EQ(levels[DC], !canvas && !command_pending);
+    }
     if (command_pending) {
         command_pending = false;
         EXPECT_EQ(tx->length, 8u);
         command = bytes[0];
         payloads.emplace_back();
         commands.push_back(command);
+        if (levels[CS1]) {
+            left_only.push_back(command);
+        }
+        busy_polls = gen2 && (command == 0x04 || command == 0x12 || command == 0x02);
         if (command == fail_command) {
             return ESP_FAIL;
         }
@@ -184,6 +210,7 @@ TEST_F(Nca, ClearPreparesTheBufferForOneCheckedRefresh)
 
 class Canvas : public Nca
 {
+   protected:
     void SetUp() override
     {
         init(true);
@@ -254,4 +281,68 @@ TEST_F(Nca, PowerOffFailureDoesNotUndoConfirmedRefresh)
     fail_command = 0x02;
     EXPECT_TRUE(epaper_display(image.data()));
     EXPECT_EQ(refreshes, 1);
+}
+
+class CanvasGen2 : public Canvas
+{
+    void SetUp() override
+    {
+        Canvas::SetUp();
+        init(false, true);
+    }
+};
+
+TEST_F(CanvasGen2, FollowsTheFactorySequence)
+{
+    for (int pass = 1; pass <= 2; pass++) {
+        commands.clear();
+        payloads.clear();
+        left_only.clear();
+        selected_while_busy.clear();
+        const int resets = reset_pulses;
+        ASSERT_TRUE(epaper_display(image.data()));
+        EXPECT_EQ(reset_pulses, resets + 1);
+        EXPECT_EQ(rows[0], pass * 1600);
+        EXPECT_EQ(rows[1], pass * 1600);
+        ASSERT_EQ(commands, (std::vector<int>{0x74, 0xF0, 0x00, 0xA5, 0x30, 0x50, 0x60, 0x86,
+                                              0xE3, 0xE0, 0x61, 0x01, 0xB6, 0x06, 0xB7, 0x05,
+                                              0xB0, 0xB1, 0x40, 0x10, 0x10, 0x04, 0x12, 0x02}));
+        EXPECT_EQ(left_only, (std::vector<int>{0x74, 0xA5, 0x01, 0xB6, 0x06, 0xB7, 0x05, 0xB0, 0xB1,
+                                               0x40, 0x10}));
+        EXPECT_EQ(payloads[2], (std::vector<uint8_t>{0xDF, 0x6B}));
+        EXPECT_EQ(payloads[3], (std::vector<uint8_t>{0x44}));
+        EXPECT_TRUE(payloads[18].empty());
+        EXPECT_EQ(payloads[22], (std::vector<uint8_t>{0x00}));
+        // Both controllers stay selected until the panel is idle
+        EXPECT_EQ(selected_while_busy, (std::vector<int>{0x04, 0x12, 0x02}));
+    }
+}
+
+TEST_F(CanvasGen2, PowerOnTimeoutSkipsRefreshButStillPowersOff)
+{
+    busy_after = 0x04;
+    EXPECT_FALSE(epaper_display(image.data()));
+    EXPECT_EQ(refreshes, 0);
+    EXPECT_EQ(power_offs, 1);
+}
+
+TEST_F(CanvasGen2, FailuresBeforePowerOnSkipRefresh)
+{
+    for (int cmd : {0xA5, 0x40}) {
+        fail_command = cmd;
+        EXPECT_FALSE(epaper_display(image.data()));
+    }
+    fail_command = -2;
+    busy_after = 0x40;
+    EXPECT_FALSE(epaper_display(image.data()));
+    EXPECT_EQ(refreshes, 0);
+}
+
+TEST_F(CanvasGen2, CutsPowerWithoutADcPin)
+{
+    ASSERT_EQ(levels[ENABLE], 1);
+    commands.clear();
+    epaper_enter_deepsleep();
+    EXPECT_TRUE(commands.empty());
+    EXPECT_EQ(levels[ENABLE], 0);
 }

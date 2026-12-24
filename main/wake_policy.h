@@ -55,8 +55,9 @@ bool wake_policy_starts_sleep_timer(wakeup_source_t source);
 bool wake_policy_drift_needs_sync(time_t expected, time_t now);
 
 // Whether a wake drops the network backoff: any wake but the timer's means
-// the owner is around and may have fixed the network
-bool wake_policy_clears_backoff(wakeup_source_t source, uint32_t failures);
+// the owner is around and may have fixed the network, except a companion MCU's
+// low-battery one
+bool wake_policy_clears_backoff(wakeup_source_t source, bool low_battery, uint32_t failures);
 
 // Record a scheduled wake's network outcome: a success clears the backoff,
 // a failure counts and holds the next attempt off from now
@@ -86,3 +87,9 @@ bool wake_policy_url_slot_held(wakeup_source_t source, time_t retry_after, time_
 // drifting clock may read a minute or more past (picking the next slot's
 // schedule); otherwise now
 time_t wake_policy_rotation_time(wakeup_source_t source, time_t boundary, time_t now);
+
+// Name for a companion's always-on radio. "PF-1A2B3" offers the frame for
+// setup in the app, also while it sleeps; "Frame 1A2B3" once it is set up.
+// The N32 advertises no more than 11 characters of it. `ssid` is the setup
+// hotspot's, ending in those five.
+void wake_policy_radio_name(char name[12], const char *ssid, bool setup);

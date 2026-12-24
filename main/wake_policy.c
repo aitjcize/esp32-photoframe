@@ -1,5 +1,8 @@
 #include "wake_policy.h"
 
+#include <stdio.h>
+#include <string.h>
+
 #include "esp_log.h"
 #include "network_backoff.h"
 
@@ -93,9 +96,9 @@ bool wake_policy_drift_needs_sync(time_t expected, time_t now)
     return drift > 30 || drift < -30;
 }
 
-bool wake_policy_clears_backoff(wakeup_source_t source, uint32_t failures)
+bool wake_policy_clears_backoff(wakeup_source_t source, bool low_battery, uint32_t failures)
 {
-    return source != WAKEUP_SOURCE_TIMER && failures > 0;
+    return !low_battery && source != WAKEUP_SOURCE_TIMER && failures > 0;
 }
 
 void wake_policy_record_network(bool succeeded, time_t now, uint32_t *failures, time_t *retry_after)
@@ -165,6 +168,12 @@ bool wake_policy_url_slot_held(wakeup_source_t source, time_t retry_after, time_
 time_t wake_policy_rotation_time(wakeup_source_t source, time_t boundary, time_t now)
 {
     return source == WAKEUP_SOURCE_TIMER && boundary != 0 ? boundary : now;
+}
+
+void wake_policy_radio_name(char name[12], const char *ssid, bool setup)
+{
+    size_t len = strlen(ssid);
+    snprintf(name, 12, "%s%.5s", setup ? "PF-" : "Frame ", ssid + (len > 5 ? len - 5 : 0));
 }
 
 int wake_policy_seconds_until_target(wakeup_source_t source, time_t boundary, time_t now)

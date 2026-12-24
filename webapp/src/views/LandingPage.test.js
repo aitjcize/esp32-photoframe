@@ -148,7 +148,9 @@ describe("LandingPage demo", () => {
 
   it("keeps experimental boards out of the installer", async () => {
     const { setup } = await mounted({});
-    expect(setup.supportedBoards.map((b) => b.value)).not.toContain("bloomin8_133_gen1");
+    const ids = setup.supportedBoards.map((b) => b.value);
+    expect(ids).not.toContain("bloomin8_133_gen1");
+    expect(ids).not.toContain("bloomin8_133_gen2");
   });
 
   it("lists released boards from boards.json", async () => {

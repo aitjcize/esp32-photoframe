@@ -57,4 +57,13 @@ void power_manager_record_network_wake(bool succeeded);
 wakeup_source_t power_manager_get_wakeup_source(void);
 void power_manager_set_deep_sleep_enabled(bool enabled);
 
+// Take back what the last sleep kept. Call before power_manager_init().
+//
+// @return whether that set the clock: approximate, so still sync it. False
+// where the clock runs through sleep.
+bool power_manager_restore_clock(void);
+
+// A companion powered the frame only because the battery ran low
+bool power_manager_woke_on_low_battery(void);
+
 #endif

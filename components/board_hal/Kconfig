@@ -26,6 +26,16 @@ menu "Board Configuration"
                 ESP32-S3 N16R8 only. Uses internal flash, leaving the
                 factory SD card untouched. Not for the C5 Gen 2.
 
+        config BOARD_DRIVER_BLOOMIN8_133_GEN2
+            bool "Bloomin8 Canvas 13.3 Gen 2 (experimental)"
+            depends on IDF_TARGET_ESP32C5
+            select EP_DRIVER_ED2208_NCA
+            select SDCARD_DRIVER_SPI
+            help
+                ESP32-C5HR8 with 16MB flash. A Nations N32, left on its factory
+                firmware, switches the power and holds the wake alarm. Uses the
+                SD card, or internal flash without one.
+
         config BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE02
             bool "Seeed XIAO EE02 (BQ24070)"
             select EP_DRIVER_ED2208_NCA
@@ -163,7 +173,7 @@ menu "Board Configuration"
 
     config USE_INTERNAL_FLASH_STORAGE
         bool "Use internal flash as storage (LittleFS)"
-        default y if BOARD_DRIVER_BLOOMIN8_133_GEN1
+        default y if BOARD_DRIVER_BLOOMIN8_133_GEN1 || BOARD_DRIVER_BLOOMIN8_133_GEN2
         default y if BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE02 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE03 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE04 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE05 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1001 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1002 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1004 || BOARD_DRIVER_GENERIC_ESP32S3 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_ESP32C5
         default n
         help

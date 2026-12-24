@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import generate_splash as gs  # noqa: E402
 
+import boards  # noqa: E402
 from boards import BOARD_DIMENSIONS, BOARD_WAKE_KEY  # noqa: E402
 
 
@@ -38,6 +39,19 @@ class SetupSplashTest(unittest.TestCase):
             # The code sets the frame up over WiFi and over Bluetooth
             self.assertIn(">Scan to connect<", svg)
             self.assertNotIn("WiFi", svg.split("<svg", 1)[1].split("QR code -->")[-1])
+
+
+class WifiRejectedTest(unittest.TestCase):
+    def test_says_how_to_hold_the_key(self):
+        for board, hold in (
+            ("seeedstudio_xiao_ee02", "hold Button 3 for 5 seconds."),
+            ("bloomin8_133_gen2", "hold the Power button for 10 seconds, twice."),
+        ):
+            w, h = BOARD_DIMENSIONS[board]
+            svg = gs.generate_wifi_rejected_svg(
+                w, h, BOARD_WAKE_KEY[board], boards.BOARD_WIFI_SETUP_HOLD[board]
+            )[0]
+            self.assertIn(hold, svg)
 
 
 class HotspotCompleteTest(unittest.TestCase):

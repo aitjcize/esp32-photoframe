@@ -12,6 +12,7 @@ set(PRIV_REQS
     esp_driver_i2c
     esp_driver_rmt
     esp_driver_spi
+    esp_driver_uart
     pmic_driver_axp2101
     rtc_driver_pcf85063
     rtc_driver_pcf8563
@@ -26,6 +27,8 @@ if(CONFIG_BOARD_DRIVER_WAVESHARE_PHOTOPAINTER_73)
     list(APPEND SRCS "src/driver_waveshare_photopainter_73.c")
 elseif(CONFIG_BOARD_DRIVER_BLOOMIN8_133_GEN1)
     list(APPEND SRCS "src/driver_bloomin8_133_gen1.c")
+elseif(CONFIG_BOARD_DRIVER_BLOOMIN8_133_GEN2)
+    list(APPEND SRCS "src/n32_proto.c" "src/driver_bloomin8_133_gen2.c")
 elseif(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE02)
     list(APPEND SRCS "src/driver_seeedstudio_xiao_ee02.c")
 elseif(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE03)

@@ -214,11 +214,13 @@ TEST(WakeTarget, OnlyAFutureBoundaryOfATimerWake)
 
 TEST(WakeBackoff, InteractiveWakesClearIt)
 {
-    EXPECT_FALSE(wake_policy_clears_backoff(WAKEUP_SOURCE_TIMER, 3));
-    EXPECT_TRUE(wake_policy_clears_backoff(WAKEUP_SOURCE_BOOT_BUTTON, 3));
-    EXPECT_TRUE(wake_policy_clears_backoff(WAKEUP_SOURCE_ROTATE_BUTTON, 1));
-    EXPECT_TRUE(wake_policy_clears_backoff(WAKEUP_SOURCE_NONE, 1));
-    EXPECT_FALSE(wake_policy_clears_backoff(WAKEUP_SOURCE_NONE, 0));
+    EXPECT_FALSE(wake_policy_clears_backoff(WAKEUP_SOURCE_TIMER, false, 3));
+    EXPECT_TRUE(wake_policy_clears_backoff(WAKEUP_SOURCE_BOOT_BUTTON, false, 3));
+    EXPECT_TRUE(wake_policy_clears_backoff(WAKEUP_SOURCE_ROTATE_BUTTON, false, 1));
+    EXPECT_TRUE(wake_policy_clears_backoff(WAKEUP_SOURCE_NONE, false, 1));
+    EXPECT_FALSE(wake_policy_clears_backoff(WAKEUP_SOURCE_NONE, false, 0));
+    // The companion MCU reporting a flat battery is nobody at the frame
+    EXPECT_FALSE(wake_policy_clears_backoff(WAKEUP_SOURCE_NONE, true, 3));
 }
 
 TEST(WakeBackoff, FailuresDoubleTheHoldAndSuccessClearsIt)
@@ -344,4 +346,15 @@ TEST(WakeUrlSlot, HeldWhileTheBackoffLasts)
     EXPECT_FALSE(wake_policy_url_slot_held(WAKEUP_SOURCE_TIMER, 0, 1500));
     // A press asks for a picture now
     EXPECT_FALSE(wake_policy_url_slot_held(WAKEUP_SOURCE_ROTATE_BUTTON, 2000, 1500));
+}
+
+// The app offers a sleeping frame for setup by this name, so it must go once
+// the frame is set up
+TEST(WakeRadioName, OnlyAFrameInSetupIsOffered)
+{
+    char name[12];  // what the N32 advertises
+    wake_policy_radio_name(name, "PhotoFrame - DAFC8", true);
+    EXPECT_STREQ(name, "PF-DAFC8");
+    wake_policy_radio_name(name, "PhotoFrame - DAFC8", false);
+    EXPECT_STREQ(name, "Frame DAFC8");
 }

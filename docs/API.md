@@ -180,7 +180,8 @@ when the frame sleeps, and take it from here only: the `bt_wake_*` fields in
 ```json
 "bt_wake": {
   "mode": "pulse",
-  "mac": "AA:BB:CC:DD:EE:FF"
+  "mac": "AA:BB:CC:DD:EE:FF",
+  "name": "Frame DAFC8"
 }
 ```
 
@@ -188,7 +189,11 @@ when the frame sleeps, and take it from here only: the `bt_wake_*` fields in
   100 ms later to BLE service `F000`, characteristic `F001`. For `link`,
   connect briefly (about 200 ms) and disconnect without writing. Don't wake a
   frame whose mode you don't know.
-- `mac` is the radio's address, empty if the owner entered none.
+- `mac` is the radio's address. It is empty if the owner entered none, and
+  absent if the frame couldn't read it: keep the one you know.
+- `name` is what a built-in radio advertises once the frame is set up. iOS and
+  macOS never show an app a radio's address, so there it is the way to find
+  the radio. Absent if unknown, as for wired modules.
 
 `last_crash` is `null` until the frame recovers from a crash, then describes
 the newest one (see [Decoding a crash report](DEV.md#decoding-a-crash-report)):
@@ -455,7 +460,8 @@ Get current device configuration.
   - `bt_wake_builtin` is read-only and present only for an integrated radio.
     When true, hide the module and wiring choices. The Gen 1 Canvas has a
     single dedicated active-low input and accepts only `pulse` mode, so
-    `bt_wake_mode` is absent.
+    `bt_wake_mode` is absent. The Gen 2 Canvas has nothing to configure and
+    reports none of these fields.
   - `bt_wake_enabled` is a boolean, initially false.
   - `bt_wake_gpio` defaults to the first entry in `bt_wake_pins`.
   - `bt_wake_mode` is the module's kind: `pulse` (default, XY-MBO26A) or
