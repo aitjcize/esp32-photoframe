@@ -67,12 +67,16 @@ set(SOURCES
     "wifi_mode.c"
     "wifi_store.c"
     "wifi_provisioning.c"
+    "setup_ble.c"
+    "setup_commands.c"
+    "setup_transfer.c"
     "wifi_retry_policy.c"
 )
 
 set(INCLUDE_DIRS ".")
 
 set(PRIV_REQUIRES
+    bt
     app_update
     board_hal
     espressif__qrcode

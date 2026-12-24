@@ -35,6 +35,9 @@ class SetupSplashTest(unittest.TestCase):
                 svg,
                 board,
             )
+            # The code sets the frame up over WiFi and over Bluetooth
+            self.assertIn(">Scan to connect<", svg)
+            self.assertNotIn("WiFi", svg.split("<svg", 1)[1].split("QR code -->")[-1])
 
 
 class HotspotCompleteTest(unittest.TestCase):

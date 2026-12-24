@@ -181,7 +181,7 @@ def generate_splash_svg(width: int, height: int, wake_key: str) -> tuple:
         rx="4" fill="white"/>
   <text x="{wifi_placeholder_x + wifi_placeholder_size / 2}" y="{label_y}"
         text-anchor="middle" font-family="sans-serif" font-size="{label_size}"
-        fill="#f0e4d0" fill-opacity="0.8">Scan to connect WiFi</text>
+        fill="#f0e4d0" fill-opacity="0.8">Scan to connect</text>
 
   <!-- App download QR code -->
   <rect x="{int(app_qr_x) - 4}" y="{int(qr_y) - 4}"
@@ -195,7 +195,7 @@ def generate_splash_svg(width: int, height: int, wake_key: str) -> tuple:
         fill="#f0e4d0" fill-opacity="0.8">Scan to download app</text>
 
   <text x="{width / 2}" y="{hint_y}" text-anchor="middle" font-family="sans-serif"
-        font-size="{hint_size}" fill="#f4c896">WiFi not found? Press {wake_key_phrase(wake_key)} to wake the frame.</text>
+        font-size="{hint_size}" fill="#f4c896">Frame not found? Press {wake_key_phrase(wake_key)} to wake the frame.</text>
 
 </svg>"""
     return svg, wifi_placeholder_x, wifi_placeholder_y, wifi_placeholder_size

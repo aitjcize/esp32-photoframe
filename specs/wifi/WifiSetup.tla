@@ -1,7 +1,7 @@
 ------------------------------ MODULE WifiSetup ------------------------------
 (* Wi-Fi setup and the STA / hotspot modes, as the NVS keys hold them across
    restarts and power loss: the boot's choice (main/main.c), the setup AP and
-   its /save (main/wifi_provisioning.c), the wake-key hold, wifi.txt on the
+   its HTTP and BLE saves (main/wifi_provisioning.c), the wake-key hold, wifi.txt on the
    SD card, the mode switch (wifi_mode_handler in main/http_server.c) and the
    credential change in main/config_apply.c, with the writes of
    main/wifi_store.c and config_manager_set_wifi_credentials. Each NVS key is one write, in the C's order; power can
@@ -238,7 +238,8 @@ Act == /\ pc \in {"setup", "sta", "hotspot"}
        /\ acts < MaxActs
        /\ acts' = acts + 1
 
-\* /save with a network: tested, saved, mode STA
+\* HTTP /save and authenticated BLE saves share one task and save_form.
+\* With a network: tested, saved, mode STA
 SetupSaveSta(p) ==
     /\ Act /\ pc = "setup"
     /\ hq' = SaveCreds(p) \o <<W("mode", "sta")>>

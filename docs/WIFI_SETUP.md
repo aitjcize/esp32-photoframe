@@ -10,14 +10,24 @@ can also join **5 GHz** networks.
 1. Install the ESP Frame app:
    - **iOS**: [App Store](https://apps.apple.com/tw/app/esp-frame/id6762510995?l=en-GB)
    - **Android**: [Google Play](https://play.google.com/store/apps/details?id=com.aitjcize.espframe) (free); for early access to new features, join the [beta testers Google Group](https://groups.google.com/g/esp32-photoframe-app-testers)
-2. Tap **+** on the home screen.
-3. Join the frame's setup hotspot by scanning the QR code on its screen: in the
-   app on Android, with the Camera app on iOS. The app then guides you through
-   picking your network.
+2. Tap **+** on the home screen and allow Bluetooth access. If the app
+   finds the same frame over WiFi and Bluetooth, it lists it once and
+   prefers Bluetooth.
+3. Select the frame and scan its **Scan to connect WiFi** code in ESP Frame.
+   Bluetooth setup uses this code to authenticate and encrypt the exchange.
+   Your phone can stay on its WiFi network.
+4. Pick your network and enter the password, or choose **Hotspot** to keep
+   the frame's own network. The frame tests your network before saving.
+
+Bluetooth setup is available only while the frame is in setup mode. It uses
+the onboard radio and needs no Bluetooth wake module. To use the setup
+hotspot instead, choose **Use WiFi hotspot instead** or skip Bluetooth
+access. Android lists setup hotspots. On iOS, scan the code with Camera,
+join the hotspot, then return to ESP Frame.
 
 ## Setup hotspot and browser
 
-1. The frame's hotspot is named after it, e.g. `PhotoFrame - A1B2C3` (the
+1. The frame's hotspot is named after it, e.g. `PhotoFrame - A1B2C` (the
    suffix comes from the frame's MAC address). It is password-protected, with a
    random password, so a look-alike hotspot nearby can't be the one you send
    your WiFi password to. The password stays the same until setup finishes, or

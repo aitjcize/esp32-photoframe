@@ -19,6 +19,7 @@
 #include "nvs_flash.h"
 #include "power_manager.h"
 #include "request_guard.h"
+#include "setup_ble.h"
 #include "utils.h"
 #include "wifi_manager.h"
 
@@ -203,15 +204,14 @@ static const char *auth_mode_str(wifi_auth_mode_t authmode)
     }
 }
 
-esp_err_t wifi_provisioning_scan_handler(httpd_req_t *req)
+static char *scan_json(void)
 {
     ESP_LOGI(TAG, "WiFi scan requested");
 
 #define MAX_SCAN_RESULTS 20
     wifi_ap_record_t *ap_records = malloc(sizeof(wifi_ap_record_t) * MAX_SCAN_RESULTS);
     if (!ap_records) {
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
-        return ESP_FAIL;
+        return NULL;
     }
 
     int count = wifi_manager_scan(ap_records, MAX_SCAN_RESULTS);
@@ -219,7 +219,7 @@ esp_err_t wifi_provisioning_scan_handler(httpd_req_t *req)
     // Deduplicate by SSID in place, keeping the strongest; skip hidden networks
     int unique_count = 0;
     for (int i = 0; i < count; i++) {
-        if (ap_records[i].ssid[0] == '\0') {
+        if (!setup_ssid_visible(ap_records[i].ssid)) {
             continue;
         }
 
@@ -268,6 +268,13 @@ esp_err_t wifi_provisioning_scan_handler(httpd_req_t *req)
     free(ap_records);
     char *json = list ? cJSON_PrintUnformatted(list) : NULL;
     cJSON_Delete(list);
+    ESP_LOGI(TAG, "WiFi scan returned %d unique networks", unique_count);
+    return json;
+}
+
+esp_err_t wifi_provisioning_scan_handler(httpd_req_t *req)
+{
+    char *json = scan_json();
     if (!json) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
         return ESP_FAIL;
@@ -277,7 +284,6 @@ esp_err_t wifi_provisioning_scan_handler(httpd_req_t *req)
     httpd_resp_sendstr(req, json);
     free(json);
 
-    ESP_LOGI(TAG, "WiFi scan returned %d unique networks", unique_count);
     return ESP_OK;
 }
 
@@ -317,12 +323,11 @@ static bool get_form_field(const char *buf, const char *key, char *out, size_t o
 
 // Current name and network settings, to prefill setup reopened with the wake key
 // (no password)
-static esp_err_t provision_info_handler(httpd_req_t *req)
+static char *info_json(void)
 {
     cJSON *info = cJSON_CreateObject();
     if (!info) {
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
-        return ESP_FAIL;
+        return NULL;
     }
     const char *name = config_manager_get_device_name();
     cJSON_AddStringToObject(info, "device_name", name && name[0] ? name : DEFAULT_DEVICE_NAME);
@@ -338,6 +343,12 @@ static esp_err_t provision_info_handler(httpd_req_t *req)
     cJSON_AddStringToObject(info, "hotspot_ssid", get_setup_ap_ssid());
     char *json = cJSON_PrintUnformatted(info);
     cJSON_Delete(info);
+    return json;
+}
+
+static esp_err_t provision_info_handler(httpd_req_t *req)
+{
+    char *json = info_json();
     if (!json) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
         return ESP_FAIL;
@@ -398,6 +409,117 @@ static bool get_header(httpd_req_t *req, const char *name, char *out, size_t siz
     return len > 0 && len < size && httpd_req_get_hdr_value_str(req, name, out, size) == ESP_OK;
 }
 
+static save_result_t save_form(const char *buf, const char **error)
+{
+    char ssid[WIFI_SSID_MAX_LEN] = {0};
+    char password[WIFI_PASS_MAX_LEN] = {0};
+    char device_name[DEVICE_NAME_MAX_LEN] = {0};
+
+    get_form_field(buf, "deviceName", device_name, sizeof(device_name));
+
+    // Without a name, keep the current one so reopened setup doesn't change
+    // the frame's .local name; on a first setup that's the default
+    if (strlen(device_name) == 0) {
+        const char *current = config_manager_get_device_name();
+        strncpy(device_name, current && current[0] ? current : DEFAULT_DEVICE_NAME,
+                DEVICE_NAME_MAX_LEN - 1);
+        device_name[DEVICE_NAME_MAX_LEN - 1] = '\0';
+    }
+
+    // The standalone hotspot (#90) joins no network, so there's nothing to test;
+    // the frame restarts into it
+    char mode_str[16] = {0};
+    wifi_op_mode_t mode = WIFI_OP_MODE_STA;
+    if (get_form_field(buf, "mode", mode_str, sizeof(mode_str)) &&
+        !wifi_mode_parse(mode_str, &mode)) {
+        *error = "Unknown mode";
+        return SAVE_INVALID;
+    }
+    if (mode == WIFI_OP_MODE_HOTSPOT) {
+        config_manager_set_device_name(device_name);
+        // Keep the setup password so the phone rejoins after the restart
+        config_manager_set_hotspot_password(get_setup_ap_password());
+        config_manager_set_wifi_op_mode(WIFI_OP_MODE_HOTSPOT);
+        ESP_LOGI(TAG, "Hotspot mode chosen; device name: %s", device_name);
+        return SAVE_HOTSPOT;
+    }
+
+    if (!get_form_field(buf, "ssid", ssid, sizeof(ssid)) || ssid[0] == '\0') {
+        *error = "Missing SSID";
+        return SAVE_INVALID;
+    }
+    get_form_field(buf, "password", password, sizeof(password));
+
+    // Optional static IP and DNS (#43), applied before the connection test. A
+    // save without ipMode=static resets to DHCP, recovering a broken config.
+    char ip_mode_str[8] = {0};
+    char field_ip[IP_ADDR_STR_MAX_LEN] = {0};
+    char field_mask[IP_ADDR_STR_MAX_LEN] = {0};
+    char field_gw[IP_ADDR_STR_MAX_LEN] = {0};
+    char field_dns[IP_ADDR_STR_MAX_LEN] = {0};
+    get_form_field(buf, "ipMode", ip_mode_str, sizeof(ip_mode_str));
+    bool want_static = (strcmp(ip_mode_str, "static") == 0);
+    if (want_static) {
+        esp_ip4_addr_t parsed;
+        if (!get_form_field(buf, "staticIp", field_ip, sizeof(field_ip)) ||
+            esp_netif_str_to_ip4(field_ip, &parsed) != ESP_OK ||
+            !get_form_field(buf, "staticNetmask", field_mask, sizeof(field_mask)) ||
+            esp_netif_str_to_ip4(field_mask, &parsed) != ESP_OK ||
+            !get_form_field(buf, "staticGateway", field_gw, sizeof(field_gw)) ||
+            esp_netif_str_to_ip4(field_gw, &parsed) != ESP_OK) {
+            *error =
+                "Invalid static IP configuration (IP, netmask and gateway must be "
+                "valid IPv4 addresses)";
+            return SAVE_INVALID;
+        }
+    }
+    if (get_form_field(buf, "dnsServer", field_dns, sizeof(field_dns)) && field_dns[0] != '\0') {
+        esp_ip4_addr_t parsed;
+        if (esp_netif_str_to_ip4(field_dns, &parsed) != ESP_OK) {
+            *error = "Invalid DNS server address";
+            return SAVE_INVALID;
+        }
+    }
+
+    if (want_static) {
+        config_manager_set_static_ip(field_ip);
+        config_manager_set_static_netmask(field_mask);
+        config_manager_set_static_gateway(field_gw);
+        config_manager_set_ip_mode(IP_MODE_STATIC);
+    } else {
+        config_manager_set_ip_mode(IP_MODE_DHCP);
+    }
+    config_manager_set_dns_server(field_dns);
+
+    ESP_LOGI(TAG, "Received WiFi credentials - SSID: %s", ssid);
+    ESP_LOGI(TAG, "Device name: %s", device_name);
+
+    if (!wifi_provisioning_test_sta(ssid, password)) {
+        return SAVE_CONNECTION_FAILED;
+    }
+
+    ESP_LOGI(TAG, "WiFi connection successful! Saving credentials...");
+
+    esp_err_t err = wifi_manager_save_credentials(ssid, password);
+    if (err != ESP_OK) {
+        return SAVE_STORAGE_FAILED;
+    }
+
+    config_manager_set_device_name(device_name);
+    ESP_LOGI(TAG, "Device name saved: %s", device_name);
+    config_manager_set_wifi_op_mode(WIFI_OP_MODE_STA);
+
+    return SAVE_STA;
+}
+
+static const setup_actions_t actions = {
+    .provisioned = wifi_provisioning_is_provisioned,
+    .keep_alive = power_manager_reset_sleep_timer,
+    .info = info_json,
+    .scan = scan_json,
+    .save = save_form,
+};
+
 static esp_err_t provision_save_handler(httpd_req_t *req)
 {
     // Only the setup page itself or a non-browser client (the app) may set the
@@ -420,94 +542,24 @@ static esp_err_t provision_save_handler(httpd_req_t *req)
     }
     buf[ret] = '\0';
 
-    char ssid[WIFI_SSID_MAX_LEN] = {0};
-    char password[WIFI_PASS_MAX_LEN] = {0};
-    char device_name[DEVICE_NAME_MAX_LEN] = {0};
-
-    get_form_field(buf, "deviceName", device_name, sizeof(device_name));
-
-    // Without a name, keep the current one so reopened setup doesn't change
-    // the frame's .local name; on a first setup that's the default
-    if (strlen(device_name) == 0) {
-        const char *current = config_manager_get_device_name();
-        strncpy(device_name, current && current[0] ? current : DEFAULT_DEVICE_NAME,
-                DEVICE_NAME_MAX_LEN - 1);
-        device_name[DEVICE_NAME_MAX_LEN - 1] = '\0';
-    }
-
-    // The standalone hotspot (#90) joins no network, so there's nothing to test;
-    // the frame restarts into it
-    char mode_str[16] = {0};
-    wifi_op_mode_t mode = WIFI_OP_MODE_STA;
-    if (get_form_field(buf, "mode", mode_str, sizeof(mode_str)) &&
-        !wifi_mode_parse(mode_str, &mode)) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unknown mode");
+    const char *error;
+    save_result_t result = setup_save(&actions, buf, &error);
+    if (result == SAVE_INVALID) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, error);
         return ESP_FAIL;
     }
-    if (mode == WIFI_OP_MODE_HOTSPOT) {
-        config_manager_set_device_name(device_name);
-        // Keep the setup password so the phone rejoins after the restart
-        config_manager_set_hotspot_password(get_setup_ap_password());
-        config_manager_set_wifi_op_mode(WIFI_OP_MODE_HOTSPOT);
-        ESP_LOGI(TAG, "Hotspot mode chosen; device name: %s", device_name);
+    if (result == SAVE_STORAGE_FAILED) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to save credentials");
+        return ESP_FAIL;
+    }
+    if (result == SAVE_HOTSPOT) {
         const char *response =
             "<html><body><h1>Hotspot Mode Set!</h1>"
             "<p>Device will restart in 3 seconds...</p></body></html>";
         httpd_resp_send(req, response, strlen(response));
         return ESP_OK;
     }
-
-    if (!get_form_field(buf, "ssid", ssid, sizeof(ssid)) || ssid[0] == '\0') {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing SSID");
-        return ESP_FAIL;
-    }
-    get_form_field(buf, "password", password, sizeof(password));
-
-    // Optional static IP and DNS (#43), applied before the connection test. A
-    // save without ipMode=static resets to DHCP, recovering a broken config.
-    char ip_mode_str[8] = {0};
-    char field_ip[IP_ADDR_STR_MAX_LEN] = {0};
-    char field_mask[IP_ADDR_STR_MAX_LEN] = {0};
-    char field_gw[IP_ADDR_STR_MAX_LEN] = {0};
-    char field_dns[IP_ADDR_STR_MAX_LEN] = {0};
-    get_form_field(buf, "ipMode", ip_mode_str, sizeof(ip_mode_str));
-    bool want_static = (strcmp(ip_mode_str, "static") == 0);
-    if (want_static) {
-        esp_ip4_addr_t parsed;
-        if (!get_form_field(buf, "staticIp", field_ip, sizeof(field_ip)) ||
-            esp_netif_str_to_ip4(field_ip, &parsed) != ESP_OK ||
-            !get_form_field(buf, "staticNetmask", field_mask, sizeof(field_mask)) ||
-            esp_netif_str_to_ip4(field_mask, &parsed) != ESP_OK ||
-            !get_form_field(buf, "staticGateway", field_gw, sizeof(field_gw)) ||
-            esp_netif_str_to_ip4(field_gw, &parsed) != ESP_OK) {
-            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                                "Invalid static IP configuration (IP, netmask and gateway must be "
-                                "valid IPv4 addresses)");
-            return ESP_FAIL;
-        }
-    }
-    if (get_form_field(buf, "dnsServer", field_dns, sizeof(field_dns)) && field_dns[0] != '\0') {
-        esp_ip4_addr_t parsed;
-        if (esp_netif_str_to_ip4(field_dns, &parsed) != ESP_OK) {
-            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid DNS server address");
-            return ESP_FAIL;
-        }
-    }
-
-    if (want_static) {
-        config_manager_set_static_ip(field_ip);
-        config_manager_set_static_netmask(field_mask);
-        config_manager_set_static_gateway(field_gw);
-        config_manager_set_ip_mode(IP_MODE_STATIC);
-    } else {
-        config_manager_set_ip_mode(IP_MODE_DHCP);
-    }
-    config_manager_set_dns_server(field_dns);
-
-    ESP_LOGI(TAG, "Received WiFi credentials - SSID: %s", ssid);
-    ESP_LOGI(TAG, "Device name: %s", device_name);
-
-    if (!wifi_provisioning_test_sta(ssid, password)) {
+    if (result == SAVE_CONNECTION_FAILED) {
         const char *error_response =
             "<html><body><h1>WiFi Connection Failed</h1>"
             "<p>Could not connect to the WiFi network. Please check your credentials and try "
@@ -524,18 +576,6 @@ static esp_err_t provision_save_handler(httpd_req_t *req)
         httpd_resp_send(req, error_response, strlen(error_response));
         return ESP_FAIL;
     }
-
-    ESP_LOGI(TAG, "WiFi connection successful! Saving credentials...");
-
-    esp_err_t err = wifi_manager_save_credentials(ssid, password);
-    if (err != ESP_OK) {
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to save credentials");
-        return ESP_FAIL;
-    }
-
-    config_manager_set_device_name(device_name);
-    ESP_LOGI(TAG, "Device name saved: %s", device_name);
-    config_manager_set_wifi_op_mode(WIFI_OP_MODE_STA);
 
     const char *response =
         "<html><body><h1>WiFi Configured!</h1>"
@@ -622,6 +662,7 @@ esp_err_t wifi_provisioning_start_ap(void)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.max_uri_handlers = 20;
+    config.stack_size = 8192;
 
     if (httpd_start(&provisioning_server, &config) == ESP_OK) {
         // The Vue router handles /provision
@@ -709,6 +750,8 @@ esp_err_t wifi_provisioning_start_ap(void)
         // Catch-all for unmatched URLs
         httpd_register_err_handler(provisioning_server, HTTPD_404_NOT_FOUND,
                                    captive_portal_error_handler);
+        setup_ble_start(provisioning_server, get_setup_ap_ssid(), get_setup_ap_password(),
+                        &actions);
     }
 
     dns_server_start();
@@ -746,6 +789,7 @@ esp_err_t wifi_provisioning_start_hotspot(bool *new_password)
 
 esp_err_t wifi_provisioning_stop_ap(void)
 {
+    setup_ble_stop();
     dns_server_stop();
 
     if (provisioning_server) {

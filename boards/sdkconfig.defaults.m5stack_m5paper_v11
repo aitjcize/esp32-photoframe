@@ -41,3 +41,6 @@ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160=y
 # The console is a UART (USB-serial bridge on the board) — this chip has no
 # USB-Serial-JTAG peripheral.
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+
+# The classic ESP32 has limited IRAM for the WiFi and BLE controllers.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y

@@ -16,6 +16,7 @@
 #include "display_manager.h"
 #include "driver/gpio.h"
 #include "esp_app_desc.h"
+#include "esp_bt.h"
 #include "esp_heap_caps.h"
 #include "esp_littlefs.h"
 #include "esp_log.h"
@@ -707,6 +708,12 @@ void app_main(void)
     // Debug-log capture starts before the RTC init so the log covers the RTC
     // path and the wake decision (#105). None of this needs the RTC or rail delay.
     ESP_ERROR_CHECK(config_manager_init());
+    // Reopening setup always reboots. Give the controller RAM back to WiFi
+    // on configured boots, including scheduled wakes and standalone hotspot.
+    bool provisioned = wifi_provisioning_is_provisioned();
+    if (provisioned) {
+        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_bt_mem_release(ESP_BT_MODE_BTDM));
+    }
     tailscale_boot();
 
     debug_log_init();
@@ -843,7 +850,7 @@ void app_main(void)
     ESP_ERROR_CHECK(wifi_manager_init());
     ESP_ERROR_CHECK(wifi_provisioning_init());
 
-    if (!wifi_provisioning_is_provisioned()) {
+    if (!provisioned) {
         bool creds_loaded = false;
 
         char sd_ssid[WIFI_SSID_MAX_LEN] = {0};
