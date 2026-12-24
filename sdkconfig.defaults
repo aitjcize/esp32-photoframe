@@ -79,9 +79,9 @@ CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
 
 # mbedTLS - Keep peer certificate for trust-cert endpoint
 CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE=y
-# TLS may use PSRAM. With Tailscale running, internal RAM has no room left for
-# another connection's 16 KB receive buffer.
-CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y
+# TLS lives in PSRAM. In internal RAM, Tailscale's connections left Wi-Fi less
+# than 1 KB and it dropped packets.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 
 # cJSON parses recursively, about 64 bytes of stack per level: at the default
 # 1000 levels a request body of nested brackets overflowed the HTTP server's

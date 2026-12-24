@@ -167,10 +167,10 @@ class Tailscale(unittest.TestCase):
         self.assertIn("CONFIG_ESP_NETIF_BRIDGE_EN=y", settings("esp32s3"))
         self.assertEqual(settings("esp32c5"), settings("esp32s3"))
 
-    def test_tls_may_use_psram_on_every_board(self):
-        """Internal RAM can't hold another connection next to the client."""
+    def test_tls_uses_psram_on_every_board(self):
+        """Internal RAM can't hold TLS next to the Tailscale client."""
         root = Path(boards.__file__).resolve().parent.parent
-        setting = "CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y"
+        setting = "CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y"
         self.assertIn(setting, (root / "sdkconfig.defaults").read_text().splitlines())
         overrides = [
             *root.glob("sdkconfig.defaults.*"),
