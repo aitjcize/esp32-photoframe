@@ -169,7 +169,8 @@ static bool refuse_foreign_request(httpd_req_t *req)
         size_t own_count = hostname_own_names(device_name ? device_name : "", DEFAULT_DEVICE_NAME,
                                               mdns_name, dhcp_name, sizeof(mdns_name));
         const char *own[] = {mdns_name, dhcp_name};
-        if (!request_guard_host_allowed(host, own, own_count)) {
+        if (!request_guard_host_allowed(host, own, own_count) &&
+            !request_guard_tailnet_host(host)) {
             ESP_LOGW(TAG, "Refused a request addressed to another host name");
             httpd_resp_set_status(req, "403 Forbidden");
             httpd_resp_set_type(req, "application/json");
@@ -2431,7 +2432,7 @@ static esp_err_t tailscale_handler(httpd_req_t *req)
     if (err == ESP_ERR_INVALID_ARG) {
         send_json_error(req, "400 Bad Request", "Expected enable, disable or forget");
     } else if (err == ESP_ERR_INVALID_STATE) {
-        send_json_error(req, "409 Conflict", "Check the device password, WiFi mode and identity");
+        send_json_error(req, "409 Conflict", "Check the WiFi mode and identity");
     } else if (err != ESP_OK) {
         send_json_error(req, "500 Internal Server Error", "Could not save Tailscale settings");
     } else {

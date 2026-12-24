@@ -25,6 +25,10 @@ frame_route_t tailscale_route(const char *url);
 // Only online notifications can wait for a session. Updates and sleep are best effort.
 frame_route_t tailscale_ha_route(const char *url, const char *state);
 struct ifreq *tailscale_interface(frame_route_t route);
+// Looks up a device's full tailnet name (*.ts.net). False leaves the name to
+// DNS. True with *ip 0 means no such device, and DNS must not be asked. The
+// address is in host byte order.
+bool tailscale_resolve(const char *name, uint32_t *ip);
 
 // After opt-in, a redirect must never move a request across tunnel boundaries.
 typedef struct {

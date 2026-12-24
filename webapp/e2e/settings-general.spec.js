@@ -383,11 +383,6 @@ test("Tailscale enrollment stays outside generic settings @mock", async ({ page,
     }
     return route.fulfill({ json: { state, login_url: "https://login.tailscale.com/a/example" } });
   });
-  await page.route("**/api/config", async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    await route.fulfill({ response, json: { ...json, http_auth_enabled: true } });
-  });
   await openApp(page);
   await openNetwork(page);
   await page.getByRole("button", { name: "Enable Tailscale" }).click();

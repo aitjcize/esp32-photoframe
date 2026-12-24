@@ -8,16 +8,10 @@ const error = ref("");
 const action = ref("");
 const busy = ref(false);
 const restarting = ref(false);
-const canEnable = computed(
-  () =>
-    settings.deviceSettings.httpAuthWasEnabled &&
-    settings.deviceSettings.httpAuthEnabled &&
-    settings.deviceSettings.wifiMode !== "hotspot"
-);
+const canEnable = computed(() => settings.deviceSettings.wifiMode !== "hotspot");
 const messages = {
   off: "Off",
-  paused: "Paused. Check your home WiFi and device password.",
-  restart: "Restart the frame to connect.",
+  paused: "Paused. Join home WiFi to connect.",
   waiting: "Waiting for WiFi…",
   connecting: "Connecting…",
   login: "Sign in to add this frame to your tailnet.",
@@ -102,8 +96,10 @@ onUnmounted(() => {
   <section class="mt-5" aria-label="Tailscale">
     <div class="text-subtitle-1 font-weight-medium">Tailscale (experimental)</div>
     <div class="text-body-2 text-medium-emphasis">
-      Access this frame while awake or fetch photos using your server’s Tailscale IPv4 address.
-      Extra connections use more battery. Only set this up on a trusted network.
+      Access this frame while awake or fetch photos using your server’s full Tailscale name (ending
+      in .ts.net) or IPv4 address. Everyone on your tailnet can open its settings unless you set a
+      device password above. Extra connections use more battery. Only set this up on a trusted
+      network.
     </div>
     <div v-if="restarting" class="mt-2" role="status">
       Restarting… If you lose access, reconnect over local WiFi.
@@ -111,7 +107,7 @@ onUnmounted(() => {
     <template v-else-if="status">
       <div class="mt-2" role="status">{{ messages[status.state] }} {{ status.ip }}</div>
       <div v-if="status.state === 'off' && !canEnable" class="text-body-2">
-        Join home WiFi and save a device password above before enabling Tailscale.
+        Join home WiFi before enabling Tailscale.
       </div>
       <v-btn
         v-if="login"

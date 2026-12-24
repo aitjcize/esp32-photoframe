@@ -1,6 +1,10 @@
 #include <strings.h>
 
 #include "esp_http_client.h"
+#include "lwip/api.h"
+#include "lwip/inet.h"
+#include "lwip/ip_addr.h"
+#include "sdkconfig.h"
 #include "tailscale.h"
 
 void tailscale_redirect_event(tailscale_redirect_t *redirect, esp_http_client_event_t *event)
@@ -22,12 +26,20 @@ void tailscale_redirect_event(tailscale_redirect_t *redirect, esp_http_client_ev
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "lwip/inet.h"
 #include "lwip/netif.h"
 #include "lwip/sockets.h"
 #include "lwip/tcpip.h"
 #include "microlink_internal.h"
 #include "tailscale_platform.h"
+
+// ESP-IDF would take wg0's WireGuard device for an esp_netif and crash
+#if !LWIP_ESP_NETIF_DATA
+#error "Tailscale needs CONFIG_ESP_NETIF_BRIDGE_EN (rebuild with --fullclean)"
+#endif
+
+#ifndef CONFIG_LWIP_HOOK_NETCONN_EXT_RESOLVE_CUSTOM
+#error "Tailscale names need CONFIG_LWIP_HOOK_NETCONN_EXT_RESOLVE_CUSTOM (rebuild with --fullclean)"
+#endif
 
 // Mirror MicroLink 2.3.0's ml_tcp.c without opening a second TCP connection.
 // Only the WG manager task may initiate the handshake.
@@ -85,5 +97,26 @@ struct ifreq *tailscale_interface(frame_route_t route)
 struct ifreq *tailscale_interface(frame_route_t route)
 {
     return NULL;
+}
+#endif
+
+#ifdef CONFIG_LWIP_HOOK_NETCONN_EXT_RESOLVE_CUSTOM
+// lwIP asks this before DNS
+int lwip_hook_netconn_external_resolve(const char *name, ip_addr_t *addr, u8_t addrtype, err_t *err)
+{
+    uint32_t ip;
+    if (!tailscale_resolve(name, &ip)) {
+        return 0;
+    }
+    // A device is briefly missing while the client updates it
+    for (int i = 0; !ip && i < 3; i++) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+        tailscale_resolve(name, &ip);
+    }
+    *err = ip && addrtype != NETCONN_DNS_IPV6 ? ERR_OK : ERR_VAL;
+    if (*err == ERR_OK) {
+        ip_addr_set_ip4_u32(addr, htonl(ip));
+    }
+    return 1;
 }
 #endif

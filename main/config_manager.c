@@ -95,7 +95,6 @@ static char http_password[HTTP_PASSWORD_MAX_LEN] = {0};
 
 // Tailscale
 static tailscale_mode_t tailscale_mode;
-static bool tailscale_password_required;
 
 // Home Assistant
 static char ha_url[HA_URL_MAX_LEN] = {0};
@@ -584,7 +583,6 @@ esp_err_t config_manager_init(void)
     bt_wake = (bt_wake_config_t){.gpio = pin_count ? gpios[0] : -1};
     nvs_handle_t nvs_handle;
     tailscale_mode = TAILSCALE_OFF;
-    tailscale_password_required = false;
     display_orientation = BOARD_HAL_DEFAULT_ORIENTATION;
     esp_err_t open_err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs_handle);
     bool orientation_unset = open_err == ESP_ERR_NVS_NOT_FOUND;
@@ -715,7 +713,6 @@ esp_err_t config_manager_init(void)
                                      stored_tailscale <= TAILSCALE_DISCONNECTED
                                  ? (tailscale_mode_t) stored_tailscale
                                  : TAILSCALE_UNREADABLE;
-            tailscale_password_required = tailscale_mode == TAILSCALE_ON;
         }
 
         // Home Assistant
@@ -1324,9 +1321,6 @@ esp_err_t config_manager_set_http_password(const char *password)
     if (password == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (!password[0] && tailscale_password_required) {
-        return ESP_ERR_INVALID_STATE;
-    }
     if (strlen(password) >= HTTP_PASSWORD_MAX_LEN) {
         return ESP_ERR_INVALID_SIZE;
     }
@@ -1376,8 +1370,8 @@ esp_err_t config_manager_set_tailscale(tailscale_mode_t mode)
     if (tailscale_mode == TAILSCALE_UNREADABLE && mode != TAILSCALE_FORGET) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (mode == TAILSCALE_ON && (!http_password[0] || wifi_op_mode != WIFI_OP_MODE_STA ||
-                                 tailscale_mode == TAILSCALE_FORGET)) {
+    if (mode == TAILSCALE_ON &&
+        (wifi_op_mode != WIFI_OP_MODE_STA || tailscale_mode == TAILSCALE_FORGET)) {
         return ESP_ERR_INVALID_STATE;
     }
     nvs_handle_t h;
@@ -1391,10 +1385,6 @@ esp_err_t config_manager_set_tailscale(tailscale_mode_t mode)
     }
     if (err == ESP_OK) {
         tailscale_mode = mode;
-        // Disabling doesn't tear down a running tunnel until the reboot.
-        if (mode == TAILSCALE_ON) {
-            tailscale_password_required = true;
-        }
     }
     return err;
 }

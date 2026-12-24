@@ -5,3 +5,9 @@ CONFIG_ML_NVS_MAX_PEERS=16
 CONFIG_ML_PACKET_FILTER_ENFORCE=y
 CONFIG_ML_DERP_VERIFY_CERT=y
 CONFIG_ML_ENABLE_CONFIG_HTTPD=n
+
+# Tailscale's network interface keeps its own data where ESP-IDF looks for an
+# esp_netif, and crashes the frame. The bridge moves ESP-IDF's to another field.
+CONFIG_ESP_NETIF_BRIDGE_EN=y
+# Tailnet names are looked up in tailscale_platform.c, before DNS
+CONFIG_LWIP_HOOK_NETCONN_EXT_RESOLVE_CUSTOM=y

@@ -137,8 +137,10 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
         .event_handler = ha_http_event_handler,
         .user_data = &rb,
     };
-    config.crt_bundle_attach =
-        ha_needs_verified_tls(ha_url) ? esp_crt_bundle_attach : cert_pin_accept_any;
+    // Tailscale has already authenticated the device at the other end
+    config.crt_bundle_attach = route != ROUTE_TAILSCALE && ha_needs_verified_tls(ha_url)
+                                   ? esp_crt_bundle_attach
+                                   : cert_pin_accept_any;
 
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (client == NULL) {

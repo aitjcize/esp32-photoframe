@@ -540,16 +540,15 @@ in that mode), or 400 with `{"error": "..."}` when the network can't be joined.
 
 Available when `GET /api/system-info` includes `tailscale_supported: true` (ESP32-S3 boards and the Bloomin8 Gen 2).
 The response includes `state` and `can_forget`. Possible states are `off`,
-`paused` (hotspot or missing password), `waiting` (WiFi), `connecting`,
-`login`, `connected`, `restart` (needs one to connect), `error` and
+`paused` (hotspot), `waiting` (WiFi), `connecting`,
+`login`, `connected`, `error` and
 `erase_failed`. A connected frame includes its IPv4 address in `ip`. During enrollment, open `login_url` in a trusted
 browser. Never log or cache this temporary URL.
 
 ### `PUT /api/tailscale`
 
 Send `{"action":"enable"}`, `{"action":"disable"}` or `{"action":"forget"}`.
-Enabling requires a saved device password and station mode. Disable before
-removing the password. Disabling keeps the identity. Forgetting removes it
+Enabling requires station mode. Disabling keeps the identity. Forgetting removes it
 locally on reboot. On a storage read or erase failure, restart or retry Forget before enabling again.
 
 Success returns `{"restart":true}`. Reconnect to check the new state.

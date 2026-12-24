@@ -34,8 +34,7 @@ static char hostname[64];
 static bool enabled(void)
 {
     return config_manager_get_tailscale() == TAILSCALE_ON &&
-           config_manager_get_wifi_op_mode() == WIFI_OP_MODE_STA &&
-           config_manager_get_http_password()[0];
+           config_manager_get_wifi_op_mode() == WIFI_OP_MODE_STA;
 }
 
 // MicroLink 2.3.0's factory reset ignores erase and commit failures. Keep
@@ -190,10 +189,7 @@ tailscale_status_t tailscale_status(void)
             status.state = "paused";
         } else if (failed) {
             status.state = "error";
-        } else if (!client) {
-            // The password came after boot, when clients are made
-            status.state = "restart";
-        } else if (!started) {
+        } else if (!client || !started) {
             status.state = "waiting";
         } else {
             microlink_state_t state = microlink_get_state(client);
@@ -225,6 +221,43 @@ tailscale_status_t tailscale_status(void)
     return status;
 }
 
+// A tailnet name whose device the client doesn't know, or not yet
+#define PEER_UNKNOWN 1U
+
+static bool is_tailnet_name(const char *host, size_t len)
+{
+    static const char suffix[] = ".ts.net";
+    const size_t n = sizeof(suffix) - 1;
+    return len > n && strncasecmp(host + len - n, suffix, n) == 0;
+}
+
+// host without its trailing dot
+static size_t name_len(const char *host)
+{
+    size_t len = strlen(host);
+    return len && host[len - 1] == '.' ? len - 1 : len;
+}
+
+bool tailscale_resolve(const char *name, uint32_t *ip)
+{
+    size_t len = name_len(name);
+    char host[256];
+    if (config_manager_get_tailscale() == TAILSCALE_OFF || !is_tailnet_name(name, len)) {
+        return false;
+    }
+    *ip = 0;
+    if (started && len < sizeof(host)) {
+        memcpy(host, name, len);
+        host[len] = 0;
+        // Read without a lock while the client may be changing its device list
+        uint32_t found = microlink_resolve(client, host);
+        *ip = found == microlink_resolve(client, host) ? found : 0;
+    }
+    return true;
+}
+
+// The tailnet IPv4 address a URL leads to, 0 for other hosts, PEER_UNKNOWN,
+// or UINT32_MAX for a host that can't be parsed
 static uint32_t destination(const char *url)
 {
     // Preserve legacy CGNAT routes until first opt-in. After that, even a
@@ -255,7 +288,11 @@ static uint32_t destination(const char *url)
     }
     memcpy(address, host, len);
     address[len] = 0;
-    uint32_t ip = ntohl(inet_addr(address));
+    uint32_t ip;
+    if (!bracketed && tailscale_resolve(address, &ip)) {
+        return ip ? ip : PEER_UNKNOWN;
+    }
+    ip = ntohl(inet_addr(address));
     if (bracketed && strchr(address, ':')) {
         struct in6_addr v6;
         if (inet_pton(AF_INET6, address, &v6) != 1) {
@@ -308,7 +345,11 @@ static frame_route_t route_for(const char *url, bool wait)
     for (;;) {
         microlink_state_t state = microlink_get_state(client);
         uint32_t ip = microlink_get_vpn_ip(client);
-        if (state == ML_STATE_CONNECTED && ip) {
+        // The device list arrives with the connection
+        if (peer == PEER_UNKNOWN) {
+            peer = destination(url);
+        }
+        if (state == ML_STATE_CONNECTED && ip && peer != PEER_UNKNOWN) {
             if (tailscale_peer_up(client, peer) && tailscale_has_interface(ip, true)) {
                 return ROUTE_TAILSCALE;
             }
@@ -342,6 +383,10 @@ bool tailscale_manage_redirects(void)
 }
 void tailscale_location(tailscale_redirect_t *redirect, const char *location) {}
 bool tailscale_needed(const char *url)
+{
+    return false;
+}
+bool tailscale_resolve(const char *name, uint32_t *ip)
 {
     return false;
 }

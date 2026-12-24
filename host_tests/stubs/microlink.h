@@ -33,3 +33,4 @@ microlink_state_t microlink_get_state(const microlink_t *client);
 uint32_t microlink_get_vpn_ip(const microlink_t *client);
 esp_err_t microlink_get_auth_url(microlink_t *client, char *buf, size_t len);
 void microlink_ip_to_str(uint32_t ip, char *buf);
+uint32_t microlink_resolve(const microlink_t *client, const char *hostname);

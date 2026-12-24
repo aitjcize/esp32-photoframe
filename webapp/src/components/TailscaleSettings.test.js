@@ -25,12 +25,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("requires a saved device password and home WiFi", async () => {
+it("requires home WiFi but no device password", async () => {
   await mount({ state: "off" });
   const device = useSettingsStore().deviceSettings;
   const enable = button("Enable Tailscale");
-  expect(enable.element.disabled).toBe(true);
-  Object.assign(device, { httpAuthEnabled: true, httpAuthWasEnabled: true, wifiMode: "hotspot" });
+  expect(device.httpAuthEnabled).toBe(false);
+  device.wifiMode = "hotspot";
   await wrapper.vm.$nextTick();
   expect(enable.element.disabled).toBe(true);
   device.wifiMode = "sta";

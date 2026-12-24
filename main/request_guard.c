@@ -103,6 +103,13 @@ bool request_guard_host_allowed(const char *host, const char *const *own_names, 
     return false;
 }
 
+bool request_guard_tailnet_host(const char *host)
+{
+    char name[HOST_MAX];
+    bool is_ipv6;
+    return host && normalize_host(host, name, sizeof(name), &is_ipv6) && ends_with(name, ".ts.net");
+}
+
 bool request_guard_origin_allowed(const char *origin, const char *host)
 {
     if (!origin) {

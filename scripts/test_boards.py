@@ -160,9 +160,11 @@ class Tailscale(unittest.TestCase):
 
         def settings(chip):
             lines = (root / f"sdkconfig.defaults.{chip}").read_text().splitlines()
-            return {line for line in lines if line.startswith("CONFIG_ML_")}
+            prefixes = ("CONFIG_ML_", "CONFIG_ESP_NETIF_", "CONFIG_LWIP_HOOK_")
+            return {line for line in lines if line.startswith(prefixes)}
 
-        self.assertTrue(settings("esp32s3"))
+        # Without it the frame crashes when the tunnel comes up
+        self.assertIn("CONFIG_ESP_NETIF_BRIDGE_EN=y", settings("esp32s3"))
         self.assertEqual(settings("esp32c5"), settings("esp32s3"))
 
 

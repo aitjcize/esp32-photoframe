@@ -1226,14 +1226,13 @@ TEST_F(ConfigApplyTest, DevicePasswordFromTheOwner)
     EXPECT_STREQ(config_manager_get_http_password(), "");
 }
 
-TEST_F(ConfigApplyTest, TailscaleIsOwnerOnlyAndKeepsThePassword)
+TEST_F(ConfigApplyTest, TailscaleIsOwnerOnlyAndNeedsNoPassword)
 {
     ASSERT_EQ(Apply(R"({"http_password":"device","tailscale":true})"), ESP_OK);
     EXPECT_EQ(config_manager_get_tailscale(), TAILSCALE_OFF);
     ASSERT_EQ(config_manager_set_tailscale(TAILSCALE_ON), ESP_OK);
-    EXPECT_EQ(Apply(R"({"http_password":"","tailscale":false})"), ESP_FAIL);
-    EXPECT_NE(ConfigError().find("Tailscale"), std::string::npos);
-    EXPECT_STREQ(config_manager_get_http_password(), "device");
+    EXPECT_EQ(Apply(R"({"http_password":"","tailscale":false})"), ESP_OK);
+    EXPECT_STREQ(config_manager_get_http_password(), "");
     EXPECT_EQ(config_manager_get_tailscale(), TAILSCALE_ON);
 }
 

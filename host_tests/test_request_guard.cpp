@@ -72,3 +72,16 @@ TEST(RequestGuardOrigin, SameHostOnly)
     EXPECT_FALSE(request_guard_origin_allowed("", "photoframe.local"));
     EXPECT_FALSE(request_guard_origin_allowed("http://photoframe.local", nullptr));
 }
+
+TEST(RequestGuardTest, TailnetNamesReachTheFrameButAreNotLocal)
+{
+    EXPECT_TRUE(request_guard_tailnet_host("Frame-1.tail12345.ts.net:80"));
+    EXPECT_TRUE(request_guard_tailnet_host("frame-1.tail12345.ts.net."));
+    for (auto host : {"ts.net", "evilts.net", "frame.ts.net.example.com", "frame.local", ""}) {
+        EXPECT_FALSE(request_guard_tailnet_host(host)) << host;
+    }
+    EXPECT_FALSE(request_guard_tailnet_host(nullptr));
+    // Funnel serves one to the internet: a Home Assistant there needs its
+    // certificate checked
+    EXPECT_FALSE(host_ok("ha.tail12345.ts.net"));
+}

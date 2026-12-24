@@ -35,6 +35,12 @@
 // @param own_count  Number of entries in own_names
 bool request_guard_host_allowed(const char *host, const char *const *own_names, size_t own_count);
 
+// Whether a Host header names a device on a tailnet (*.ts.net). Only Tailscale
+// can point these anywhere, so a rebinding page can't use one. Not part of the
+// test above: Tailscale Funnel serves such a name to the whole internet, so it
+// doesn't make a Home Assistant a local one.
+bool request_guard_tailnet_host(const char *host);
+
 // Whether a state-changing request's Origin header allows it.
 //
 // @param origin  Origin header value, or NULL when the request had none

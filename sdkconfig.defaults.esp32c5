@@ -10,3 +10,21 @@ CONFIG_ML_NVS_MAX_PEERS=16
 CONFIG_ML_PACKET_FILTER_ENFORCE=y
 CONFIG_ML_DERP_VERIFY_CERT=y
 CONFIG_ML_ENABLE_CONFIG_HTTPD=n
+
+# Tailscale's network interface keeps its own data where ESP-IDF looks for an
+# esp_netif, and crashes the frame. The bridge moves ESP-IDF's to another field.
+CONFIG_ESP_NETIF_BRIDGE_EN=y
+# Tailnet names are looked up in tailscale_platform.c, before DNS
+CONFIG_LWIP_HOOK_NETCONN_EXT_RESOLVE_CUSTOM=y
+
+# TLS may use PSRAM. With Tailscale running, internal RAM has no room left for
+# the 16 KB receive buffer and the link to Tailscale's relay fails.
+CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y
+# The C5 has 128 KB less internal RAM than the S3, and code in IRAM takes from
+# it. Without these WiFi speedups, Tailscale and the update task both fit.
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+CONFIG_ESP_WIFI_EXTRA_IRAM_OPT=n
+CONFIG_ESP_WIFI_SLP_IRAM_OPT=n
+# As on the S3
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=10

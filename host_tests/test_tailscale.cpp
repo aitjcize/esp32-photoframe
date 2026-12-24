@@ -16,6 +16,9 @@ static int inits, starts;
 static int handshakes;
 static uint32_t requested, connected;
 static bool respond;
+static int lookups;
+static bool changing;
+static int64_t peers_at;
 
 bool tailscale_peer_up(microlink_t *client, uint32_t peer)
 {
@@ -69,6 +72,14 @@ void microlink_ip_to_str(uint32_t ip, char *buf)
     struct in_addr addr = {htonl(ip)};
     inet_ntop(AF_INET, &addr, buf, 16);
 }
+uint32_t microlink_resolve(const microlink_t *client, const char *hostname)
+{
+    ++lookups;
+    if (changing) {
+        return 0x64400100 + lookups;
+    }
+    return client && now >= peers_at && !strcasecmp(hostname, "nas.tail1.ts.net") ? 0x64400102 : 0;
+}
 int64_t tailscale_now_ms()
 {
     return now;
@@ -90,10 +101,10 @@ class TailscaleTest : public ::testing::Test
     void SetUp() override
     {
         fake_nvs_reset();
-        fake_nvs_put_str(NVS_NAMESPACE, NVS_HTTP_PASSWORD_KEY, "");
         fake_nvs_put_str(NVS_NAMESPACE, NVS_DEVICE_NAME_KEY, "Living Room");
         fake_nvs_put_u8(NVS_NAMESPACE, NVS_WIFI_OP_MODE_KEY, WIFI_OP_MODE_STA);
-        now = inits = starts = 0;
+        now = inits = starts = lookups = peers_at = 0;
+        changing = false;
         ready = respond = false;
         interface_present = true;
         handshakes = requested = connected = 0;
@@ -112,7 +123,6 @@ class TailscaleTest : public ::testing::Test
 
     void enable(bool scheduled = true)
     {
-        ASSERT_EQ(config_manager_set_http_password("secret"), ESP_OK);
         ASSERT_EQ(tailscale_change("enable"), ESP_OK);
         boot();
         ASSERT_EQ(inits, 1);
@@ -120,15 +130,13 @@ class TailscaleTest : public ::testing::Test
     }
 };
 
-TEST_F(TailscaleTest, OffByDefaultAndRequiresPasswordAndStation)
+TEST_F(TailscaleTest, OffByDefaultAndRequiresStation)
 {
     tailscale_start(true);
     EXPECT_STREQ(tailscale_status().state, "off");
     EXPECT_FALSE(tailscale_manage_redirects());
     EXPECT_EQ(tailscale_route(server), ROUTE_NORMAL);
-    EXPECT_EQ(tailscale_change("enable"), ESP_ERR_INVALID_STATE);
     EXPECT_EQ(tailscale_change("invalid"), ESP_ERR_INVALID_ARG);
-    EXPECT_EQ(config_manager_set_http_password("secret"), ESP_OK);
     config_manager_set_wifi_op_mode(WIFI_OP_MODE_HOTSPOT);
     EXPECT_EQ(tailscale_change("enable"), ESP_ERR_INVALID_STATE);
     fake_nvs_put_u8(NVS_NAMESPACE, NVS_TAILSCALE_KEY, TAILSCALE_ON);
@@ -141,24 +149,21 @@ TEST_F(TailscaleTest, OffByDefaultAndRequiresPasswordAndStation)
 
 TEST_F(TailscaleTest, FailedSaveDoesNotEnable)
 {
-    ASSERT_EQ(config_manager_set_http_password("secret"), ESP_OK);
     fake_nvs_fail_open(ESP_FAIL);
     EXPECT_EQ(tailscale_change("enable"), ESP_FAIL);
     EXPECT_STREQ(tailscale_status().state, "off");
 }
 
-TEST_F(TailscaleTest, PasswordReadErrorKeepsTunnelDown)
+// A tailnet is trusted like the home network, where the password is optional
+TEST_F(TailscaleTest, RunsWithOrWithoutADevicePassword)
 {
-    fake_nvs_put_u8(NVS_NAMESPACE, NVS_TAILSCALE_KEY, TAILSCALE_ON);
-    fake_nvs_fail_get_str(NVS_HTTP_PASSWORD_KEY, ESP_FAIL);
-    boot();
-    tailscale_start(true);
-    EXPECT_EQ(starts, 0);
-    EXPECT_EQ(tailscale_route(server), ROUTE_UNAVAILABLE);
-    EXPECT_STREQ(tailscale_status().state, "paused");
-    // Clients are only made at boot, so a password set now needs a restart
+    enable();
+    EXPECT_STREQ(config_manager_get_http_password(), "");
+    EXPECT_STREQ(tailscale_status().state, "connecting");
     ASSERT_EQ(config_manager_set_http_password("secret"), ESP_OK);
-    EXPECT_STREQ(tailscale_status().state, "restart");
+    EXPECT_STREQ(tailscale_status().state, "connecting");
+    ASSERT_EQ(config_manager_set_http_password(""), ESP_OK);
+    EXPECT_STREQ(tailscale_status().state, "connecting");
 }
 
 TEST_F(TailscaleTest, LoginIsPrivateAndOnlyOnTheExpectedOrigin)
@@ -242,6 +247,61 @@ TEST_F(TailscaleTest, OnlyOnlineNotificationsRequestAndWaitForAPeer)
     EXPECT_EQ(handshakes, 1);
 }
 
+TEST_F(TailscaleTest, FullTailnetNamesUseTheTunnel)
+{
+    const char *url = "http://user:pw@NAS.tail1.ts.net:8080/image";
+    uint32_t ip = 7;
+    // Before the owner opts in, names are DNS's
+    EXPECT_FALSE(tailscale_needed(url));
+    EXPECT_FALSE(tailscale_resolve("nas.tail1.ts.net", &ip));
+    enable();
+    ml.state = ML_STATE_CONNECTED;
+    ml.ip = 0x64400022;
+    ready = respond = true;
+    peers_at = 3000;  // The device list comes after the connection
+    EXPECT_TRUE(tailscale_needed(url));
+    EXPECT_EQ(tailscale_route(url), ROUTE_TAILSCALE);
+    EXPECT_GE(now, 3000);
+    EXPECT_EQ(connected, 0x64400102u);
+    ASSERT_TRUE(tailscale_resolve("nas.tail1.ts.net.", &ip));
+    EXPECT_EQ(ip, 0x64400102u);
+    // An address caught while it changes is not used
+    changing = true;
+    ASSERT_TRUE(tailscale_resolve("nas.tail1.ts.net", &ip));
+    EXPECT_EQ(ip, 0u);
+    changing = false;
+    // Short names can be on the home network too, and stay there
+    for (auto name : {"nas", "nas.lan", "ts.net", "nas.ts.net.example.com"}) {
+        EXPECT_FALSE(tailscale_resolve(name, &ip));
+        EXPECT_FALSE(tailscale_needed((std::string("http://") + name + "/x").c_str()));
+    }
+    tailscale_redirect_t hop = {};
+    tailscale_location(&hop, url);
+    EXPECT_FALSE(hop.allowed);
+}
+
+TEST_F(TailscaleTest, UnknownOrDisabledTailnetNamesNeverReachDns)
+{
+    uint32_t ip = 7;
+    enable();
+    ml.state = ML_STATE_CONNECTED;
+    ml.ip = 0x64400022;
+    ready = respond = true;
+    EXPECT_EQ(tailscale_route("http://gone.tail1.ts.net/x"), ROUTE_UNAVAILABLE);
+    EXPECT_EQ(now, 20000);
+    EXPECT_EQ(handshakes, 0);
+    EXPECT_TRUE(tailscale_resolve("gone.tail1.ts.net", &ip));
+    EXPECT_EQ(ip, 0u);
+    ASSERT_EQ(tailscale_change("disable"), ESP_OK);
+    boot();
+    lookups = 0;
+    ip = 7;
+    EXPECT_EQ(tailscale_route("http://nas.tail1.ts.net/x"), ROUTE_UNAVAILABLE);
+    EXPECT_TRUE(tailscale_resolve("nas.tail1.ts.net", &ip));
+    EXPECT_EQ(ip, 0u);
+    EXPECT_EQ(lookups, 0);
+}
+
 TEST_F(TailscaleTest, EphemeralKeysCannotEnroll)
 {
     save_keys = false;
@@ -259,21 +319,20 @@ TEST_F(TailscaleTest, StartFailureKeepsLanUsable)
     EXPECT_EQ(tailscale_route("http://lan"), ROUTE_NORMAL);
 }
 
-TEST_F(TailscaleTest, DisableKeepsKeysAndPasswordUntilRestart)
+TEST_F(TailscaleTest, DisableKeepsKeys)
 {
     enable();
     EXPECT_EQ(tailscale_change("disable"), ESP_OK);
-    EXPECT_EQ(config_manager_set_http_password(""), ESP_ERR_INVALID_STATE);
     boot();
     EXPECT_STREQ(tailscale_status().state, "off");
     EXPECT_TRUE(tailscale_status().can_forget);
     EXPECT_EQ(tailscale_route(server), ROUTE_UNAVAILABLE);
     EXPECT_TRUE(fake_nvs_has("microlink", "machine_pri"));
-    EXPECT_EQ(config_manager_set_http_password(""), ESP_OK);
 }
 
 TEST_F(TailscaleTest, InterruptedForgetRetriesBeforeEnrollment)
 {
+    ASSERT_EQ(config_manager_set_http_password("secret"), ESP_OK);
     enable();
     fake_nvs_put_str("ml_peers", "cache", "peer");
     fake_nvs_put_str("ml_config", "name", "frame");
