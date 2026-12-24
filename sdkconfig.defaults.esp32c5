@@ -1,0 +1,4 @@
+# Runs the CPU's slower speeds from the 160 MHz clock, the top speed in
+# main/power_manager.c. With the default 240 they use the 240 MHz one, and on
+# chip v1.0 hopping between the two silences WiFi and Bluetooth in seconds.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160=y

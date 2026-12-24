@@ -78,6 +78,7 @@ def build_firmware(project_root, board="waveshare_photopainter_73"):
                 "CMakeLists.txt",
                 "sdkconfig.defaults",
                 "sdkconfig.defaults.esp32s3",
+                "sdkconfig.defaults.esp32c5",
             ):
                 shutil.copy2(project_root / name, stage)
             for name in ("boards", "components", "main", "scripts"):

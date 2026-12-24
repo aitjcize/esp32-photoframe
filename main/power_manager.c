@@ -45,6 +45,13 @@ static time_t wake_target_boundary = 0;
 
 static const char *TAG = "power_manager";
 
+#define CPU_MAX_MHZ 160
+#define CPU_MIN_MHZ 40
+#ifdef CONFIG_IDF_TARGET_ESP32C5
+// Otherwise its radio falls silent, see sdkconfig.defaults.esp32c5
+_Static_assert(CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ == CPU_MAX_MHZ, "one CPU clock source only");
+#endif
+
 // Button wake routing: on the ESP32-S3 every button is an EXT1 "any low" source.
 // The original ESP32's EXT1 only does "all low" or "any high", so its boards
 // (M5Paper) put the wake key on EXT0 and the rotate key alone on EXT1; the clear
@@ -183,8 +190,8 @@ static void sleep_timer_task(void *arg)
 static void power_manager_enable_auto_light_sleep(void)
 {
     esp_pm_config_t pm_config = {
-        .max_freq_mhz = 160,
-        .min_freq_mhz = 40,
+        .max_freq_mhz = CPU_MAX_MHZ,
+        .min_freq_mhz = CPU_MIN_MHZ,
 #ifdef BOARD_HAL_DISABLE_AUTO_LIGHT_SLEEP
         // Light sleep disturbs this board's shared panel/SD SPI bus mid-transaction
         // and corrupts SD reads; keep only frequency scaling.
@@ -196,7 +203,8 @@ static void power_manager_enable_auto_light_sleep(void)
 
     esp_err_t pm_ret = esp_pm_configure(&pm_config);
     if (pm_ret == ESP_OK) {
-        ESP_LOGI(TAG, "Power management configured (CPU: 160MHz -> 40MHz, light sleep %s)",
+        ESP_LOGI(TAG, "Power management configured (CPU: %dMHz -> %dMHz, light sleep %s)",
+                 pm_config.max_freq_mhz, pm_config.min_freq_mhz,
                  pm_config.light_sleep_enable ? "enabled" : "disabled");
     } else {
         ESP_LOGW(TAG, "Failed to configure power management: %s", esp_err_to_name(pm_ret));
@@ -206,8 +214,8 @@ static void power_manager_enable_auto_light_sleep(void)
 static void power_manager_disable_auto_light_sleep(void)
 {
     esp_pm_config_t pm_config = {
-        .max_freq_mhz = 160,
-        .min_freq_mhz = 40,
+        .max_freq_mhz = CPU_MAX_MHZ,
+        .min_freq_mhz = CPU_MIN_MHZ,
         .light_sleep_enable = false,
     };
 
