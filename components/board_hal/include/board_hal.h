@@ -132,11 +132,6 @@ bool board_hal_is_charging(void);
 // @return true if USB connected, false otherwise
 bool board_hal_is_usb_connected(void);
 
-// Perform a hard shutdown (power off)
-//
-// Note: Behavior depends on hardware. Some PMICs can cut power completely.
-void board_hal_shutdown(void);
-
 // Get ambient temperature (if sensor available)
 //
 // @param[out] t Pointer to float to store temperature in Celsius

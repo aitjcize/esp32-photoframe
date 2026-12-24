@@ -14,7 +14,6 @@
 #include "driver/spi_master.h"
 #include "epaper.h"
 #include "esp_log.h"
-#include "esp_sleep.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "pcf8563.h"
@@ -258,15 +257,6 @@ bool board_hal_is_usb_connected(void)
 {
     // Not detectable: no VBUS sense, no I2C charger, no USB-Serial-JTAG.
     return false;
-}
-
-void board_hal_shutdown(void)
-{
-    // TODO: a real shutdown would drop the GPIO2 latch (the side button brings
-    // it back); unused by main/ and untested, so this deep-sleeps like the others.
-    ESP_LOGI(TAG, "Shutdown requested, entering deep sleep");
-    board_hal_prepare_for_sleep();
-    esp_deep_sleep_start();
 }
 
 esp_err_t board_hal_rtc_init(void)

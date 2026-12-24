@@ -466,13 +466,6 @@ bool board_hal_is_usb_connected(void)
     return i2c_read(&s_charger, CHARGER_STATUS_REG, &status, 1) && eta69631_power_good(status);
 }
 
-void board_hal_shutdown(void)
-{
-    board_hal_prepare_for_sleep();
-    board_hal_power_off(0);
-    esp_deep_sleep_start();
-}
-
 // The N32 only counts down an alarm; power_manager restores the clock from it
 esp_err_t board_hal_rtc_init(void)
 {

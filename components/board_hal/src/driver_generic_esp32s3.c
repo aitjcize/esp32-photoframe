@@ -4,7 +4,6 @@
 #include "driver/spi_master.h"
 #include "epaper.h"
 #include "esp_log.h"
-#include "esp_sleep.h"
 
 static const char *TAG = "board_hal_generic";
 
@@ -111,13 +110,6 @@ bool board_hal_is_charging(void)
 bool board_hal_is_usb_connected(void)
 {
     return true;
-}
-
-void board_hal_shutdown(void)
-{
-    ESP_LOGI(TAG, "No power switch, entering deep sleep instead");
-    board_hal_prepare_for_sleep();
-    esp_deep_sleep_start();
 }
 
 esp_err_t board_hal_rtc_init(void)

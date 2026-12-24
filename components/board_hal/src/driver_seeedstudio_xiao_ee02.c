@@ -6,7 +6,6 @@
 #include "driver/usb_serial_jtag.h"
 #include "epaper.h"
 #include "esp_log.h"
-#include "esp_sleep.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -126,13 +125,6 @@ bool board_hal_is_charging(void)
 bool board_hal_is_usb_connected(void)
 {
     return usb_serial_jtag_is_connected();
-}
-
-void board_hal_shutdown(void)
-{
-    ESP_LOGI(TAG, "Shutdown not supported on BQ24070, entering deep sleep instead");
-    board_hal_prepare_for_sleep();
-    esp_deep_sleep_start();
 }
 
 esp_err_t board_hal_rtc_init(void)

@@ -23,9 +23,6 @@ bool axp2101_is_charging(void);
 bool axp2101_is_battery_connected(void);
 bool axp2101_is_usb_connected(void);
 
-// Power control functions
-void axp2101_shutdown(void);
-
 #ifdef __cplusplus
 }
 #endif

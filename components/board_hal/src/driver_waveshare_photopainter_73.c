@@ -177,11 +177,6 @@ bool board_hal_is_usb_connected(void)
     return axp2101_is_usb_connected();
 }
 
-void board_hal_shutdown(void)
-{
-    axp2101_shutdown();
-}
-
 esp_err_t board_hal_get_temperature(float *t)
 {
     if (!t)

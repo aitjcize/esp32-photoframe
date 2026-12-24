@@ -340,9 +340,3 @@ bool axp2101_is_usb_connected(void)
     }
     return cached_usb_connected;
 }
-
-void axp2101_shutdown(void)
-{
-    ESP_LOGI(TAG, "Triggering hard power-off via AXP2101");
-    axp2101.shutdown();
-}
