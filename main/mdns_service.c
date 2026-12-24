@@ -47,8 +47,10 @@ static esp_err_t mdns_register_services(void)
         {"host", mdns_host},
         {"board", BOARD_HAL_NAME},
         {"version", app_desc->version},
+        // Ties the frame to its wake radio, also when a password hides system-info
+        {"id", get_device_id()},
     };
-    err = mdns_service_add(NULL, "_esp32-pframe", "_tcp", 80, txt, 4);
+    err = mdns_service_add(NULL, "_esp32-pframe", "_tcp", 80, txt, sizeof(txt) / sizeof(txt[0]));
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Failed to add photoframe service: %s", esp_err_to_name(err));
         // Non-fatal: the HTTP service still works
