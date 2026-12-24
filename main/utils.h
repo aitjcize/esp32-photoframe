@@ -18,6 +18,9 @@
 // from_remote marks config pushed by the image server rather than sent by a
 // client of the device's own API; such config may not touch the device
 // password.
+// Validates, stores and activates a POSIX TZ rule; on failure `msg` says why
+esp_err_t config_apply_timezone(const char *tz, char *msg, size_t msg_len);
+
 esp_err_t apply_config_from_json(cJSON *root, bool from_remote);
 // The caller holds the write lock and is responsible for touching the config.
 esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote);

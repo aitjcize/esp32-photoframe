@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted } from "vue";
 import WifiNetworkPicker from "../components/WifiNetworkPicker.vue";
 import { mdnsHostname } from "../utils/hostname";
+import { browserTimeZone, ruleForZone } from "../utils/timezone";
 
 // Inline SVG icon paths (works offline during provisioning)
 const ICON_PATHS = {
@@ -31,6 +32,9 @@ const staticNetmask = ref("255.255.255.0");
 const staticGateway = ref("");
 const dnsServer = ref("");
 
+// This phone's time zone, for a frame still on the default. Empty: sent nothing.
+const timezone = ref("");
+
 // Start from the frame's current name and network settings: setup reopened
 // with the wake key keeps them unless they are changed here.
 async function loadCurrentSettings() {
@@ -39,6 +43,7 @@ async function loadCurrentSettings() {
     if (!response.ok) return;
     const info = await response.json();
     wifiBands.value = info.wifi_bands || "";
+    if (info.timezone === "UTC0") timezone.value = ruleForZone(browserTimeZone()) || "";
     if (info.device_name) deviceName.value = info.device_name;
     if (info.ip_mode === "static") {
       ipMode.value = "static";
@@ -76,6 +81,7 @@ async function useHotspot() {
   const formData = new URLSearchParams();
   formData.append("mode", "hotspot");
   formData.append("deviceName", deviceName.value);
+  if (timezone.value) formData.append("timezone", timezone.value);
   try {
     const response = await fetch("/save", {
       method: "POST",
@@ -118,6 +124,7 @@ async function submitForm() {
   if (dnsServer.value.trim()) {
     formData.append("dnsServer", dnsServer.value.trim());
   }
+  if (timezone.value) formData.append("timezone", timezone.value);
 
   try {
     const response = await fetch("/save", {

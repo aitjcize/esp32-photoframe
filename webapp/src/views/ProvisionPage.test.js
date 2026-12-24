@@ -109,6 +109,32 @@ describe("ProvisionPage", () => {
     expect(sent.dnsServer).toBeUndefined();
   });
 
+  it.each([
+    ["UTC0", "Asia/Taipei", "CST-8"], // a new frame takes the phone's
+    ["EST5EDT,M3.2.0,M11.1.0", "Asia/Taipei", null], // one already set keeps its own
+    [undefined, "Asia/Taipei", null], // older firmware
+    ["UTC0", "Nowhere/Unknown", null],
+  ])("a frame on %s set up from %s is sent %s", async (current, zone, sent) => {
+    vi.spyOn(Intl, "DateTimeFormat").mockReturnValue({
+      resolvedOptions: () => ({ timeZone: zone }),
+    });
+    try {
+      const { wrapper, fetch } = await mounted({
+        "GET /api/provision/info": { ...INFO, timezone: current },
+        "POST /save": textResponse("ok", 200),
+      });
+      await submit(wrapper, { ssid: "Home" });
+      state(wrapper).mode = "hotspot";
+      await submit(wrapper, {});
+      for (const save of fetch.to("POST /save")) {
+        expect(new URLSearchParams(save.body).get("timezone")).toBe(sent);
+      }
+      expect(fetch.to("POST /save")).toHaveLength(2);
+    } finally {
+      Intl.DateTimeFormat.mockRestore();
+    }
+  });
+
   it("asks nothing about the panel: the web flasher chose it", async () => {
     const panels = [
       { id: "7in3_spectra6", label: "7.3", display_type: "spectra6", connector: "50-pin" },

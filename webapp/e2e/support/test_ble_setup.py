@@ -78,6 +78,7 @@ class Frame:
             if form["password"] == [WIFI["password"]]:
                 result = "ok"
                 self.name = form["deviceName"][0]
+                self.zone = form["timezone"][0]
         nonce[0] |= 128
         self.reply = self.key.encrypt(bytes(nonce), result.encode(), challenge)
 
@@ -120,6 +121,9 @@ class ReleaseTest(unittest.IsolatedAsyncioTestCase):
             patch.object(setup, "BleakClient", side_effect=lambda *a, **kw: self.frame)
         )
         self.enterContext(
+            patch.object(setup, "timezone", side_effect=lambda _: self.frame.zone)
+        )
+        self.enterContext(
             patch.object(
                 setup,
                 "system_info",
@@ -151,6 +155,12 @@ class ReleaseTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.image, self.original)
         self.assertEqual(self.scan.await_count, 3)
         self.assertEqual(self.chip.hard_reset.call_count, 2)
+
+    async def test_time_zone_not_saved(self):
+        with patch.object(setup, "timezone", return_value="UTC0"):
+            with self.assertRaisesRegex(RuntimeError, "time zone"):
+                await setup.main()
+        self.assertEqual(self.image, self.original)
 
     async def test_wrong_frame(self):
         self.chip.read_mac.return_value = bytes(6)

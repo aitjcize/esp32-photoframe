@@ -1191,6 +1191,7 @@ export function createMockFrame({ profile = "e1002" } = {}) {
         state.provision.saved = {
           mode,
           deviceName: form.get("deviceName") || state.provision.info.device_name,
+          timezone: form.get("timezone") || state.provision.info.timezone,
         };
         sendText(res, 200, "<html><body><h1>Hotspot Mode Set!</h1></body></html>");
         return;
@@ -1229,6 +1230,7 @@ export function createMockFrame({ profile = "e1002" } = {}) {
         staticNetmask: form.get("staticNetmask") ?? "",
         staticGateway: form.get("staticGateway") ?? "",
         dnsServer: dns ?? "",
+        timezone: form.get("timezone") || state.provision.info.timezone,
       };
       sendText(
         res,

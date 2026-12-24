@@ -1,6 +1,8 @@
 import { expect, selectOption, test } from "./support/fixtures.js";
 
 // The setup page the frame serves from its own hotspot
+test.use({ timezoneId: "Asia/Taipei" });
+
 test.describe("WiFi setup page @mock", () => {
   test.use({ frameMode: "provision" });
 
@@ -71,6 +73,7 @@ test.describe("WiFi setup page @mock", () => {
       deviceName: "Living Room",
       ipMode: "dhcp",
       dnsServer: "",
+      timezone: "CST-8",
     });
     // the page adds the next step once the frame has had time to restart
     await page.clock.fastForward(3_000);
@@ -89,7 +92,11 @@ test.describe("WiFi setup page @mock", () => {
     await page.getByRole("button", { name: "Use Hotspot" }).click();
 
     await expect(page.getByText("Hotspot mode set!")).toBeVisible();
-    expect((await mock.state()).provision.saved).toEqual({ mode: "hotspot", deviceName: "Booth" });
+    expect((await mock.state()).provision.saved).toEqual({
+      mode: "hotspot",
+      deviceName: "Booth",
+      timezone: "CST-8",
+    });
   });
 
   test("a typed network name works as well as a picked one", async ({ page, mock }) => {

@@ -337,6 +337,7 @@ static char *info_json(void)
     cJSON_AddStringToObject(info, "static_netmask", config_manager_get_static_netmask());
     cJSON_AddStringToObject(info, "static_gateway", config_manager_get_static_gateway());
     cJSON_AddStringToObject(info, "dns_server", config_manager_get_dns_server());
+    cJSON_AddStringToObject(info, "timezone", config_manager_get_timezone());
     cJSON_AddStringToObject(info, "wifi_bands", WIFI_STATION_BANDS);
     cJSON_AddStringToObject(info, "wifi_mode", wifi_mode_name(config_manager_get_wifi_op_mode()));
     // The hotspot a phone joined by hand (iOS) can't name: tells hotspot frames apart
@@ -409,6 +410,17 @@ static bool get_header(httpd_req_t *req, const char *name, char *out, size_t siz
     return len > 0 && len < size && httpd_req_get_hdr_value_str(req, name, out, size) == ESP_OK;
 }
 
+// Optional. A bad one is left out: it can be set later, and must not fail setup.
+static void save_timezone(const char *buf)
+{
+    char tz[TIMEZONE_MAX_LEN + 1] = {0};  // one more, so a rule too long is refused, not cut
+    char msg[64];
+    if (get_form_field(buf, "timezone", tz, sizeof(tz)) && tz[0] != '\0' &&
+        config_apply_timezone(tz, msg, sizeof(msg)) != ESP_OK) {
+        ESP_LOGW(TAG, "Time zone not set: %s", msg);
+    }
+}
+
 static save_result_t save_form(const char *buf, const char **error)
 {
     char ssid[WIFI_SSID_MAX_LEN] = {0};
@@ -440,6 +452,7 @@ static save_result_t save_form(const char *buf, const char **error)
         // Keep the setup password so the phone rejoins after the restart
         config_manager_set_hotspot_password(get_setup_ap_password());
         config_manager_set_wifi_op_mode(WIFI_OP_MODE_HOTSPOT);
+        save_timezone(buf);
         ESP_LOGI(TAG, "Hotspot mode chosen; device name: %s", device_name);
         return SAVE_HOTSPOT;
     }
@@ -508,6 +521,7 @@ static save_result_t save_form(const char *buf, const char **error)
     config_manager_set_device_name(device_name);
     ESP_LOGI(TAG, "Device name saved: %s", device_name);
     config_manager_set_wifi_op_mode(WIFI_OP_MODE_STA);
+    save_timezone(buf);
 
     return SAVE_STA;
 }
@@ -534,7 +548,7 @@ static esp_err_t provision_save_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    char buf[512];
+    char buf[SETUP_TEXT_MAX + 1];  // as over Bluetooth
     int ret = httpd_req_recv(req, buf, sizeof(buf) - 1);
     if (ret <= 0) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "No data received");

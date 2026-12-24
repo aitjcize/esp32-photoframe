@@ -24,6 +24,7 @@ SERVICE = "94df3000-3bdb-479b-a07c-64a420e18c1b"
 CHALLENGE = "94df3001" + SERVICE[8:]
 DATA = "94df3002" + SERVICE[8:]
 OFFSET, SIZE = 0x9000, 0x6000
+ZONE = "NST3:30NDT,M3.2.0,M11.1.0"
 
 
 def require(condition, message):
@@ -140,8 +141,9 @@ async def exchange(client, key, command):
 
 async def find_frame(suffix, seconds):
     return await BleakScanner.find_device_by_filter(
-        lambda _, adv: adv.local_name == f"PF-{suffix}"
-        and SERVICE in adv.service_uuids,
+        lambda _, adv: (
+            adv.local_name == f"PF-{suffix}" and SERVICE in adv.service_uuids
+        ),
         service_uuids=[SERVICE],
         timeout=seconds,
     )
@@ -166,18 +168,26 @@ async def provision(suffix, password, wifi, name):
             (secrets.token_hex(12), "failed"),
             (wifi["password"], "ok"),
         ]:
-            form = urlencode(dict(ssid=wifi["ssid"], password=token, deviceName=name))
+            form = urlencode(
+                dict(ssid=wifi["ssid"], password=token, deviceName=name, timezone=ZONE)
+            )
             require(
                 await exchange(client, key, "save:" + form) == expected,
                 f"Expected WiFi save result {expected}",
             )
 
 
-def system_info(url):
-    with build_opener(ProxyHandler({})).open(
-        url + "/api/system-info", timeout=4
-    ) as response:
+def get(url, path):
+    with build_opener(ProxyHandler({})).open(url + path, timeout=4) as response:
         return json.load(response)
+
+
+def system_info(url):
+    return get(url, "/api/system-info")
+
+
+def timezone(url):
+    return get(url, "/api/config")["timezone"]
 
 
 async def wait_online(url, device_id, name):
@@ -241,6 +251,7 @@ async def main():
         async with asyncio.timeout(270):
             await provision(suffix, password, wifi, name)
         await wait_online(station_url, device_id, name)
+        require(timezone(station_url) == ZONE, "The time zone was not saved")
         require(not await find_frame(suffix, 10), "Still advertising after setup")
     await wait_online(url, device_id, before["device_name"])
 

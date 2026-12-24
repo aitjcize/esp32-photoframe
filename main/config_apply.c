@@ -72,7 +72,7 @@ const char *utils_consume_config_error(void)
 
 // Validates, persists and activates a POSIX TZ rule; on failure `msg` says why.
 // Only the shape is checked: newlib's tzset() silently falls back to UTC.
-static esp_err_t apply_timezone(const char *tz, char *msg, size_t msg_len)
+esp_err_t config_apply_timezone(const char *tz, char *msg, size_t msg_len)
 {
     if (tz[0] == '\0') {
         snprintf(msg, msg_len, "Time zone must not be empty");
@@ -510,7 +510,7 @@ esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
     item = cJSON_GetObjectItem(root, "timezone");
     if (item && cJSON_IsString(item)) {
         char msg[64];
-        if (apply_timezone(cJSON_GetStringValue(item), msg, sizeof(msg)) != ESP_OK) {
+        if (config_apply_timezone(cJSON_GetStringValue(item), msg, sizeof(msg)) != ESP_OK) {
             utils_set_config_error(msg);
             had_error = true;
         }
