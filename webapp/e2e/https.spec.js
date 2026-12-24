@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, FRAME_URL, pinAtRisk, test } from "./support/fixtures.js";
+import { bmpThatUploads } from "./support/bmp.mjs";
 import { startDns, TEST_DOMAIN } from "./support/dns.mjs";
 import {
   bootUpdateCheckDone,
@@ -26,6 +27,12 @@ test.describe("HTTPS from the real frame @device", () => {
   test.setTimeout(180_000);
 
   const image = readFileSync(new URL("./fixtures/photo.jpg", import.meta.url));
+  const pictures = {
+    "/photo.png": {
+      type: "image/png",
+      body: readFileSync(new URL("./fixtures/photo.png", import.meta.url)),
+    },
+  };
   let certs;
   let server;
   let original;
@@ -60,7 +67,7 @@ test.describe("HTTPS from the real frame @device", () => {
 
     const ip = await localAddressFacing(new URL(FRAME_URL).hostname);
     certs = new CertFactory(ip);
-    server = await startServer({ image, tls: certs.selfSigned() });
+    server = await startServer({ image, tls: certs.selfSigned(), pictures });
     server.url = (path) => `https://${ip}:${server.port}${path}`;
     server.ip = ip;
 
@@ -120,6 +127,25 @@ test.describe("HTTPS from the real frame @device", () => {
     expect(fetched.headers.accept).toBe("image/png");
     await frame.patchConfig({ http_header_key: "", http_header_value: "" });
   });
+
+  // With Tailscale on, this also needs a second TLS connection's memory
+  for (const format of ["png", "bmp"]) {
+    test(`a ${format.toUpperCase()} is fetched and shown`, async ({ request, frame }) => {
+      const info = await frame.get("/api/system-info");
+      pictures["/photo.bmp"] = { type: "image/bmp", body: bmpThatUploads(info.width, info.height) };
+      await frame.patchConfig({ rotation_mode: "url", image_url: server.url(`/photo.${format}`) });
+      const { status, body } = await rotate(request);
+      expect(status, JSON.stringify(body)).toBe(200);
+      expect(server.requests.some((r) => r.path === `/photo.${format}`)).toBe(true);
+      // MemFS keeps nothing full-size
+      if (info.sdcard_inserted || info.has_flash_storage) {
+        const shown = await request.get("/api/current_image");
+        expect(Buffer.compare(await shown.body(), pictures[`/photo.${format}`].body)).toBe(0);
+      }
+      // The tests after this one carry on from the first
+      await frame.patchConfig({ image_url: server.url("/self-signed") });
+    });
+  }
 
   test("a new certificate is refused until it is trusted", async ({ request, frame }) => {
     server.use(certs.selfSigned());

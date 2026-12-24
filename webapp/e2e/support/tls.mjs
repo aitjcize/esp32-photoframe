@@ -207,11 +207,11 @@ export class CertFactory {
 }
 
 // An HTTPS (or, without a certificate, HTTP) server answering what the frame
-// asks: GET of any path is `image` as a JPEG; POST (Home Assistant's notify)
+// asks: GET is `pictures[path]` ({ type, body }), or `image` as a JPEG; POST (Home Assistant's notify)
 // is {"rotate": true}. `requests` lists what it was asked, `tlsErrors` the
 // handshakes that failed (a frame refusing the certificate); use() swaps the
 // certificate for the next connections.
-export async function startServer({ image, tls, configPayload }) {
+export async function startServer({ image, tls, configPayload, pictures = {} }) {
   const requests = [];
   const tlsErrors = [];
   const handler = (req, res) => {
@@ -225,8 +225,9 @@ export async function startServer({ image, tls, configPayload }) {
       } else {
         const payload = configPayload?.(req.url);
         if (payload) res.setHeader("X-Config-Payload", JSON.stringify(payload));
-        res.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": image.length });
-        res.end(image);
+        const { type, body: picture } = pictures[req.url] ?? { type: "image/jpeg", body: image };
+        res.writeHead(200, { "Content-Type": type, "Content-Length": picture.length });
+        res.end(picture);
       }
     });
   };
