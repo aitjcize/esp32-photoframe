@@ -11,7 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-static const char *TAG = "board_hal_bloomin8";
+static const char *TAG = "board_hal_bloomin8_133_gen1";
 
 // ADC1 channel 0 on GPIO1. Do not assume GPIO6 gates the divider.
 #define VBAT_ADC_CHANNEL ADC_CHANNEL_0

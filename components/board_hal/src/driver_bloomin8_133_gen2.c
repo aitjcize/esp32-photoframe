@@ -17,7 +17,7 @@
 #include "n32_proto.h"
 #include "sdcard.h"
 
-static const char *TAG = "board_hal_bloomin8_g2";
+static const char *TAG = "board_hal_bloomin8_133_gen2";
 
 #define N32_UART UART_NUM_1
 // It misses a command now and then, on hardware the first after power-up and
