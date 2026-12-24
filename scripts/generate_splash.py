@@ -460,6 +460,7 @@ def generate_meta_header(
     setup_qr_y: int,
     setup_qr_size: int,
     display_type: str,
+    board: str,
     output_path: str,
 ):
     """Generate C header with QR position metadata for both screens."""
@@ -480,6 +481,8 @@ def generate_meta_header(
         "// What the screens were dithered for: on a board whose owner picks\n"
         "// the panel, the firmware adapts them to a grayscale one\n"
         f'#define SPLASH_DISPLAY_TYPE "{display_type}"\n'
+        "\n// The build refuses another board's screens\n"
+        f'#define SPLASH_BOARD "{board}"\n'
     )
     with open(output_path, "w") as f:
         f.write(content)
@@ -587,6 +590,7 @@ def main():
         setup_meta[1],
         setup_meta[2],
         display_type,
+        args.board,
         meta_path,
     )
     print(f"\n  Metadata: {meta_path}")

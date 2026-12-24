@@ -17,6 +17,11 @@
 
 static const char *TAG = "splash_screen";
 
+// The generated screens name the board's keys. A bare idf.py or ninja build
+// keeps the last board's.
+_Static_assert(__builtin_strcmp(SPLASH_BOARD, BOARD_HAL_NAME) == 0,
+               "splash screens are for another board: build with ./build.py --board");
+
 // Embedded EPDGZ screens (generated at build time for the target board)
 extern const uint8_t splash_epdgz_start[] asm("_binary_splash_epdgz_start");
 extern const uint8_t splash_epdgz_end[] asm("_binary_splash_epdgz_end");

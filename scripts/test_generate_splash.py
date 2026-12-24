@@ -1,10 +1,12 @@
 """Tests for generate_splash.py's screens (python3 -m unittest)."""
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
 
 import generate_splash as gs  # noqa: E402
 
@@ -39,6 +41,25 @@ class SetupSplashTest(unittest.TestCase):
             # The code sets the frame up over WiFi and over Bluetooth
             self.assertIn(">Scan to connect<", svg)
             self.assertNotIn("WiFi", svg.split("<svg", 1)[1].split("QR code -->")[-1])
+
+
+class MetaHeaderTest(unittest.TestCase):
+    def test_names_the_board_the_screens_are_for(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "splash_meta.h"
+            gs.generate_meta_header(
+                1, 2, 3, 4, 5, 6, "spectra6", "bloomin8_133_gen2", path
+            )
+            self.assertIn(
+                '#define SPLASH_BOARD "bloomin8_133_gen2"\n', path.read_text()
+            )
+
+    def test_every_board_header_uses_that_name(self):
+        # The firmware compares the two
+        include = SCRIPTS.parent / "components/board_hal/include"
+        for board in BOARD_DIMENSIONS:
+            header = (include / f"board_{board}.h").read_text()
+            self.assertIn(f'#define BOARD_HAL_NAME "{board}"', header)
 
 
 class WifiRejectedTest(unittest.TestCase):
