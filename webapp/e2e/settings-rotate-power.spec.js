@@ -404,7 +404,7 @@ test.describe("settings: Home Assistant", () => {
   test("the Home Assistant URL round-trips", async ({ page, frame }) => {
     const before = await frame.config();
     await openApp(page);
-    await openSettingsTab(page, "Home Assistant");
+    await openSettingsTab(page, "Network");
     const field = page.getByLabel("Home Assistant URL");
     await expect(field).toHaveValue(before.ha_url);
 

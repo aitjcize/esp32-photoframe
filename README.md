@@ -95,13 +95,13 @@ The frame starts a setup hotspot and shows a **Scan to connect** QR code. Either
 
 All boards can join 2.4 GHz networks. The XIAO ESP32-C5 can also join 5 GHz networks. [WiFi Setup](docs/WIFI_SETUP.md) has the details, setup from an SD card, and how to change the network later.
 
-**No WiFi where the frame hangs?** Choose **Hotspot** on the setup page instead. The frame then joins no network: press its wake button and it starts its own hotspot, which your phone remembers from setup, and serves the web interface at `http://192.168.4.1`. The picture stays on the screen. It rotates the photos stored on it, and takes its clock from your phone or computer when you open the web interface. Switch it to your WiFi later under **Settings > General**.
+**No WiFi where the frame hangs?** Choose **Hotspot** on the setup page instead. The frame then joins no network: press its wake button and it starts its own hotspot, which your phone remembers from setup, and serves the web interface at `http://192.168.4.1`. The picture stays on the screen. It rotates the photos stored on it, and takes its clock from your phone or computer when you open the web interface. Switch it to your WiFi later under **Settings > Network**.
 
 ### 3. Open the web interface
 
 Go to `http://photoframe.local` (or the frame's IP address) to upload photos and change settings. The frame is reachable while it is awake; press its wake button if it is sleeping.
 
-**Device password (optional):** off by default. Turn it on under **Settings > General > Advanced** to require a password for the web interface and the API. The image server, the Home Assistant integration and the app then need the same password. It keeps casual visitors on a shared network out; it is not strong protection, since it travels over plain HTTP. See [API.md → Authentication](docs/API.md#authentication), which also explains how to clear a forgotten password.
+**Device password (optional):** off by default. Turn it on under **Settings > Network** to require a password for the web interface and the API. The image server, the Home Assistant integration and the app then need the same password. It keeps casual visitors on a shared network out; it is not strong protection, since it travels over plain HTTP. See [API.md → Authentication](docs/API.md#authentication), which also explains how to clear a forgotten password.
 
 ESP32-S3 frames and the Bloomin8 Canvas 13.3" Gen 2 can optionally join a tailnet. See [Tailscale setup](docs/WIFI_SETUP.md#tailscale-experimental) for browser sign-in and scheduled image downloads.
 
@@ -130,7 +130,7 @@ before enabling it in **Settings > Power**.
 
 ## Power and Rotation
 
-**Deep sleep (default)**: the frame sleeps between scheduled rotations and button presses, and a battery lasts months. The web interface is reachable only while it is awake. **Always-on** (deep sleep off in **Settings > General**) keeps it reachable, which suits Home Assistant, but a battery lasts days to weeks.
+**Deep sleep (default)**: the frame sleeps between scheduled rotations and button presses, and a battery lasts months. The web interface is reachable only while it is awake. **Always-on** (deep sleep off in **Settings > Power**) keeps it reachable, which suits Home Assistant, but a battery lasts days to weeks.
 
 **Auto rotate** (**Settings > Auto Rotate**) shows a new picture on a schedule, in your time zone (set in **Settings > General**):
 

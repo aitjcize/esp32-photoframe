@@ -307,7 +307,7 @@ the physical Wake button to recover.
   - The **M5Paper** cannot detect USB power at all.
 
   **Workaround** (for the last two groups): to keep the frame reachable on a
-  charger, turn off deep sleep in **Settings > General**.
+  charger, turn off deep sleep in **Settings > Power**.
 - **M5Paper Clear button**: the original ESP32 can only tell two buttons apart
   when waking from deep sleep, so the right-hand **Clear** button works only
   while the frame is awake. Press the centre button first to wake it.

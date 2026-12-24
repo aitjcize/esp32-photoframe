@@ -47,6 +47,7 @@ struct Calls {
     int mdns_hostname = 0;
     int wifi_hostname = 0;
     std::vector<std::pair<std::string, std::string>> wifi_connects;
+    std::string join_addresses;  // stored when the last join started
     std::deque<esp_err_t> wifi_results;
     std::vector<std::string> forced_tasks;
     int periodic_checks = 0;
@@ -99,6 +100,9 @@ esp_err_t wifi_manager_update_hostname(void)
 esp_err_t wifi_manager_connect(const char *ssid, const char *password)
 {
     g.wifi_connects.emplace_back(ssid, password);
+    g.join_addresses =
+        std::string(config_manager_get_ip_mode() == IP_MODE_STATIC ? "static " : "dhcp ") +
+        config_manager_get_static_ip() + " " + config_manager_get_dns_server();
     if (g.wifi_results.empty()) {
         return ESP_OK;
     }
@@ -508,6 +512,17 @@ TEST_F(ConfigApplyTest, WifiChangeIsSavedOnlyAfterConnecting)
     EXPECT_EQ(g.wifi_connects[0], std::make_pair(std::string("NewNet"), std::string("newpass")));
     EXPECT_STREQ(config_manager_get_wifi_ssid(), "NewNet");
     EXPECT_STREQ(config_manager_get_wifi_password(), "newpass");
+}
+
+// The join uses the addresses of the same save
+TEST_F(ConfigApplyTest, AddressesAreStoredBeforeWifiIsJoined)
+{
+    EXPECT_EQ(Apply(R"({"wifi_ssid":"NewNet","wifi_password":"newpass","ip_mode":"static",
+        "static_ip":"10.0.0.9","static_netmask":"255.255.255.0","static_gateway":"10.0.0.1",
+        "dns_server":"10.0.0.2"})"),
+              ESP_OK);
+    ASSERT_EQ(g.wifi_connects.size(), 1u);
+    EXPECT_EQ(g.join_addresses, "static 10.0.0.9 10.0.0.2");
 }
 
 TEST_F(ConfigApplyTest, FailedWifiChangeReconnectsToTheOldNetwork)

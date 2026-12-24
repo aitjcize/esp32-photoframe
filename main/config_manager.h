@@ -34,23 +34,6 @@ const char *config_manager_get_timezone(void);
 // Network
 // ============================================================================
 
-void config_manager_set_ntp_server(const char *server);
-const char *config_manager_get_ntp_server(void);
-
-// Advanced network settings (#43), same collapsed UI section as the NTP server
-// above: static IP (instead of DHCP) and DNS override. The DNS override applies
-// in both IP modes (empty string = automatic). Values are dotted IPv4 strings.
-void config_manager_set_ip_mode(ip_mode_t mode);
-ip_mode_t config_manager_get_ip_mode(void);
-void config_manager_set_static_ip(const char *ip);
-const char *config_manager_get_static_ip(void);
-void config_manager_set_static_netmask(const char *mask);
-const char *config_manager_get_static_netmask(void);
-void config_manager_set_static_gateway(const char *gw);
-const char *config_manager_get_static_gateway(void);
-void config_manager_set_dns_server(const char *dns);
-const char *config_manager_get_dns_server(void);
-
 // Saves a network and its password. The ssid is erased while the password
 // changes, so a power loss leaves the old pair, the new one or none (setup),
 // never one network with another's password (specs/wifi).
@@ -76,16 +59,21 @@ const char *config_manager_get_setup_password(void);
 void config_manager_set_hotspot_qr_pending(bool pending);
 bool config_manager_get_hotspot_qr_pending(void);
 
-// Changes take effect on restart. A pending erase must finish before re-enrollment.
-typedef enum {
-    TAILSCALE_OFF,
-    TAILSCALE_ON,
-    TAILSCALE_FORGET,
-    TAILSCALE_DISCONNECTED,
-    TAILSCALE_UNREADABLE  // RAM only. An erase could be pending.
-} tailscale_mode_t;
-tailscale_mode_t config_manager_get_tailscale(void);
-esp_err_t config_manager_set_tailscale(tailscale_mode_t mode);
+// Static IP (instead of DHCP) and DNS override (#43). The DNS override applies
+// in both IP modes (empty string = automatic). Values are dotted IPv4 strings.
+void config_manager_set_ip_mode(ip_mode_t mode);
+ip_mode_t config_manager_get_ip_mode(void);
+void config_manager_set_static_ip(const char *ip);
+const char *config_manager_get_static_ip(void);
+void config_manager_set_static_netmask(const char *mask);
+const char *config_manager_get_static_netmask(void);
+void config_manager_set_static_gateway(const char *gw);
+const char *config_manager_get_static_gateway(void);
+void config_manager_set_dns_server(const char *dns);
+const char *config_manager_get_dns_server(void);
+
+void config_manager_set_ntp_server(const char *server);
+const char *config_manager_get_ntp_server(void);
 
 // ============================================================================
 // Device API password
@@ -100,6 +88,28 @@ esp_err_t config_manager_set_http_password(const char *password);
 
 // Current HTTP API password; empty string when authentication is off.
 const char *config_manager_get_http_password(void);
+
+// ============================================================================
+// Tailscale
+// ============================================================================
+
+// Changes take effect on restart. A pending erase must finish before re-enrollment.
+typedef enum {
+    TAILSCALE_OFF,
+    TAILSCALE_ON,
+    TAILSCALE_FORGET,
+    TAILSCALE_DISCONNECTED,
+    TAILSCALE_UNREADABLE  // RAM only. An erase could be pending.
+} tailscale_mode_t;
+tailscale_mode_t config_manager_get_tailscale(void);
+esp_err_t config_manager_set_tailscale(tailscale_mode_t mode);
+
+// ============================================================================
+// Home Assistant
+// ============================================================================
+
+void config_manager_set_ha_url(const char *url);
+const char *config_manager_get_ha_url(void);
 
 // ============================================================================
 // Auto Rotate
@@ -236,25 +246,11 @@ void config_manager_note_reset_boot(void);
 const char *config_manager_get_legacy_download_scope(void);
 
 // ============================================================================
-// Home Assistant
-// ============================================================================
-
-void config_manager_set_ha_url(const char *url);
-const char *config_manager_get_ha_url(void);
-
-// ============================================================================
-// AI API Keys
-// ============================================================================
-
-void config_manager_set_openai_api_key(const char *key);
-const char *config_manager_get_openai_api_key(void);
-
-void config_manager_set_google_api_key(const char *key);
-const char *config_manager_get_google_api_key(void);
-
-// ============================================================================
 // Power
 // ============================================================================
+
+void config_manager_set_deep_sleep_enabled(bool enabled);
+bool config_manager_get_deep_sleep_enabled(void);
 
 // External modules list Wake first. A built-in radio has one fixed input.
 // Boards without module support return no pins and gpio = -1.
@@ -270,13 +266,20 @@ bt_wake_config_t config_manager_get_bt_wake(void);
 esp_err_t config_manager_update_bt_wake(const bool *enabled, const int *gpio, const char *mode,
                                         const char *mac);
 
-void config_manager_set_deep_sleep_enabled(bool enabled);
-bool config_manager_get_deep_sleep_enabled(void);
-
 void config_manager_set_low_battery_indicator(bool enabled);
 bool config_manager_get_low_battery_indicator(void);
 void config_manager_set_low_battery_threshold(int percent);
 int config_manager_get_low_battery_threshold(void);
+
+// ============================================================================
+// AI API Keys
+// ============================================================================
+
+void config_manager_set_openai_api_key(const char *key);
+const char *config_manager_get_openai_api_key(void);
+
+void config_manager_set_google_api_key(const char *key);
+const char *config_manager_get_google_api_key(void);
 
 // ============================================================================
 // Firmware updates

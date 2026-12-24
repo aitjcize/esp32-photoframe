@@ -27,15 +27,19 @@ typedef enum { SD_ROTATION_RANDOM = 0, SD_ROTATION_SEQUENTIAL = 1 } sd_rotation_
 #define DEFAULT_TIMEZONE "UTC0"
 
 // Network
-#define NTP_SERVER_MAX_LEN 128
-#define IP_ADDR_STR_MAX_LEN 16  // dotted IPv4 + NUL
-#define WIFI_SSID_MAX_LEN 33    // 32-byte SSID + NUL
+#define WIFI_SSID_MAX_LEN 33  // 32-byte SSID + NUL
 #define WIFI_PASS_MAX_LEN 64
+#define IP_ADDR_STR_MAX_LEN 16  // dotted IPv4 + NUL
+#define NTP_SERVER_MAX_LEN 128
 #define DEFAULT_NTP_SERVER "pool.ntp.org"
 
 // Optional password guarding the device's own HTTP API (#130). Empty disables
 // it, which is the default -- most frames live on a trusted home network.
 #define HTTP_PASSWORD_MAX_LEN 64  // buffer size: at most 63 bytes of password
+
+// Home Assistant
+#define HA_URL_MAX_LEN 256
+#define DEFAULT_HA_URL ""
 
 // Auto Rotate
 #define ROTATION_MODE_MAX_LEN 16
@@ -59,18 +63,14 @@ typedef enum { SD_ROTATION_RANDOM = 0, SD_ROTATION_SEQUENTIAL = 1 } sd_rotation_
 // X-Config-Payload, NUL included: seven schedules with their settings fit
 #define REMOTE_CONFIG_MAX_LEN 8192
 
-// Home Assistant
-#define HA_URL_MAX_LEN 256
-#define DEFAULT_HA_URL ""
-
-// AI API Keys
-#define AI_API_KEY_MAX_LEN 256
-
 // Power: the low battery badge is drawn on the picture at or below this
 // charge (percent)
 #define LOW_BATTERY_THRESHOLD_DEFAULT 10
 #define LOW_BATTERY_THRESHOLD_MIN 5
 #define LOW_BATTERY_THRESHOLD_MAX 50
+
+// AI API Keys
+#define AI_API_KEY_MAX_LEN 256
 
 #include "board_hal.h"
 
@@ -160,14 +160,8 @@ typedef enum { SD_ROTATION_RANDOM = 0, SD_ROTATION_SEQUENTIAL = 1 } sd_rotation_
 #define NVS_DISPLAY_ROTATION_DEG_KEY "disp_rot_deg"
 #define NVS_TIMEZONE_KEY "timezone"
 
-// Network: custom NTP server, static IP instead of DHCP and DNS override (#43,
-// the collapsed Advanced section in the UI), then the WiFi network
-#define NVS_NTP_SERVER_KEY "ntp_server"
-#define NVS_IP_MODE_KEY "ip_mode"
-#define NVS_STATIC_IP_KEY "static_ip"
-#define NVS_STATIC_NETMASK_KEY "static_mask"
-#define NVS_STATIC_GATEWAY_KEY "static_gw"
-#define NVS_DNS_SERVER_KEY "dns_server"
+// Network: the WiFi network, static IP instead of DHCP, DNS override and custom
+// NTP server (#43)
 #define NVS_WIFI_SSID_KEY "wifi_ssid"
 #define NVS_WIFI_PASS_KEY "wifi_pass"
 // WiFi operating mode (wifi_op_mode_t, #90), STA when unset
@@ -182,10 +176,21 @@ typedef enum { SD_ROTATION_RANDOM = 0, SD_ROTATION_SEQUENTIAL = 1 } sd_rotation_
 // Set by the wake-key hold until setup completes: the owner asked for setup,
 // so wifi.txt on the card is not imported meanwhile
 #define NVS_WIFI_SKIP_SD_KEY "wifi_skip_sd"
-#define NVS_TAILSCALE_KEY "tailscale"
+#define NVS_IP_MODE_KEY "ip_mode"
+#define NVS_STATIC_IP_KEY "static_ip"
+#define NVS_STATIC_NETMASK_KEY "static_mask"
+#define NVS_STATIC_GATEWAY_KEY "static_gw"
+#define NVS_DNS_SERVER_KEY "dns_server"
+#define NVS_NTP_SERVER_KEY "ntp_server"
 
 // Device API password (#130)
 #define NVS_HTTP_PASSWORD_KEY "http_password"
+
+// Tailscale
+#define NVS_TAILSCALE_KEY "tailscale"
+
+// Home Assistant
+#define NVS_HA_URL_KEY "ha_url"
 
 // Auto Rotate
 #define NVS_AUTO_ROTATE_KEY "auto_rotate"
@@ -222,18 +227,15 @@ typedef enum { SD_ROTATION_RANDOM = 0, SD_ROTATION_SEQUENTIAL = 1 } sd_rotation_
 #define NVS_DOWNLOAD_SCOPE0_KEY "dl_scope0"  // the server Downloads copies before scopes came from
 #define NVS_LAST_FETCH_ERROR_KEY "last_fetch_err"
 
-// Home Assistant
-#define NVS_HA_URL_KEY "ha_url"
+// Power
+#define NVS_DEEP_SLEEP_KEY "deep_sleep"
+#define NVS_BT_WAKE_KEY "bt_wake"
+#define NVS_LOW_BATT_IND_KEY "low_batt_ind"
+#define NVS_LOW_BATT_THR_KEY "low_batt_thr"
 
 // AI API Keys (for webapp client use)
 #define NVS_OPENAI_API_KEY_KEY "openai_key"
 #define NVS_GOOGLE_API_KEY_KEY "google_key"
-
-// Power
-#define NVS_BT_WAKE_KEY "bt_wake"
-#define NVS_DEEP_SLEEP_KEY "deep_sleep"
-#define NVS_LOW_BATT_IND_KEY "low_batt_ind"
-#define NVS_LOW_BATT_THR_KEY "low_batt_thr"
 
 // Firmware updates. The channel shares the OTA namespace with its cached offer.
 #define NVS_OTA_NAMESPACE "ota"

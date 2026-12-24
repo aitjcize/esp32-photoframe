@@ -55,7 +55,7 @@ page. The frame then keeps its own hotspot instead:
 - Scheduled rotation shows the photos stored on the frame, without turning
   WiFi on. Image URL rotation, Home Assistant and firmware update checks need
   a network and wait until the frame is on one.
-- To put it on a WiFi network later, use **Settings > General > Switch to
+- To put it on a WiFi network later, use **Settings > Network > Switch to
   Home WiFi**: the frame tries the network while its hotspot stays up and
   switches only if it can join. It then shows the same "setup complete"
   screen as after setup, with a QR code for its address.
@@ -89,7 +89,7 @@ page. The frame then keeps its own hotspot instead:
 An ESP32-S3 frame or a Bloomin8 Canvas 13.3" Gen 2 can join your private network using [MicroLink 2.3.0](https://components.espressif.com/components/camm2325/microlink/versions/2.3.0), an unofficial client. It is off by default. [Third-party notices](MICROLINK-NOTICES.txt) cover MicroLink and its bundled WireGuard implementation.
 
 1. Connect the frame to home WiFi with internet access. For initial setup, keep it awake on USB power and use a trusted LAN. The local web interface uses plain HTTP.
-2. In **Settings → General → Advanced**, require a device password and save it. Use that password in any clients managing the frame.
+2. In **Settings → Network**, require a device password and save it. Use that password in any clients managing the frame.
 3. Choose **Enable Tailscale** and confirm the restart. The settings page retries while the frame reboots. Choose **Sign in to Tailscale** and approve the frame in your browser. Keep the sign-in link private.
 4. Check for **Connected** and the frame’s Tailscale IPv4 address. Limit [tailnet access](https://tailscale.com/docs/features/access-control/grants) to the devices and ports you need. Open the awake frame at its tailnet address, for example `http://100.85.10.2`.
 5. For private downloads, run Tailscale directly on the image server. Use its Tailscale IPv4 address in your image URL, for example `http://100.85.10.3:8080/image`. Use the final URL without redirects. Keep the correct port and path for your server. The same addressing works for Home Assistant notifications.

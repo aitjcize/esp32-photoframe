@@ -29,23 +29,31 @@ export const useSettingsStore = defineStore("settings", () => {
   const deviceSettings = ref({
     // General
     deviceName: "PhotoFrame",
+    displayOrientation: "landscape",
+    displayRotationDeg: 180,
     // The POSIX TZ rule exactly as the device applies it (tzset). Kept
     // verbatim: a DST rule such as CET-1CEST,M3.5.0,M10.5.0/3 has no
     // numeric form, and reducing it to an offset would clobber it on save.
     timezone: "UTC0",
-    ntpServer: "pool.ntp.org",
-    // Network: static IP / DNS override (#43)
+    // Network
+    wifiSsid: "",
+    wifiPassword: "",
+    // "sta" (the owner's network) or "hotspot" (the frame's own, #90)
+    wifiMode: "sta",
+    // Static IP / DNS override (#43)
     ipMode: "dhcp",
     staticIp: "",
     staticNetmask: "255.255.255.0",
     staticGateway: "",
     dnsServer: "",
-    displayOrientation: "landscape",
-    displayRotationDeg: 180,
-    wifiSsid: "",
-    wifiPassword: "",
-    // "sta" (the owner's network) or "hotspot" (the frame's own, #90)
-    wifiMode: "sta",
+    ntpServer: "pool.ntp.org",
+    // Write-only: the device reports only whether a password is set, never the
+    // value. Blank means "leave whatever is stored alone".
+    httpPassword: "",
+    httpAuthEnabled: false,
+    httpAuthWasEnabled: false,
+    // Home Assistant
+    haUrl: "",
     // Auto Rotate
     autoRotate: true,
     // Each schedule (#180): { id, cron: [rules], ...SCHEDULE_SETTINGS }; a
@@ -61,16 +69,9 @@ export const useSettingsStore = defineStore("settings", () => {
     caCertServers: [], // a URL on each pinned server
     lastFetchError: "",
     accessToken: "",
-    // Write-only: the device reports only whether a password is set, never the
-    // value. Blank means "leave whatever is stored alone".
-    httpPassword: "",
-    httpAuthEnabled: false,
-    httpAuthWasEnabled: false,
     httpHeaderKey: "",
     httpHeaderValue: "",
     saveDownloadedImages: true,
-    // Home Assistant
-    haUrl: "",
     // Power
     deepSleepEnabled: true,
     btWakePins: [],
@@ -81,13 +82,13 @@ export const useSettingsStore = defineStore("settings", () => {
     btWakeMac: "",
     lowBatteryIndicator: true,
     lowBatteryThreshold: 10,
-    // Debugging
-    debugLogEnabled: false,
     // AI API Keys (for client-side AI generation)
     aiCredentials: {
       openaiApiKey: "",
       googleApiKey: "",
     },
+    // Debugging
+    debugLogEnabled: false,
   });
 
   // ... (existing code)
@@ -358,33 +359,33 @@ export const useSettingsStore = defineStore("settings", () => {
 
   function formFields() {
     return {
-      auto_rotate: deviceSettings.value.autoRotate,
-      rotate_schedules: deviceSettings.value.rotateSchedules,
-      display_rotation_deg: deviceSettings.value.displayRotationDeg,
-      rotation_mode: deviceSettings.value.rotationMode,
-      sd_rotation_mode: deviceSettings.value.sdRotationMode,
-      image_url: deviceSettings.value.imageUrl,
-      ha_url: deviceSettings.value.haUrl,
-      deep_sleep_enabled: deviceSettings.value.deepSleepEnabled,
-      low_battery_indicator: deviceSettings.value.lowBatteryIndicator,
-      low_battery_threshold: deviceSettings.value.lowBatteryThreshold,
-      debug_log_enabled: deviceSettings.value.debugLogEnabled,
-      save_downloaded_images: deviceSettings.value.saveDownloadedImages,
-      display_orientation: deviceSettings.value.displayOrientation,
       device_name: deviceSettings.value.deviceName,
-      ntp_server: deviceSettings.value.ntpServer,
+      display_orientation: deviceSettings.value.displayOrientation,
+      display_rotation_deg: deviceSettings.value.displayRotationDeg,
+      timezone: deviceSettings.value.timezone,
+      wifi_ssid: deviceSettings.value.wifiSsid,
       ip_mode: deviceSettings.value.ipMode,
       static_ip: deviceSettings.value.staticIp,
       static_netmask: deviceSettings.value.staticNetmask,
       static_gateway: deviceSettings.value.staticGateway,
       dns_server: deviceSettings.value.dnsServer,
-      timezone: deviceSettings.value.timezone,
+      ntp_server: deviceSettings.value.ntpServer,
+      ha_url: deviceSettings.value.haUrl,
+      auto_rotate: deviceSettings.value.autoRotate,
+      rotate_schedules: deviceSettings.value.rotateSchedules,
+      rotation_mode: deviceSettings.value.rotationMode,
+      sd_rotation_mode: deviceSettings.value.sdRotationMode,
+      image_url: deviceSettings.value.imageUrl,
       access_token: deviceSettings.value.accessToken,
       http_header_key: deviceSettings.value.httpHeaderKey,
       http_header_value: deviceSettings.value.httpHeaderValue,
-      wifi_ssid: deviceSettings.value.wifiSsid,
+      save_downloaded_images: deviceSettings.value.saveDownloadedImages,
+      deep_sleep_enabled: deviceSettings.value.deepSleepEnabled,
+      low_battery_indicator: deviceSettings.value.lowBatteryIndicator,
+      low_battery_threshold: deviceSettings.value.lowBatteryThreshold,
       openai_api_key: deviceSettings.value.aiCredentials.openaiApiKey,
       google_api_key: deviceSettings.value.aiCredentials.googleApiKey,
+      debug_log_enabled: deviceSettings.value.debugLogEnabled,
     };
   }
 

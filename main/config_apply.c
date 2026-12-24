@@ -516,15 +516,9 @@ esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
         }
     }
 
-    // Network (#43). Addresses are validated so a typo can't strand the frame;
-    // IP settings apply on the next connect.
-    item = cJSON_GetObjectItem(root, "ntp_server");
-    if (item && cJSON_IsString(item)) {
-        config_manager_set_ntp_server(cJSON_GetStringValue(item));
-        periodic_tasks_force_run(SNTP_TASK_NAME);
-        periodic_tasks_check_and_run();
-    }
-
+    // Network (#43). Addresses are validated so a typo can't strand the frame.
+    // They apply on the next connect, so they are stored before WiFi is joined.
+    //
     // Clients send only changed fields, so store each address that is present
     // ("" = not set) and validate the effective set when switching to static.
     // Remote sync mirrors back blank static fields from a DHCP device.
@@ -641,6 +635,13 @@ esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
         }
     }
 
+    item = cJSON_GetObjectItem(root, "ntp_server");
+    if (item && cJSON_IsString(item)) {
+        config_manager_set_ntp_server(cJSON_GetStringValue(item));
+        periodic_tasks_force_run(SNTP_TASK_NAME);
+        periodic_tasks_check_and_run();
+    }
+
     // Device API password (#130); "" disables it and GET /api/config never
     // echoes it. A server push never passed the password gate, so it may not
     // change it. Over-long ones are refused rather than truncated, which would
@@ -663,6 +664,12 @@ esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
             // Lockouts earned against the old password shouldn't outlive it.
             http_auth_limiter_reset();
         }
+    }
+
+    // Home Assistant
+    item = cJSON_GetObjectItem(root, "ha_url");
+    if (item && cJSON_IsString(item)) {
+        config_manager_set_ha_url(cJSON_GetStringValue(item));
     }
 
     // Auto Rotate
@@ -697,31 +704,14 @@ esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
         had_error = true;
     }
 
-    // Home Assistant
-    item = cJSON_GetObjectItem(root, "ha_url");
-    if (item && cJSON_IsString(item)) {
-        config_manager_set_ha_url(cJSON_GetStringValue(item));
-    }
-
-    // AI API Keys
-    item = cJSON_GetObjectItem(root, "openai_api_key");
-    if (item && cJSON_IsString(item)) {
-        config_manager_set_openai_api_key(cJSON_GetStringValue(item));
-    }
-
-    item = cJSON_GetObjectItem(root, "google_api_key");
-    if (item && cJSON_IsString(item)) {
-        config_manager_set_google_api_key(cJSON_GetStringValue(item));
-    }
-
     // Power
-    if (!apply_bt_wake(root)) {
-        had_error = true;
-    }
-
     item = cJSON_GetObjectItem(root, "deep_sleep_enabled");
     if (item && cJSON_IsBool(item)) {
         power_manager_set_deep_sleep_enabled(cJSON_IsTrue(item));
+    }
+
+    if (!apply_bt_wake(root)) {
+        had_error = true;
     }
 
     // Low battery badge
@@ -738,6 +728,17 @@ esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
             utils_set_config_error("Low battery threshold must be between 5 and 50 percent");
             had_error = true;
         }
+    }
+
+    // AI API Keys
+    item = cJSON_GetObjectItem(root, "openai_api_key");
+    if (item && cJSON_IsString(item)) {
+        config_manager_set_openai_api_key(cJSON_GetStringValue(item));
+    }
+
+    item = cJSON_GetObjectItem(root, "google_api_key");
+    if (item && cJSON_IsString(item)) {
+        config_manager_set_google_api_key(cJSON_GetStringValue(item));
     }
 
     // Firmware updates. Only /api/ota/channel can switch the channel and clear its offer.

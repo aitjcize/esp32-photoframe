@@ -525,8 +525,8 @@ async function performImport() {
     let authNote = "";
     if (typeof importedAuth === "boolean" && importedAuth !== deviceAuth) {
       authNote = importedAuth
-        ? " Exports never include the device password: set it again under General → Advanced to require one."
-        : " The device password was left in place: turn it off under General → Advanced if you want the frame open.";
+        ? " Exports never include the device password: set it again under Network to require one."
+        : " The device password was left in place: turn it off under Network if you want the frame open.";
     }
 
     const notTaken = await settingsNotTaken(importData.value.config);
@@ -615,9 +615,9 @@ async function performFactoryReset() {
 
       <v-tabs v-model="tab" color="primary" show-arrows density="compact">
         <v-tab value="general"> General </v-tab>
+        <v-tab value="network"> Network </v-tab>
         <v-tab value="autoRotate"> Auto Rotate </v-tab>
         <v-tab value="power"> Power </v-tab>
-        <v-tab value="homeAssistant"> Home Assistant </v-tab>
         <v-tab value="processing"> Processing </v-tab>
         <v-tab value="ai"> AI Generation </v-tab>
         <v-tab value="calibration">
@@ -765,128 +765,131 @@ async function performFactoryReset() {
                 </v-expand-transition>
               </v-col>
             </v-row>
+          </v-tabs-window-item>
 
-            <v-row>
+          <!-- Network Tab -->
+          <v-tabs-window-item value="network">
+            <v-row class="mt-2">
               <v-col cols="12">
                 <WifiModeCard />
               </v-col>
             </v-row>
 
-            <!-- Advanced (#43, #130, #161): collapsed by default — NTP, static IP,
-                 DNS override, the device password and mirroring the panel are
-                 tinkerer territory. -->
-            <v-expansion-panels class="mt-2" variant="accordion">
-              <v-expansion-panel title="Advanced" elevation="0">
-                <v-expansion-panel-text>
-                  <v-row>
-                    <v-col cols="12" md="6">
-                      <v-text-field
-                        v-model="settingsStore.deviceSettings.ntpServer"
-                        label="NTP Server"
-                        variant="outlined"
-                        hint="e.g., pool.ntp.org, cn.pool.ntp.org, or a local IP"
-                        persistent-hint
-                      />
-                    </v-col>
-                    <v-col cols="12" md="6">
-                      <v-select
-                        v-model="settingsStore.deviceSettings.ipMode"
-                        :items="[
-                          { title: 'Automatic (DHCP)', value: 'dhcp' },
-                          { title: 'Static IP', value: 'static' },
-                        ]"
-                        label="IP Configuration"
-                        variant="outlined"
-                        hint="Applied on the next boot / wake"
-                        persistent-hint
-                      />
-                    </v-col>
-                  </v-row>
-                  <v-row v-if="settingsStore.deviceSettings.ipMode === 'static'">
-                    <v-col cols="12" md="4">
-                      <v-text-field
-                        v-model="settingsStore.deviceSettings.staticIp"
-                        label="IP Address"
-                        variant="outlined"
-                        placeholder="192.168.1.50"
-                      />
-                    </v-col>
-                    <v-col cols="12" md="4">
-                      <v-text-field
-                        v-model="settingsStore.deviceSettings.staticNetmask"
-                        label="Netmask"
-                        variant="outlined"
-                      />
-                    </v-col>
-                    <v-col cols="12" md="4">
-                      <v-text-field
-                        v-model="settingsStore.deviceSettings.staticGateway"
-                        label="Gateway"
-                        variant="outlined"
-                        placeholder="192.168.1.1"
-                      />
-                    </v-col>
-                  </v-row>
-                  <v-row>
-                    <v-col cols="12" md="6">
-                      <v-text-field
-                        v-model="settingsStore.deviceSettings.dnsServer"
-                        label="DNS Server"
-                        variant="outlined"
-                        :hint="
-                          settingsStore.deviceSettings.ipMode === 'static'
-                            ? 'Leave empty to use the gateway'
-                            : 'Optional override; leave empty to use DHCP-provided DNS'
-                        "
-                        persistent-hint
-                      />
-                    </v-col>
-                  </v-row>
-                  <v-switch
-                    v-model="settingsStore.deviceSettings.httpAuthEnabled"
-                    label="Require a password for this device's web interface"
-                    color="primary"
-                    class="mt-6"
-                    hide-details
-                  />
-                  <div class="text-caption text-medium-emphasis mb-2">
-                    Off by default. Most frames sit on a trusted home network, where this is
-                    unnecessary.
-                  </div>
-                  <v-text-field
-                    v-if="settingsStore.deviceSettings.httpAuthEnabled"
-                    v-model="settingsStore.deviceSettings.httpPassword"
-                    :label="
-                      settingsStore.deviceSettings.httpAuthEnabled &&
-                      settingsStore.deviceSettings.httpPassword === '' &&
-                      settingsStore.deviceSettings.httpAuthWasEnabled
-                        ? 'Password (set \u2014 leave blank to keep)'
-                        : 'Password'
-                    "
-                    type="password"
-                    maxlength="63"
-                    variant="outlined"
-                    hint="Any username is accepted; the password is the whole credential."
-                    persistent-hint
-                    class="mt-2"
-                  />
-                  <v-alert
-                    v-if="settingsStore.deviceSettings.httpAuthEnabled"
-                    type="warning"
-                    variant="tonal"
-                    density="compact"
-                    class="mt-3"
-                  >
-                    Enter the same password in the photoframe server, the Home Assistant integration
-                    and the mobile app, or they will stop syncing with this frame; older versions of
-                    them cannot send it at all. It is also sent unencrypted over plain HTTP &mdash;
-                    it guards against casual access on a shared network, not against someone who can
-                    capture your traffic.
-                  </v-alert>
-                  <TailscaleSettings v-if="appStore.systemInfo.tailscale_supported" />
-                </v-expansion-panel-text>
-              </v-expansion-panel>
-            </v-expansion-panels>
+            <v-row>
+              <v-col cols="12" md="6">
+                <v-select
+                  v-model="settingsStore.deviceSettings.ipMode"
+                  :items="[
+                    { title: 'Automatic (DHCP)', value: 'dhcp' },
+                    { title: 'Static IP', value: 'static' },
+                  ]"
+                  label="IP Configuration"
+                  variant="outlined"
+                  hint="Applied on the next boot / wake"
+                  persistent-hint
+                />
+              </v-col>
+            </v-row>
+            <v-row v-if="settingsStore.deviceSettings.ipMode === 'static'">
+              <v-col cols="12" md="4">
+                <v-text-field
+                  v-model="settingsStore.deviceSettings.staticIp"
+                  label="IP Address"
+                  variant="outlined"
+                  placeholder="192.168.1.50"
+                />
+              </v-col>
+              <v-col cols="12" md="4">
+                <v-text-field
+                  v-model="settingsStore.deviceSettings.staticNetmask"
+                  label="Netmask"
+                  variant="outlined"
+                />
+              </v-col>
+              <v-col cols="12" md="4">
+                <v-text-field
+                  v-model="settingsStore.deviceSettings.staticGateway"
+                  label="Gateway"
+                  variant="outlined"
+                  placeholder="192.168.1.1"
+                />
+              </v-col>
+            </v-row>
+            <v-row>
+              <v-col cols="12" md="6">
+                <v-text-field
+                  v-model="settingsStore.deviceSettings.dnsServer"
+                  label="DNS Server"
+                  variant="outlined"
+                  :hint="
+                    settingsStore.deviceSettings.ipMode === 'static'
+                      ? 'Leave empty to use the gateway'
+                      : 'Optional override; leave empty to use DHCP-provided DNS'
+                  "
+                  persistent-hint
+                />
+              </v-col>
+              <v-col cols="12" md="6">
+                <v-text-field
+                  v-model="settingsStore.deviceSettings.ntpServer"
+                  label="NTP Server"
+                  variant="outlined"
+                  hint="e.g., pool.ntp.org, cn.pool.ntp.org, or a local IP"
+                  persistent-hint
+                />
+              </v-col>
+            </v-row>
+            <v-switch
+              v-model="settingsStore.deviceSettings.httpAuthEnabled"
+              label="Require a password for this device's web interface"
+              color="primary"
+              class="mt-6"
+              hide-details
+            />
+            <div class="text-caption text-medium-emphasis mb-2">
+              Off by default. Most frames sit on a trusted home network, where this is unnecessary.
+            </div>
+            <v-text-field
+              v-if="settingsStore.deviceSettings.httpAuthEnabled"
+              v-model="settingsStore.deviceSettings.httpPassword"
+              :label="
+                settingsStore.deviceSettings.httpAuthEnabled &&
+                settingsStore.deviceSettings.httpPassword === '' &&
+                settingsStore.deviceSettings.httpAuthWasEnabled
+                  ? 'Password (set \u2014 leave blank to keep)'
+                  : 'Password'
+              "
+              type="password"
+              maxlength="63"
+              variant="outlined"
+              hint="Any username is accepted; the password is the whole credential."
+              persistent-hint
+              class="mt-2"
+            />
+            <v-alert
+              v-if="settingsStore.deviceSettings.httpAuthEnabled"
+              type="warning"
+              variant="tonal"
+              density="compact"
+              class="mt-3"
+            >
+              Enter the same password in the photoframe server, the Home Assistant integration and
+              the mobile app, or they will stop syncing with this frame; older versions of them
+              cannot send it at all. It is also sent unencrypted over plain HTTP &mdash; it guards
+              against casual access on a shared network, not against someone who can capture your
+              traffic.
+            </v-alert>
+            <TailscaleSettings v-if="appStore.systemInfo.tailscale_supported" />
+
+            <div class="text-subtitle-1 mt-6 mb-4">Home Assistant</div>
+            <v-text-field
+              v-model="settingsStore.deviceSettings.haUrl"
+              label="Home Assistant URL"
+              variant="outlined"
+              placeholder="http://homeassistant.local:8123"
+              hint="Configure for dynamic image serving and battery level reporting"
+              persistent-hint
+            />
           </v-tabs-window-item>
 
           <!-- Auto Rotate Tab -->
@@ -1187,18 +1190,6 @@ async function performFactoryReset() {
               </template>
               <template #thumb-label="{ modelValue }"> {{ modelValue }}% </template>
             </v-slider>
-          </v-tabs-window-item>
-
-          <!-- Home Assistant Tab -->
-          <v-tabs-window-item class="mt-2" value="homeAssistant">
-            <v-text-field
-              v-model="settingsStore.deviceSettings.haUrl"
-              label="Home Assistant URL"
-              variant="outlined"
-              placeholder="http://homeassistant.local:8123"
-              hint="Configure for dynamic image serving and battery level reporting"
-              persistent-hint
-            />
           </v-tabs-window-item>
 
           <!-- Processing Tab -->

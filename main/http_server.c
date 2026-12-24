@@ -1369,10 +1369,12 @@ static esp_err_t config_handler(httpd_req_t *req)
         const char *timezone = config_manager_get_timezone();
         cJSON_AddStringToObject(root, "timezone", timezone ? timezone : "UTC0");
 
-        // Network. Advanced network settings (#43): custom NTP, static IP, DNS
-        // override; then the WiFi network
-        const char *ntp_server = config_manager_get_ntp_server();
-        cJSON_AddStringToObject(root, "ntp_server", ntp_server ? ntp_server : DEFAULT_NTP_SERVER);
+        // Network
+        const char *wifi_ssid = config_manager_get_wifi_ssid();
+        cJSON_AddStringToObject(root, "wifi_ssid", wifi_ssid ? wifi_ssid : "");
+        cJSON_AddStringToObject(root, "wifi_mode",
+                                wifi_mode_name(config_manager_get_wifi_op_mode()));
+
         cJSON_AddStringToObject(root, "ip_mode",
                                 config_manager_get_ip_mode() == IP_MODE_STATIC ? "static" : "dhcp");
         cJSON_AddStringToObject(root, "static_ip", config_manager_get_static_ip());
@@ -1380,15 +1382,17 @@ static esp_err_t config_handler(httpd_req_t *req)
         cJSON_AddStringToObject(root, "static_gateway", config_manager_get_static_gateway());
         cJSON_AddStringToObject(root, "dns_server", config_manager_get_dns_server());
 
-        const char *wifi_ssid = config_manager_get_wifi_ssid();
-        cJSON_AddStringToObject(root, "wifi_ssid", wifi_ssid ? wifi_ssid : "");
-        cJSON_AddStringToObject(root, "wifi_mode",
-                                wifi_mode_name(config_manager_get_wifi_op_mode()));
+        const char *ntp_server = config_manager_get_ntp_server();
+        cJSON_AddStringToObject(root, "ntp_server", ntp_server ? ntp_server : DEFAULT_NTP_SERVER);
 
         // Never return the password that guards this very endpoint, only
         // whether one is set. (The access token is server-issued and rotatable.)
         const char *http_password = config_manager_get_http_password();
         cJSON_AddBoolToObject(root, "http_auth_enabled", http_password && http_password[0] != '\0');
+
+        // Home Assistant
+        const char *ha_url = config_manager_get_ha_url();
+        cJSON_AddStringToObject(root, "ha_url", ha_url ? ha_url : "");
 
         // Auto Rotate
         cJSON_AddBoolToObject(root, "auto_rotate", config_manager_get_auto_rotate());
@@ -1434,17 +1438,8 @@ static esp_err_t config_handler(httpd_req_t *req)
         cJSON_AddBoolToObject(root, "save_downloaded_images",
                               config_manager_get_save_downloaded_images());
 
-        // Home Assistant
-        const char *ha_url = config_manager_get_ha_url();
-        cJSON_AddStringToObject(root, "ha_url", ha_url ? ha_url : "");
-
-        // AI API Keys
-        const char *openai_key = config_manager_get_openai_api_key();
-        const char *google_key = config_manager_get_google_api_key();
-        cJSON_AddStringToObject(root, "openai_api_key", openai_key ? openai_key : "");
-        cJSON_AddStringToObject(root, "google_api_key", google_key ? google_key : "");
-
         // Power
+        cJSON_AddBoolToObject(root, "deep_sleep_enabled", config_manager_get_deep_sleep_enabled());
         size_t pin_count;
         const int *gpios = config_manager_bt_wake_pins(&pin_count);
         if (pin_count) {
@@ -1460,11 +1455,16 @@ static esp_err_t config_handler(httpd_req_t *req)
             cJSON_AddStringToObject(root, "bt_wake_mac", bt.mac);
             cJSON_AddItemToObject(root, "bt_wake_pins", cJSON_CreateIntArray(gpios, pin_count));
         }
-        cJSON_AddBoolToObject(root, "deep_sleep_enabled", config_manager_get_deep_sleep_enabled());
         cJSON_AddBoolToObject(root, "low_battery_indicator",
                               config_manager_get_low_battery_indicator());
         cJSON_AddNumberToObject(root, "low_battery_threshold",
                                 config_manager_get_low_battery_threshold());
+
+        // AI API Keys
+        const char *openai_key = config_manager_get_openai_api_key();
+        const char *google_key = config_manager_get_google_api_key();
+        cJSON_AddStringToObject(root, "openai_api_key", openai_key ? openai_key : "");
+        cJSON_AddStringToObject(root, "google_api_key", google_key ? google_key : "");
 
         // Firmware updates. The channel and its offer are returned by /api/ota/status.
         cJSON_AddBoolToObject(root, "auto_update", config_manager_get_auto_update());

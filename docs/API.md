@@ -9,7 +9,7 @@ All endpoints are relative to: `http://<device-ip>/`
 ## Authentication
 
 Off by default. When a device password is set (`http_password` via
-`PATCH /api/config`, or **Settings → General → Advanced** in the web UI), every route is gated — the API, `/` and the web UI's assets alike.
+`PATCH /api/config`, or **Settings → Network** in the web UI), every route is gated — the API, `/` and the web UI's assets alike.
 `GET /api/config` reports `http_auth_enabled: true` while one is set; the
 password itself is never returned.
 
@@ -314,13 +314,14 @@ Get current device configuration.
 {
   "device_name": "PhotoFrame",
   "device_id": "aabbccddeeff",
-  "timezone": "PST8PDT,M3.2.0,M11.1.0",
-  "ntp_server": "pool.ntp.org",
-  "wifi_ssid": "MyNetwork",
-  "wifi_mode": "sta",
   "display_orientation": "landscape",
   "display_rotation_deg": 180,
-  "auto_update": false,
+  "timezone": "PST8PDT,M3.2.0,M11.1.0",
+  "wifi_ssid": "MyNetwork",
+  "wifi_mode": "sta",
+  "ntp_server": "pool.ntp.org",
+  "http_auth_enabled": false,
+  "ha_url": "",
   "auto_rotate": true,
   "rotate_cron": ["0 */12 *"],
   "rotate_schedules": [
@@ -345,21 +346,24 @@ Get current device configuration.
   "ca_cert_servers": [],
   "last_fetch_error": "",
   "access_token": "",
-  "http_auth_enabled": false,
   "http_header_key": "",
   "http_header_value": "",
   "save_downloaded_images": true,
-  "ha_url": "",
-  "openai_api_key": "",
-  "google_api_key": "",
   "deep_sleep_enabled": true,
   "low_battery_indicator": true,
-  "low_battery_threshold": 10
+  "low_battery_threshold": 10,
+  "openai_api_key": "",
+  "google_api_key": "",
+  "auto_update": false
 }
 ```
 
 **Fields:**
 - `device_name`: Device name (used for mDNS hostname)
+- `display_orientation`: `"landscape"` or `"portrait"`. Defaults to the
+  board's own: portrait on the Bloomin8 Canvas, reTerminal E1004 and XIAO EE02,
+  landscape on the others. A frame set up before that default stays in landscape
+- `display_rotation_deg`: Display rotation in degrees (0, 90, 180, 270)
 - `timezone`: POSIX TZ string, applied with `tzset()`. A fixed offset is
   `UTC±H[:MM]` with the POSIX sign, which is inverted from everyday notation:
   `UTC-8` is eight hours *ahead* of UTC (Taipei), `UTC+5` five hours behind.
@@ -370,16 +374,10 @@ Get current device configuration.
   characters; the rule itself is not parsed, and one `tzset()` cannot read
   silently behaves as UTC.
 - `ntp_server`: NTP server address
-- `display_orientation`: `"landscape"` or `"portrait"`. Defaults to the
-  board's own: portrait on the Bloomin8 Canvas, reTerminal E1004 and XIAO EE02,
-  landscape on the others. A frame set up before that default stays in landscape
-- `display_rotation_deg`: Display rotation in degrees (0, 90, 180, 270)
-- `auto_update`: Install builds from the selected channel found by the device's own
-  update check (at boot and once a day), off by default. A frame that sleeps
-  installs on a scheduled wake after rotating, restarts into the new firmware
-  and goes straight back to sleep; an awake frame reboots into it. On battery
-  below 3.6 V it skips the update until the next daily check. A user's
-  `POST /api/ota/check` never installs. Firmware without it omits the field.
+- `http_auth_enabled`: Whether a device password is set (see
+  [Authentication](#authentication)). Read-only; the password itself is never
+  returned — set or clear it with `http_password` on `PATCH /api/config`
+- `ha_url`: Home Assistant URL for integration
 - `auto_rotate`: Enable automatic image rotation
 - `rotate_cron`: Array of 1 to 7 simplified 3-field cron expressions
   (`minute hour day-of-week`), evaluated in the device's `timezone`. The next
@@ -444,11 +442,6 @@ Get current device configuration.
   per server (see **TLS certificate pinning**); `ca_cert_set` is whether
   there is any, and `ca_cert_server` the first (for older clients)
 - `last_fetch_error`: Last image fetch error message (empty if no error)
-- `http_auth_enabled`: Whether a device password is set (see
-  [Authentication](#authentication)). Read-only; the password itself is never
-  returned — set or clear it with `http_password` on `PATCH /api/config`
-- `ha_url`: Home Assistant URL for integration
-- `openai_api_key`/`google_api_key`: AI API keys for client-side generation
 - `deep_sleep_enabled`: Enable deep sleep between rotations
 - The following [Bluetooth wake](BOARDS.md#bluetooth-wake) fields appear
   together on capable boards. They are local to the frame. Image server
@@ -475,6 +468,13 @@ Get current device configuration.
   and stores them together. Built-in radio power changes when saved.
   Wake detection takes effect at the next deep sleep.
 - `low_battery_indicator`: Draw an empty-battery icon on the picture when the battery is at or below `low_battery_threshold` (5-50 %). Not drawn on USB power, while charging, or when the frame has no battery reading
+- `openai_api_key`/`google_api_key`: AI API keys for client-side generation
+- `auto_update`: Install builds from the selected channel found by the device's own
+  update check (at boot and once a day), off by default. A frame that sleeps
+  installs on a scheduled wake after rotating, restarts into the new firmware
+  and goes straight back to sleep; an awake frame reboots into it. On battery
+  below 3.6 V it skips the update until the next daily check. A user's
+  `POST /api/ota/check` never installs. Firmware without it omits the field.
 
 ### `POST /api/config`
 

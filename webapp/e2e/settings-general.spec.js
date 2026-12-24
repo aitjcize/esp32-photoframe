@@ -2,15 +2,16 @@ import {
   expect,
   nextConfigPatch,
   openApp,
+  openSettingsTab,
   saveSettings,
   selectOption,
   test,
 } from "./support/fixtures.js";
 
 const saveButton = (page) => page.getByRole("button", { name: "Save Settings" });
-// The General tab's WiFi card (#90)
+// The Network tab's WiFi card (#90)
 const wifiCard = (page) => page.locator(".wifi-settings");
-const openAdvanced = (page) => page.getByRole("button", { name: "Advanced", exact: true }).click();
+const openNetwork = (page) => openSettingsTab(page, "Network");
 
 test.describe("settings: General", () => {
   test("shows what the frame has configured", async ({ page, frame }) => {
@@ -18,17 +19,21 @@ test.describe("settings: General", () => {
     await openApp(page);
 
     await expect(page.getByLabel("Device Name")).toHaveValue(config.device_name);
+    await expect(page.getByText(`POSIX TZ rule: ${config.timezone}`)).toBeVisible();
+    await expect(page.getByLabel("Device Time")).toHaveValue(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+
+    await openNetwork(page);
     const wifi = wifiCard(page);
     await expect(wifi.getByText("Home WiFi")).toBeVisible();
     await expect(wifi.getByText(config.wifi_ssid, { exact: true })).toBeVisible();
-    await expect(page.getByText(`POSIX TZ rule: ${config.timezone}`)).toBeVisible();
-    await expect(page.getByLabel("Device Time")).toHaveValue(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+    await expect(page.getByLabel("NTP Server")).toHaveValue(config.ntp_server);
+    await expect(page.getByLabel("Home Assistant URL")).toHaveValue(config.ha_url);
   });
 
   test("sends only the changed field and the frame keeps it", async ({ page, frame }) => {
     const before = await frame.config();
     await openApp(page);
-    await openAdvanced(page);
+    await openNetwork(page);
 
     const ntp = before.ntp_server === "time.google.com" ? "pool.ntp.org" : "time.google.com";
     await page.getByLabel("NTP Server").fill(ntp);
@@ -97,6 +102,7 @@ test.describe("settings: General", () => {
 
   test("scans for WiFi networks only once asked to change it @mock", async ({ page, mock }) => {
     await openApp(page);
+    await openNetwork(page);
     await expect(wifiCard(page).getByText("Home WiFi")).toBeVisible();
     expect(await mock.requests({ path: "/api/wifi/scan" })).toEqual([]);
 
@@ -114,6 +120,7 @@ test.describe("settings: General", () => {
     mock,
   }) => {
     await openApp(page);
+    await openNetwork(page);
     await wifiCard(page).getByRole("button", { name: "Change" }).click();
     await wifiCard(page).getByRole("button", { name: "Hotspot", exact: true }).click();
     await page.getByRole("button", { name: "Switch to Hotspot" }).click();
@@ -127,6 +134,7 @@ test.describe("settings: General", () => {
   test("a hotspot frame joins a network only when it can (#90) @mock", async ({ page, mock }) => {
     await mock.patch({ config: { wifi_mode: "hotspot" } });
     await openApp(page);
+    await openNetwork(page);
     const card = wifiCard(page);
     await expect(card.getByText(/^PhotoFrame - /)).toBeVisible();
     await card.getByRole("button", { name: "Change" }).click();
@@ -155,9 +163,9 @@ test.describe("settings: General", () => {
     expect(Math.abs((await mock.state()).time.timestamp - now)).toBeLessThan(120);
   });
 
-  test("sets a static address under Advanced @mock", async ({ page, mock }) => {
+  test("sets a static address @mock", async ({ page, mock }) => {
     await openApp(page);
-    await openAdvanced(page);
+    await openNetwork(page);
     await selectOption(page, "IP Configuration", "Static IP");
     await page.getByLabel("IP Address").fill("192.168.1.50");
     await page.getByLabel("Gateway").fill("192.168.1.1");
@@ -177,7 +185,7 @@ test.describe("settings: General", () => {
 
   test("shows the frame's reason when it refuses a value @mock", async ({ page, mock }) => {
     await openApp(page);
-    await openAdvanced(page);
+    await openNetwork(page);
     await selectOption(page, "IP Configuration", "Static IP");
     await page.getByLabel("IP Address").fill("192.168.1.300");
     await page.getByLabel("Gateway").fill("192.168.1.1");
@@ -209,7 +217,7 @@ test.describe("settings: device password @mock", () => {
     mock,
   }) => {
     await openApp(page);
-    await openAdvanced(page);
+    await openNetwork(page);
     await page.getByLabel("Require a password for this device's web interface").check();
     await saveButton(page).click();
 
@@ -219,7 +227,7 @@ test.describe("settings: device password @mock", () => {
 
   test("a password over 63 bytes is refused in the browser", async ({ page, mock }) => {
     await openApp(page);
-    await openAdvanced(page);
+    await openNetwork(page);
     await page.getByLabel("Require a password for this device's web interface").check();
     // 16 characters, 64 bytes of UTF-8
     await page.getByLabel("Password", { exact: true }).fill("🔒".repeat(16));
@@ -231,7 +239,7 @@ test.describe("settings: device password @mock", () => {
 
   test("once set, the frame wants it on every request", async ({ page, mock, browser }) => {
     await openApp(page);
-    await openAdvanced(page);
+    await openNetwork(page);
     await page.getByLabel("Require a password for this device's web interface").check();
     await page.getByLabel("Password", { exact: true }).fill("s3cret");
     const patch = nextConfigPatch(page);
@@ -250,7 +258,7 @@ test.describe("settings: device password @mock", () => {
     });
     const authed = await context.newPage();
     await openApp(authed);
-    await openAdvanced(authed);
+    await openNetwork(authed);
     await expect(authed.getByLabel("Password (set — leave blank to keep)")).toBeVisible();
 
     // Turning it off again clears it on the frame
@@ -266,6 +274,7 @@ test.describe("settings: device password @mock", () => {
 test.describe("settings: WiFi network @mock @destructive", () => {
   test("moves to a network the frame can join", async ({ page, mock }) => {
     await openApp(page);
+    await openNetwork(page);
     const card = wifiCard(page);
     await card.getByRole("button", { name: "Change" }).click();
     await card.getByRole("combobox", { name: "WiFi Network Name (SSID)" }).fill("OfficeNet");
@@ -282,6 +291,7 @@ test.describe("settings: WiFi network @mock @destructive", () => {
 
   test("reports that the frame went back to its old network", async ({ page, mock }) => {
     await openApp(page);
+    await openNetwork(page);
     const card = wifiCard(page);
     await card.getByRole("button", { name: "Change" }).click();
     await card.getByRole("combobox", { name: "WiFi Network Name (SSID)" }).fill("OfficeNet");
@@ -379,7 +389,7 @@ test("Tailscale enrollment stays outside generic settings @mock", async ({ page,
     await route.fulfill({ response, json: { ...json, http_auth_enabled: true } });
   });
   await openApp(page);
-  await openAdvanced(page);
+  await openNetwork(page);
   await page.getByRole("button", { name: "Enable Tailscale" }).click();
   await page.getByRole("button", { name: "Confirm and restart" }).click();
   const login = page.getByRole("link", { name: "Sign in to Tailscale" });

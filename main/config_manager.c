@@ -77,24 +77,28 @@ static display_orientation_t display_orientation = BOARD_HAL_DEFAULT_ORIENTATION
 static int display_rotation_deg = BOARD_HAL_DISPLAY_ROTATION_DEG;
 static char tz_string[TIMEZONE_MAX_LEN] = {0};
 
-// Network: NTP server, static IP and DNS (the UI's Advanced section), then WiFi
-static char ntp_server[NTP_SERVER_MAX_LEN] = {0};
-static ip_mode_t ip_mode = IP_MODE_DHCP;
-static char static_ip[IP_ADDR_STR_MAX_LEN] = {0};
-static char static_netmask[IP_ADDR_STR_MAX_LEN] = {0};
-static char static_gateway[IP_ADDR_STR_MAX_LEN] = {0};
-static char dns_server[IP_ADDR_STR_MAX_LEN] = {0};
+// Network
 static char wifi_ssid[WIFI_SSID_MAX_LEN] = {0};
 static char wifi_password[WIFI_PASS_MAX_LEN] = {0};
 static wifi_op_mode_t wifi_op_mode = WIFI_OP_MODE_STA;
 static char hotspot_password[SETUP_AP_PASSWORD_LEN + 1] = {0};
 static char setup_password[SETUP_AP_PASSWORD_LEN + 1] = {0};
 static bool hotspot_qr_pending = false;
+static ip_mode_t ip_mode = IP_MODE_DHCP;
+static char static_ip[IP_ADDR_STR_MAX_LEN] = {0};
+static char static_netmask[IP_ADDR_STR_MAX_LEN] = {0};
+static char static_gateway[IP_ADDR_STR_MAX_LEN] = {0};
+static char dns_server[IP_ADDR_STR_MAX_LEN] = {0};
+static char ntp_server[NTP_SERVER_MAX_LEN] = {0};
+// Device API password
+static char http_password[HTTP_PASSWORD_MAX_LEN] = {0};
+
+// Tailscale
 static tailscale_mode_t tailscale_mode;
 static bool tailscale_password_required;
 
-// Device API password
-static char http_password[HTTP_PASSWORD_MAX_LEN] = {0};
+// Home Assistant
+static char ha_url[HA_URL_MAX_LEN] = {0};
 
 // Auto Rotate
 static bool auto_rotate_enabled = false;
@@ -144,13 +148,6 @@ static char image_etag[HTTP_ETAG_MAX_LEN] = {0};
 static char etag_url[IMAGE_URL_MAX_LEN] = {0};  // the URL image_etag came from
 static char legacy_download_scope[DOWNLOAD_SCOPE_LEN + 1];
 
-// Home Assistant
-static char ha_url[HA_URL_MAX_LEN] = {0};
-
-// AI API Keys
-static char openai_api_key[AI_API_KEY_MAX_LEN] = {0};
-static char google_api_key[AI_API_KEY_MAX_LEN] = {0};
-
 // Power
 // A single NVS record keeps the module and its wiring together. A different
 // board's Wake pin could be an active-high input on this one.
@@ -165,6 +162,10 @@ static bt_wake_config_t bt_wake;
 static bool deep_sleep_enabled = true;
 static bool low_battery_indicator = true;  // Badge on the picture when the battery is low
 static int low_battery_threshold = LOW_BATTERY_THRESHOLD_DEFAULT;
+
+// AI API Keys
+static char openai_api_key[AI_API_KEY_MAX_LEN] = {0};
+static char google_api_key[AI_API_KEY_MAX_LEN] = {0};
 
 // Firmware updates
 static bool auto_update = false;  // Install updates from the selected channel
@@ -636,34 +637,6 @@ esp_err_t config_manager_init(void)
         }
 
         // Network
-        size_t ntp_server_len = NTP_SERVER_MAX_LEN;
-        if (nvs_get_str(nvs_handle, NVS_NTP_SERVER_KEY, ntp_server, &ntp_server_len) == ESP_OK) {
-            ESP_LOGI(TAG, "Loaded NTP server from NVS: %s", ntp_server);
-        } else {
-            strncpy(ntp_server, DEFAULT_NTP_SERVER, NTP_SERVER_MAX_LEN - 1);
-            ntp_server[NTP_SERVER_MAX_LEN - 1] = '\0';
-            ESP_LOGI(TAG, "No NTP server in NVS, using default: %s", ntp_server);
-        }
-
-        uint8_t stored_ip_mode = IP_MODE_DHCP;
-        if (nvs_get_u8(nvs_handle, NVS_IP_MODE_KEY, &stored_ip_mode) == ESP_OK) {
-            ip_mode = (ip_mode_t) stored_ip_mode;
-        }
-        size_t addr_len = sizeof(static_ip);
-        nvs_get_str(nvs_handle, NVS_STATIC_IP_KEY, static_ip, &addr_len);
-        addr_len = sizeof(static_netmask);
-        nvs_get_str(nvs_handle, NVS_STATIC_NETMASK_KEY, static_netmask, &addr_len);
-        addr_len = sizeof(static_gateway);
-        nvs_get_str(nvs_handle, NVS_STATIC_GATEWAY_KEY, static_gateway, &addr_len);
-        addr_len = sizeof(dns_server);
-        nvs_get_str(nvs_handle, NVS_DNS_SERVER_KEY, dns_server, &addr_len);
-        if (ip_mode == IP_MODE_STATIC) {
-            ESP_LOGI(TAG, "Static IP configured: %s/%s gw %s dns %s", static_ip, static_netmask,
-                     static_gateway, dns_server[0] ? dns_server : "(auto)");
-        } else if (dns_server[0]) {
-            ESP_LOGI(TAG, "DNS override configured: %s", dns_server);
-        }
-
         // No WiFi network or image URL is made up: they stay empty until set
         size_t wifi_ssid_len = WIFI_SSID_MAX_LEN;
         if (nvs_get_str(nvs_handle, NVS_WIFI_SSID_KEY, wifi_ssid, &wifi_ssid_len) == ESP_OK) {
@@ -689,16 +662,32 @@ esp_err_t config_manager_init(void)
             hotspot_qr_pending = stored_qr_pending != 0;
         }
 
-        uint8_t stored_tailscale;
-        esp_err_t ts_err = nvs_get_u8(nvs_handle, NVS_TAILSCALE_KEY, &stored_tailscale);
-        // Only a missing key means the owner never opted in. Keep private routes
-        // reserved on corrupt data or read errors, and don't start a tunnel.
-        if (ts_err != ESP_ERR_NVS_NOT_FOUND) {
-            tailscale_mode = ts_err == ESP_OK && stored_tailscale >= TAILSCALE_ON &&
-                                     stored_tailscale <= TAILSCALE_DISCONNECTED
-                                 ? (tailscale_mode_t) stored_tailscale
-                                 : TAILSCALE_UNREADABLE;
-            tailscale_password_required = tailscale_mode == TAILSCALE_ON;
+        uint8_t stored_ip_mode = IP_MODE_DHCP;
+        if (nvs_get_u8(nvs_handle, NVS_IP_MODE_KEY, &stored_ip_mode) == ESP_OK) {
+            ip_mode = (ip_mode_t) stored_ip_mode;
+        }
+        size_t addr_len = sizeof(static_ip);
+        nvs_get_str(nvs_handle, NVS_STATIC_IP_KEY, static_ip, &addr_len);
+        addr_len = sizeof(static_netmask);
+        nvs_get_str(nvs_handle, NVS_STATIC_NETMASK_KEY, static_netmask, &addr_len);
+        addr_len = sizeof(static_gateway);
+        nvs_get_str(nvs_handle, NVS_STATIC_GATEWAY_KEY, static_gateway, &addr_len);
+        addr_len = sizeof(dns_server);
+        nvs_get_str(nvs_handle, NVS_DNS_SERVER_KEY, dns_server, &addr_len);
+        if (ip_mode == IP_MODE_STATIC) {
+            ESP_LOGI(TAG, "Static IP configured: %s/%s gw %s dns %s", static_ip, static_netmask,
+                     static_gateway, dns_server[0] ? dns_server : "(auto)");
+        } else if (dns_server[0]) {
+            ESP_LOGI(TAG, "DNS override configured: %s", dns_server);
+        }
+
+        size_t ntp_server_len = NTP_SERVER_MAX_LEN;
+        if (nvs_get_str(nvs_handle, NVS_NTP_SERVER_KEY, ntp_server, &ntp_server_len) == ESP_OK) {
+            ESP_LOGI(TAG, "Loaded NTP server from NVS: %s", ntp_server);
+        } else {
+            strncpy(ntp_server, DEFAULT_NTP_SERVER, NTP_SERVER_MAX_LEN - 1);
+            ntp_server[NTP_SERVER_MAX_LEN - 1] = '\0';
+            ESP_LOGI(TAG, "No NTP server in NVS, using default: %s", ntp_server);
         }
 
         // Device API password
@@ -714,6 +703,29 @@ esp_err_t config_manager_init(void)
                          esp_err_to_name(pw_err));
             }
             http_password[0] = '\0';
+        }
+
+        // Tailscale
+        uint8_t stored_tailscale;
+        esp_err_t ts_err = nvs_get_u8(nvs_handle, NVS_TAILSCALE_KEY, &stored_tailscale);
+        // Only a missing key means the owner never opted in. Keep private routes
+        // reserved on corrupt data or read errors, and don't start a tunnel.
+        if (ts_err != ESP_ERR_NVS_NOT_FOUND) {
+            tailscale_mode = ts_err == ESP_OK && stored_tailscale >= TAILSCALE_ON &&
+                                     stored_tailscale <= TAILSCALE_DISCONNECTED
+                                 ? (tailscale_mode_t) stored_tailscale
+                                 : TAILSCALE_UNREADABLE;
+            tailscale_password_required = tailscale_mode == TAILSCALE_ON;
+        }
+
+        // Home Assistant
+        size_t ha_url_len = HA_URL_MAX_LEN;
+        if (nvs_get_str(nvs_handle, NVS_HA_URL_KEY, ha_url, &ha_url_len) == ESP_OK) {
+            ESP_LOGI(TAG, "Loaded HA URL from NVS: %s", ha_url);
+        } else {
+            strncpy(ha_url, DEFAULT_HA_URL, HA_URL_MAX_LEN - 1);
+            ha_url[HA_URL_MAX_LEN - 1] = '\0';
+            ESP_LOGI(TAG, "No HA URL in NVS, using default (empty)");
         }
 
         // Auto Rotate
@@ -815,30 +827,14 @@ esp_err_t config_manager_init(void)
             legacy_der && (nvs_get_u32(nvs_handle, NVS_CA_CERT_SUM_KEY, &sum) != ESP_OK ||
                            sum != cert_sum(legacy_der, legacy_der_len));
 
-        // Home Assistant
-        size_t ha_url_len = HA_URL_MAX_LEN;
-        if (nvs_get_str(nvs_handle, NVS_HA_URL_KEY, ha_url, &ha_url_len) == ESP_OK) {
-            ESP_LOGI(TAG, "Loaded HA URL from NVS: %s", ha_url);
-        } else {
-            strncpy(ha_url, DEFAULT_HA_URL, HA_URL_MAX_LEN - 1);
-            ha_url[HA_URL_MAX_LEN - 1] = '\0';
-            ESP_LOGI(TAG, "No HA URL in NVS, using default (empty)");
-        }
-
-        // AI API Keys
-        size_t openai_key_len = AI_API_KEY_MAX_LEN;
-        if (nvs_get_str(nvs_handle, NVS_OPENAI_API_KEY_KEY, openai_api_key, &openai_key_len) ==
-            ESP_OK) {
-            ESP_LOGI(TAG, "Loaded OpenAI API Key from NVS");
-        }
-
-        size_t google_key_len = AI_API_KEY_MAX_LEN;
-        if (nvs_get_str(nvs_handle, NVS_GOOGLE_API_KEY_KEY, google_api_key, &google_key_len) ==
-            ESP_OK) {
-            ESP_LOGI(TAG, "Loaded Google API Key from NVS");
-        }
-
         // Power
+        uint8_t deep_sleep_val = 1;
+        if (nvs_get_u8(nvs_handle, NVS_DEEP_SLEEP_KEY, &deep_sleep_val) == ESP_OK) {
+            deep_sleep_enabled = (deep_sleep_val != 0);
+            ESP_LOGI(TAG, "Loaded deep sleep setting from NVS: %s",
+                     deep_sleep_enabled ? "enabled" : "disabled");
+        }
+
         bt_wake_record_t stored = {0};
         size_t size = sizeof(stored);
         if (pin_count && nvs_get_blob(nvs_handle, NVS_BT_WAKE_KEY, &stored, &size) == ESP_OK &&
@@ -850,13 +846,6 @@ esp_err_t config_manager_init(void)
             bt_wake.gpio = stored.gpio;
             bt_wake.on_connect = stored.on_connect;
             memcpy(bt_wake.mac, stored.mac, sizeof(bt_wake.mac));
-        }
-
-        uint8_t deep_sleep_val = 1;
-        if (nvs_get_u8(nvs_handle, NVS_DEEP_SLEEP_KEY, &deep_sleep_val) == ESP_OK) {
-            deep_sleep_enabled = (deep_sleep_val != 0);
-            ESP_LOGI(TAG, "Loaded deep sleep setting from NVS: %s",
-                     deep_sleep_enabled ? "enabled" : "disabled");
         }
 
         // Low battery badge
@@ -872,6 +861,19 @@ esp_err_t config_manager_init(void)
         }
         ESP_LOGI(TAG, "Low battery badge: %s, threshold %d%%", low_battery_indicator ? "on" : "off",
                  low_battery_threshold);
+
+        // AI API Keys
+        size_t openai_key_len = AI_API_KEY_MAX_LEN;
+        if (nvs_get_str(nvs_handle, NVS_OPENAI_API_KEY_KEY, openai_api_key, &openai_key_len) ==
+            ESP_OK) {
+            ESP_LOGI(TAG, "Loaded OpenAI API Key from NVS");
+        }
+
+        size_t google_key_len = AI_API_KEY_MAX_LEN;
+        if (nvs_get_str(nvs_handle, NVS_GOOGLE_API_KEY_KEY, google_api_key, &google_key_len) ==
+            ESP_OK) {
+            ESP_LOGI(TAG, "Loaded Google API Key from NVS");
+        }
 
         // Firmware updates. ota_store loads the channel with its cached offer.
         uint8_t stored_auto_update = 0;
@@ -1075,111 +1077,6 @@ const char *config_manager_get_timezone(void)
 // Network
 // ============================================================================
 
-void config_manager_set_ntp_server(const char *server)
-{
-    if (server == NULL) {
-        return;
-    }
-
-    strncpy(ntp_server, server, NTP_SERVER_MAX_LEN - 1);
-    ntp_server[NTP_SERVER_MAX_LEN - 1] = '\0';
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_str(nvs_handle, NVS_NTP_SERVER_KEY, ntp_server);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    ESP_LOGI(TAG, "NTP server set to: %s", ntp_server);
-}
-
-const char *config_manager_get_ntp_server(void)
-{
-    if (ntp_server[0] == '\0') {
-        return DEFAULT_NTP_SERVER;
-    }
-    return ntp_server;
-}
-
-// ----------------------------------------------------------------------------
-// Advanced network settings
-// ----------------------------------------------------------------------------
-
-static void set_ip_str(const char *nvs_key, char *cache, const char *value)
-{
-    if (value == NULL) {
-        value = "";
-    }
-    strncpy(cache, value, IP_ADDR_STR_MAX_LEN - 1);
-    cache[IP_ADDR_STR_MAX_LEN - 1] = '\0';
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_str(nvs_handle, nvs_key, cache);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-}
-
-void config_manager_set_ip_mode(ip_mode_t mode)
-{
-    ip_mode = mode;
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_u8(nvs_handle, NVS_IP_MODE_KEY, (uint8_t) mode);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-    ESP_LOGI(TAG, "IP mode set to: %s", mode == IP_MODE_STATIC ? "static" : "dhcp");
-}
-
-ip_mode_t config_manager_get_ip_mode(void)
-{
-    return ip_mode;
-}
-
-void config_manager_set_static_ip(const char *ip)
-{
-    set_ip_str(NVS_STATIC_IP_KEY, static_ip, ip);
-}
-
-const char *config_manager_get_static_ip(void)
-{
-    return static_ip;
-}
-
-void config_manager_set_static_netmask(const char *mask)
-{
-    set_ip_str(NVS_STATIC_NETMASK_KEY, static_netmask, mask);
-}
-
-const char *config_manager_get_static_netmask(void)
-{
-    return static_netmask;
-}
-
-void config_manager_set_static_gateway(const char *gw)
-{
-    set_ip_str(NVS_STATIC_GATEWAY_KEY, static_gateway, gw);
-}
-
-const char *config_manager_get_static_gateway(void)
-{
-    return static_gateway;
-}
-
-void config_manager_set_dns_server(const char *dns)
-{
-    set_ip_str(NVS_DNS_SERVER_KEY, dns_server, dns);
-}
-
-const char *config_manager_get_dns_server(void)
-{
-    return dns_server;
-}
-
 esp_err_t config_manager_set_wifi_credentials(const char *ssid, const char *password)
 {
     if (ssid == NULL || password == NULL) {
@@ -1313,40 +1210,109 @@ bool config_manager_get_hotspot_qr_pending(void)
     return hotspot_qr_pending;
 }
 
-tailscale_mode_t config_manager_get_tailscale(void)
+// ----------------------------------------------------------------------------
+// Static IP and DNS override
+// ----------------------------------------------------------------------------
+
+static void set_ip_str(const char *nvs_key, char *cache, const char *value)
 {
-    return tailscale_mode;
+    if (value == NULL) {
+        value = "";
+    }
+    strncpy(cache, value, IP_ADDR_STR_MAX_LEN - 1);
+    cache[IP_ADDR_STR_MAX_LEN - 1] = '\0';
+
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        nvs_set_str(nvs_handle, nvs_key, cache);
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+    }
 }
 
-esp_err_t config_manager_set_tailscale(tailscale_mode_t mode)
+void config_manager_set_ip_mode(ip_mode_t mode)
 {
-    if (mode != TAILSCALE_DISCONNECTED && mode != TAILSCALE_ON && mode != TAILSCALE_FORGET) {
-        return ESP_ERR_INVALID_ARG;
+    ip_mode = mode;
+
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        nvs_set_u8(nvs_handle, NVS_IP_MODE_KEY, (uint8_t) mode);
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
     }
-    if (tailscale_mode == TAILSCALE_UNREADABLE && mode != TAILSCALE_FORGET) {
-        return ESP_ERR_INVALID_STATE;
+    ESP_LOGI(TAG, "IP mode set to: %s", mode == IP_MODE_STATIC ? "static" : "dhcp");
+}
+
+ip_mode_t config_manager_get_ip_mode(void)
+{
+    return ip_mode;
+}
+
+void config_manager_set_static_ip(const char *ip)
+{
+    set_ip_str(NVS_STATIC_IP_KEY, static_ip, ip);
+}
+
+const char *config_manager_get_static_ip(void)
+{
+    return static_ip;
+}
+
+void config_manager_set_static_netmask(const char *mask)
+{
+    set_ip_str(NVS_STATIC_NETMASK_KEY, static_netmask, mask);
+}
+
+const char *config_manager_get_static_netmask(void)
+{
+    return static_netmask;
+}
+
+void config_manager_set_static_gateway(const char *gw)
+{
+    set_ip_str(NVS_STATIC_GATEWAY_KEY, static_gateway, gw);
+}
+
+const char *config_manager_get_static_gateway(void)
+{
+    return static_gateway;
+}
+
+void config_manager_set_dns_server(const char *dns)
+{
+    set_ip_str(NVS_DNS_SERVER_KEY, dns_server, dns);
+}
+
+const char *config_manager_get_dns_server(void)
+{
+    return dns_server;
+}
+
+void config_manager_set_ntp_server(const char *server)
+{
+    if (server == NULL) {
+        return;
     }
-    if (mode == TAILSCALE_ON && (!http_password[0] || wifi_op_mode != WIFI_OP_MODE_STA ||
-                                 tailscale_mode == TAILSCALE_FORGET)) {
-        return ESP_ERR_INVALID_STATE;
+
+    strncpy(ntp_server, server, NTP_SERVER_MAX_LEN - 1);
+    ntp_server[NTP_SERVER_MAX_LEN - 1] = '\0';
+
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        nvs_set_str(nvs_handle, NVS_NTP_SERVER_KEY, ntp_server);
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
     }
-    nvs_handle_t h;
-    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h);
-    if (err == ESP_OK) {
-        err = nvs_set_u8(h, NVS_TAILSCALE_KEY, mode);
-        if (err == ESP_OK) {
-            err = nvs_commit(h);
-        }
-        nvs_close(h);
+
+    ESP_LOGI(TAG, "NTP server set to: %s", ntp_server);
+}
+
+const char *config_manager_get_ntp_server(void)
+{
+    if (ntp_server[0] == '\0') {
+        return DEFAULT_NTP_SERVER;
     }
-    if (err == ESP_OK) {
-        tailscale_mode = mode;
-        // Disabling doesn't tear down a running tunnel until the reboot.
-        if (mode == TAILSCALE_ON) {
-            tailscale_password_required = true;
-        }
-    }
-    return err;
+    return ntp_server;
 }
 
 // ============================================================================
@@ -1391,6 +1357,78 @@ esp_err_t config_manager_set_http_password(const char *password)
 const char *config_manager_get_http_password(void)
 {
     return http_password;
+}
+
+// ============================================================================
+// Tailscale
+// ============================================================================
+
+tailscale_mode_t config_manager_get_tailscale(void)
+{
+    return tailscale_mode;
+}
+
+esp_err_t config_manager_set_tailscale(tailscale_mode_t mode)
+{
+    if (mode != TAILSCALE_DISCONNECTED && mode != TAILSCALE_ON && mode != TAILSCALE_FORGET) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (tailscale_mode == TAILSCALE_UNREADABLE && mode != TAILSCALE_FORGET) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (mode == TAILSCALE_ON && (!http_password[0] || wifi_op_mode != WIFI_OP_MODE_STA ||
+                                 tailscale_mode == TAILSCALE_FORGET)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = nvs_set_u8(h, NVS_TAILSCALE_KEY, mode);
+        if (err == ESP_OK) {
+            err = nvs_commit(h);
+        }
+        nvs_close(h);
+    }
+    if (err == ESP_OK) {
+        tailscale_mode = mode;
+        // Disabling doesn't tear down a running tunnel until the reboot.
+        if (mode == TAILSCALE_ON) {
+            tailscale_password_required = true;
+        }
+    }
+    return err;
+}
+
+// ============================================================================
+// Home Assistant
+// ============================================================================
+
+void config_manager_set_ha_url(const char *url)
+{
+    if (url) {
+        strncpy(ha_url, url, HA_URL_MAX_LEN - 1);
+        ha_url[HA_URL_MAX_LEN - 1] = '\0';
+
+        // Strip trailing slashes: callers append "/api/...", and Home Assistant
+        // 404s on a doubled slash
+        size_t len = strlen(ha_url);
+        while (len > 0 && ha_url[len - 1] == '/') {
+            ha_url[--len] = '\0';
+        }
+
+        nvs_handle_t nvs_handle;
+        if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+            nvs_set_str(nvs_handle, NVS_HA_URL_KEY, ha_url);
+            nvs_commit(nvs_handle);
+            nvs_close(nvs_handle);
+        }
+
+        ESP_LOGI(TAG, "HA URL set to: %s", ha_url);
+    }
+}
+const char *config_manager_get_ha_url(void)
+{
+    return ha_url;
 }
 
 // ============================================================================
@@ -2218,92 +2256,27 @@ const char *config_manager_get_legacy_download_scope(void)
 }
 
 // ============================================================================
-// Home Assistant
-// ============================================================================
-
-void config_manager_set_ha_url(const char *url)
-{
-    if (url) {
-        strncpy(ha_url, url, HA_URL_MAX_LEN - 1);
-        ha_url[HA_URL_MAX_LEN - 1] = '\0';
-
-        // Strip trailing slashes: callers append "/api/...", and Home Assistant
-        // 404s on a doubled slash
-        size_t len = strlen(ha_url);
-        while (len > 0 && ha_url[len - 1] == '/') {
-            ha_url[--len] = '\0';
-        }
-
-        nvs_handle_t nvs_handle;
-        if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-            nvs_set_str(nvs_handle, NVS_HA_URL_KEY, ha_url);
-            nvs_commit(nvs_handle);
-            nvs_close(nvs_handle);
-        }
-
-        ESP_LOGI(TAG, "HA URL set to: %s", ha_url);
-    }
-}
-const char *config_manager_get_ha_url(void)
-{
-    return ha_url;
-}
-
-// ============================================================================
-// AI API Keys
-// ============================================================================
-
-void config_manager_set_openai_api_key(const char *key)
-{
-    if (key == NULL) {
-        return;
-    }
-
-    strncpy(openai_api_key, key, AI_API_KEY_MAX_LEN - 1);
-    openai_api_key[AI_API_KEY_MAX_LEN - 1] = '\0';
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_str(nvs_handle, NVS_OPENAI_API_KEY_KEY, openai_api_key);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    ESP_LOGI(TAG, "OpenAI API Key set");
-}
-
-const char *config_manager_get_openai_api_key(void)
-{
-    return openai_api_key;
-}
-
-void config_manager_set_google_api_key(const char *key)
-{
-    if (key == NULL) {
-        return;
-    }
-
-    strncpy(google_api_key, key, AI_API_KEY_MAX_LEN - 1);
-    google_api_key[AI_API_KEY_MAX_LEN - 1] = '\0';
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_str(nvs_handle, NVS_GOOGLE_API_KEY_KEY, google_api_key);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    ESP_LOGI(TAG, "Google API Key set");
-}
-
-const char *config_manager_get_google_api_key(void)
-{
-    return google_api_key;
-}
-
-// ============================================================================
 // Power
 // ============================================================================
+
+void config_manager_set_deep_sleep_enabled(bool enabled)
+{
+    deep_sleep_enabled = enabled;
+
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        nvs_set_u8(nvs_handle, NVS_DEEP_SLEEP_KEY, enabled ? 1 : 0);
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+    }
+
+    ESP_LOGI(TAG, "Deep sleep %s", enabled ? "enabled" : "disabled");
+}
+
+bool config_manager_get_deep_sleep_enabled(void)
+{
+    return deep_sleep_enabled;
+}
 
 bt_wake_config_t config_manager_get_bt_wake(void)
 {
@@ -2374,25 +2347,6 @@ esp_err_t config_manager_update_bt_wake(const bool *enabled, const int *gpio, co
     return err;
 }
 
-void config_manager_set_deep_sleep_enabled(bool enabled)
-{
-    deep_sleep_enabled = enabled;
-
-    nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
-        nvs_set_u8(nvs_handle, NVS_DEEP_SLEEP_KEY, enabled ? 1 : 0);
-        nvs_commit(nvs_handle);
-        nvs_close(nvs_handle);
-    }
-
-    ESP_LOGI(TAG, "Deep sleep %s", enabled ? "enabled" : "disabled");
-}
-
-bool config_manager_get_deep_sleep_enabled(void)
-{
-    return deep_sleep_enabled;
-}
-
 void config_manager_set_low_battery_indicator(bool enabled)
 {
     low_battery_indicator = enabled;
@@ -2428,6 +2382,58 @@ void config_manager_set_low_battery_threshold(int percent)
 int config_manager_get_low_battery_threshold(void)
 {
     return low_battery_threshold;
+}
+
+// ============================================================================
+// AI API Keys
+// ============================================================================
+
+void config_manager_set_openai_api_key(const char *key)
+{
+    if (key == NULL) {
+        return;
+    }
+
+    strncpy(openai_api_key, key, AI_API_KEY_MAX_LEN - 1);
+    openai_api_key[AI_API_KEY_MAX_LEN - 1] = '\0';
+
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        nvs_set_str(nvs_handle, NVS_OPENAI_API_KEY_KEY, openai_api_key);
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+    }
+
+    ESP_LOGI(TAG, "OpenAI API Key set");
+}
+
+const char *config_manager_get_openai_api_key(void)
+{
+    return openai_api_key;
+}
+
+void config_manager_set_google_api_key(const char *key)
+{
+    if (key == NULL) {
+        return;
+    }
+
+    strncpy(google_api_key, key, AI_API_KEY_MAX_LEN - 1);
+    google_api_key[AI_API_KEY_MAX_LEN - 1] = '\0';
+
+    nvs_handle_t nvs_handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle) == ESP_OK) {
+        nvs_set_str(nvs_handle, NVS_GOOGLE_API_KEY_KEY, google_api_key);
+        nvs_commit(nvs_handle);
+        nvs_close(nvs_handle);
+    }
+
+    ESP_LOGI(TAG, "Google API Key set");
+}
+
+const char *config_manager_get_google_api_key(void)
+{
+    return google_api_key;
 }
 
 // ============================================================================

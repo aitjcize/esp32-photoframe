@@ -11,17 +11,19 @@
 
 - Insert each setting in its group and keep the same relative order within each group wherever it appears. Follow the NVS section of `main/config.h` for the order.
   1. General
-  2. Network (NTP, IP, DNS, Wi-Fi, then Tailscale)
+  2. Network (Wi-Fi, IP, DNS, then NTP)
   3. Device API password
-  4. Auto Rotate
-  5. Auto Rotate - storage
-  6. Auto Rotate - URL
-  7. Home Assistant
-  8. AI API Keys
-  9. Power
-  10. Firmware updates (channel, then automatic updates)
-  11. Debugging
-  12. Config sync
+  4. Tailscale
+  5. Home Assistant
+  6. Auto Rotate
+  7. Auto Rotate - storage
+  8. Auto Rotate - URL
+  9. Power (deep sleep, Bluetooth wake, then low battery)
+  10. AI API Keys
+  11. Firmware updates (channel, then automatic updates)
+  12. Debugging
+  13. Config sync
+- This is the order of the web UI's settings tabs, with groups 2 to 5 in its Network tab. Move a group in both. `main/config_apply.c` has one exception: it stores the addresses before it joins a Wi-Fi network, which uses them.
 - Check sizes, defaults and NVS key definitions in `main/config.h`, accessor declarations in `main/config_manager.h`, and static variables, initialization loads and accessor definitions in `main/config_manager.c`. For settings exposed through `/api/config`, match that order in `main/config_apply.c` and the GET handler in `main/http_server.c`.
 - Preserve existing NVS namespaces, key names, value types and the write order needed for recovery after power loss. Keep internal state such as cached OTA offers, trial records and rollback markers in the owning module.
 - For example, `ota/dev_channel` and `photoframe/auto_update` belong together under Firmware updates. Change the channel through `ota_set_channel()` so OTA clears the destination's cached offer under the same lock before switching. Keep channel changes out of generic config writes.
