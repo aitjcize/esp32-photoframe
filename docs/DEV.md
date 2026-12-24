@@ -68,6 +68,9 @@ cd ..
 # Seeed Studio XIAO ESP32-C5 + Waveshare 7.3" e-Paper HAT (E) (ESP32-C5, RISC-V)
 ./build.py --board seeedstudio_xiao_esp32c5
 
+# Bloomin8 Canvas 13.3" Gen 2 (13.3" 6-color, ESP32-C5, RISC-V)
+./build.py --board bloomin8_133_gen2
+
 # Clean build (optional)
 ./build.py --board waveshare_photopainter_73 --fullclean
 ```
@@ -76,8 +79,8 @@ The script automatically:
 1. Builds the frontend webapp (`webapp/`)
 2. Sets the correct `sdkconfig.defaults` for the selected board
 3. Passes the board's target chip via `-DIDF_TARGET` (`esp32s3` for every board
-   except the M5Paper, which is a plain `esp32`, and the XIAO ESP32-C5, an
-   `esp32c5`)
+   except the M5Paper, which is a plain `esp32`, and the XIAO ESP32-C5
+   and Bloomin8 Gen 2, which are `esp32c5`)
 4. Runs `idf.py build` OR `idf.py build` with correct options
 
 ### 3. Flash and Monitor
@@ -106,7 +109,7 @@ instead, download the merged binary for your board from
 0x0 resets every setting, WiFi included (stored photos are kept):
 
 ```bash
-# ESP32-S3 boards (everything except the M5Paper and the XIAO ESP32-C5)
+# ESP32-S3 boards (everything except the M5Paper, the XIAO ESP32-C5 and the Bloomin8 Gen 2)
 esptool.py --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 photoframe-firmware-<board>-merged.bin
 
 # M5Stack M5Paper (ESP32)

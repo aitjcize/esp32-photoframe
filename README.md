@@ -27,6 +27,8 @@
 
 Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio, M5Stack and Bloomin8. It replaces the stock firmware with a web interface, a REST API and **significantly better image quality**.
 
+**Is yours supported?** It runs on ready-made frames and on driver boards for building your own, with color and grayscale screens from 4.26" to 13.3". See [Supported Hardware](#supported-hardware).
+
 ![PhotoFrame](.img/esp32-photoframe.png)
 
 ## Key Features
@@ -40,43 +42,6 @@ Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio, M5St
 - 🏠 **Home Assistant**: [companion integration](https://github.com/aitjcize/ha-esp32-photoframe)
 - ⬆️ **Firmware Updates**: over the air from GitHub releases, optionally automatic
 - 🔌 **REST API**: full programmatic control ([API docs](docs/API.md))
-
-## Supported Hardware
-
-| Board | Display | Storage | Board Name | Support |
-|-------|---------|---------|------------|---------|
-| [Waveshare PhotoPainter](https://www.waveshare.com/wiki/ESP32-S3-PhotoPainter) | 7.3" 6-color | SD card (SDIO) | `waveshare_photopainter_73` | Official |
-| [Seeed Studio XIAO EE02](https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-EE02-for-13-3-Spectratm-6-E-Ink.html) | 13.3" 6-color | Internal flash | `seeedstudio_xiao_ee02` | Official |
-| [Seeed Studio XIAO EE03](https://wiki.seeedstudio.com/getting_started_with_ee03/) | 10.3" 16-level grayscale\* | Internal flash | `seeedstudio_xiao_ee03` | |
-| &nbsp;&nbsp;└ ED103TC2 (Seeed's, the default) | | | | Community |
-| &nbsp;&nbsp;└ ES103TC1 | | | | Community |
-| [Seeed Studio XIAO EE04](https://www.seeedstudio.com/XIAO-ePaper-EE04-DIY-Bundle-Kit.html) | 7.3" 6-color or 7.5" grayscale\* | Internal flash | `seeedstudio_xiao_ee04` | |
-| &nbsp;&nbsp;└ 7.3" Spectra 6, 50-pin (the default) | | | | Community |
-| &nbsp;&nbsp;└ 7.5" 4-level gray, 24-pin | | | | Untested |
-| &nbsp;&nbsp;└ 7.5" black and white, 24-pin | | | | [Community](https://github.com/aitjcize/esp32-photoframe/issues/169#issuecomment-7438845361) |
-| [Seeed Studio XIAO EE05](https://wiki.seeedstudio.com/epaper_ee05/) | 4.26" black and white or 7.5" grayscale\* | Internal flash | `seeedstudio_xiao_ee05` | |
-| &nbsp;&nbsp;└ 4.26" black and white, 24-pin (the default) | | | | Untested |
-| &nbsp;&nbsp;└ 7.5" 4-level gray or black and white, 24-pin | | | | Untested |
-| [Seeed Studio reTerminal E1001](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/) | 7.5" 4-level grayscale | SD card (SPI) + Internal flash | `seeedstudio_reterminal_e1001` | Community |
-| [Seeed Studio reTerminal E1002](https://www.seeedstudio.com/reTerminal-E1002-p-6533.html) | 7.3" 6-color | SD card (SPI) + Internal flash | `seeedstudio_reterminal_e1002` | Official |
-| [Seeed Studio reTerminal E1003](https://www.seeedstudio.com/reTerminal-E1003-p-6731.html) | 10.3" 16-level grayscale | SD card (SPI) + Internal flash | `seeedstudio_reterminal_e1003` | Official |
-| [Seeed Studio reTerminal E1004](https://www.seeedstudio.com/reTerminal-E1004-p-6692.html) | 13.3" 6-color | SD card (SPI) + Internal flash | `seeedstudio_reterminal_e1004` | Official |
-| [M5Stack M5Paper v1.1](https://docs.m5stack.com/en/core/m5paper_v1.1) | 4.7" 16-level grayscale | SD card (SPI) | `m5stack_m5paper_v11` | Community |
-| [Generic ESP32-S3 + Waveshare e-Paper HAT](docs/BOARDS.md#generic-esp32-s3--waveshare-e-paper-hat) | 7.3" 6-color or 7.5" grayscale\* | Internal flash | `generic_esp32s3` | |
-| &nbsp;&nbsp;└ 7.3" Spectra 6 (the default) | | | | Untested |
-| &nbsp;&nbsp;└ 7.5" 4-level gray | | | | Untested |
-| &nbsp;&nbsp;└ 7.5" black and white | | | | Untested |
-| [Seeed Studio XIAO ESP32-C5 + Waveshare e-Paper HAT](docs/BOARDS.md#seeed-studio-xiao-esp32-c5--waveshare-e-paper-hat) | 7.3" 6-color | Internal flash | `seeedstudio_xiao_esp32c5` | Community |
-| Bloomin8 Canvas 13.3" [Gen 2](docs/BOARDS.md#bloomin8-canvas-133-gen-2-experimental) | 13.3" 6-color | SD (SPI) + Internal flash | `bloomin8_133_gen2` | Experimental |
-
-\* A driver board that takes more than one panel: you pick yours in the web flasher, or later under **Settings > General > Panel**. See [Choosing the panel](docs/BOARDS.md#choosing-the-panel).
-
-- **Official**: I own the board and test changes on it.
-- **Community**: I don't have the board. Support was built from its documentation and is tested by users who have one, so a release can break it without my noticing; please [open an issue](https://github.com/aitjcize/esp32-photoframe/issues) if it does.
-- **Untested**: built from the panel's documentation, but nobody has reported it working yet. If you have one, please [open an issue](https://github.com/aitjcize/esp32-photoframe/issues) with what you see.
-- **Experimental**: only tried on one frame so far. Back up the original firmware first; see the [Bloomin8 instructions](https://aitjcize.github.io/esp32-photoframe/#bloomin8).
-
-Sensors, storage and known issues for each board are in [Board Notes](docs/BOARDS.md). Want a board added, or moved to Official? See [Donate a board](#donate-a-board-). Your driver board takes a panel that isn't listed? Panel support can be added on request: [open an issue](https://github.com/aitjcize/esp32-photoframe/issues/new) naming the board and the panel (its model number, usually printed on the panel's ribbon cable).
 
 ## Getting Started
 
@@ -184,6 +149,55 @@ The web interface can generate images from a text prompt with OpenAI (GPT Image)
 The measured palette accounts for the fact that e-paper displays show darker, more muted colors than pure RGB values. By dithering with these actual colors, the firmware makes better decisions about which palette color to use for each pixel, resulting in images that look significantly better on the physical display. The automatic calibration feature allows you to measure and optimize the palette for your specific device.
 
 📖 **[Read the technical deep-dive on measured color palettes →](docs/MEASURED_PALETTE.md)**
+
+## Supported Hardware
+
+### Ready-made frames
+
+| Frame | Screen | Support |
+|-------|--------|---------|
+| [Waveshare PhotoPainter](https://www.waveshare.com/wiki/ESP32-S3-PhotoPainter) | 7.3" 6-color | Official |
+| [Seeed Studio reTerminal E1001](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/) | 7.5" 4-level grayscale | Community |
+| [Seeed Studio reTerminal E1002](https://www.seeedstudio.com/reTerminal-E1002-p-6533.html) | 7.3" 6-color | Official |
+| [Seeed Studio reTerminal E1003](https://www.seeedstudio.com/reTerminal-E1003-p-6731.html) | 10.3" 16-level grayscale | Official |
+| [Seeed Studio reTerminal E1004](https://www.seeedstudio.com/reTerminal-E1004-p-6692.html) | 13.3" 6-color | Official |
+| [M5Stack M5Paper v1.1](https://docs.m5stack.com/en/core/m5paper_v1.1) | 4.7" 16-level grayscale | Community |
+| [Bloomin8 Canvas 13.3" Gen 2](docs/BOARDS.md#bloomin8-canvas-133-gen-2-experimental) | 13.3" 6-color | Experimental |
+
+### Driver boards
+
+For a frame you build yourself. A board listed with several panels drives any one of them: pick yours in the web flasher, or later under **Settings > General > Panel** ([choosing the panel](docs/BOARDS.md#choosing-the-panel)).
+
+<table>
+<tr><th align="left">Board</th><th align="left">Panel</th><th align="left">Support</th></tr>
+<tr><td><a href="https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-EE02-for-13-3-Spectratm-6-E-Ink.html">Seeed Studio XIAO EE02</a></td><td>13.3" 6-color</td><td>Official</td></tr>
+<tr><td rowspan="2"><a href="https://wiki.seeedstudio.com/getting_started_with_ee03/">Seeed Studio XIAO EE03</a></td><td>10.3" 16-level grayscale, ED103TC2 (default)</td><td>Community</td></tr>
+<tr><td>10.3" 16-level grayscale, ES103TC1</td><td>Community</td></tr>
+<tr><td rowspan="3"><a href="https://www.seeedstudio.com/XIAO-ePaper-EE04-DIY-Bundle-Kit.html">Seeed Studio XIAO EE04</a></td><td>7.3" 6-color, 50-pin (default)</td><td>Community</td></tr>
+<tr><td>7.5" 4-level grayscale, 24-pin</td><td>Untested</td></tr>
+<tr><td>7.5" black and white, 24-pin</td><td><a href="https://github.com/aitjcize/esp32-photoframe/issues/169#issuecomment-7438845361">Community</a></td></tr>
+<tr><td rowspan="3"><a href="https://wiki.seeedstudio.com/epaper_ee05/">Seeed Studio XIAO EE05</a></td><td>4.26" black and white, 24-pin (default)</td><td>Untested</td></tr>
+<tr><td>7.5" 4-level grayscale, 24-pin</td><td>Untested</td></tr>
+<tr><td>7.5" black and white, 24-pin</td><td>Untested</td></tr>
+<tr><td><a href="docs/BOARDS.md#seeed-studio-xiao-esp32-c5--waveshare-e-paper-hat">Seeed Studio XIAO ESP32-C5 + Waveshare e-Paper HAT</a></td><td>7.3" 6-color</td><td>Community</td></tr>
+<tr><td rowspan="3"><a href="docs/BOARDS.md#generic-esp32-s3--waveshare-e-paper-hat">Generic ESP32-S3 + Waveshare e-Paper HAT</a></td><td>7.3" 6-color (default)</td><td>Untested</td></tr>
+<tr><td>7.5" 4-level grayscale</td><td>Untested</td></tr>
+<tr><td>7.5" black and white</td><td>Untested</td></tr>
+</table>
+
+### What the support levels mean
+
+| Support | Meaning |
+|---------|---------|
+| **Official** | I own the board and test changes on it. |
+| **Community** | I don't have the board. Support was built from its documentation and is tested by users who have one, so a release can break it without my noticing. Please [open an issue](https://github.com/aitjcize/esp32-photoframe/issues) if it does. |
+| **Untested** | Built from the panel's documentation, but nobody has reported it working yet. If you have one, please [open an issue](https://github.com/aitjcize/esp32-photoframe/issues) with what you see. |
+| **Experimental** | Only tried on one frame so far. Back up the original firmware first; see the [Bloomin8 instructions](https://aitjcize.github.io/esp32-photoframe/#bloomin8). |
+
+Storage, sensors and known issues are in [Board Notes](docs/BOARDS.md), and the names used to build each board in [DEV.md](docs/DEV.md).
+
+- **Want a board added, or moved to Official?** See [Donate a board](#donate-a-board-).
+- **Your panel isn't listed?** Support can be added on request: [open an issue](https://github.com/aitjcize/esp32-photoframe/issues/new) naming the board and the panel (its model number, usually printed on the panel's ribbon cable).
 
 ## Companion Projects
 
