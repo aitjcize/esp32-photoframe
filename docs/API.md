@@ -370,7 +370,9 @@ Get current device configuration.
   characters; the rule itself is not parsed, and one `tzset()` cannot read
   silently behaves as UTC.
 - `ntp_server`: NTP server address
-- `display_orientation`: `"landscape"` or `"portrait"`
+- `display_orientation`: `"landscape"` or `"portrait"`. Defaults to the
+  board's own: portrait on the Bloomin8 Canvas, reTerminal E1004 and XIAO EE02,
+  landscape on the others. A frame set up before that default stays in landscape
 - `display_rotation_deg`: Display rotation in degrees (0, 90, 180, 270)
 - `auto_update`: Install builds from the selected channel found by the device's own
   update check (at boot and once a day), off by default. A frame that sleeps

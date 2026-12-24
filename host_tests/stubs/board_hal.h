@@ -23,10 +23,13 @@ extern const char *test_board_display_type;  // "spectra6", "gc16", "gc4" or "bw
 #define GPIO_NUM_8 8
 #include "../../components/board_hal/include/board_bloomin8_133_gen1.h"
 void board_hal_set_bt_power(bool enabled);
+#elif defined(TEST_BLOOMIN8_GEN2)
+#include "../../components/board_hal/include/board_bloomin8_133_gen2.h"
 #else
 // A board mounted upside down, so the "keeps the board default" paths are
 // told apart from a stored 0
 #define BOARD_HAL_DISPLAY_ROTATION_DEG 180
+#define BOARD_HAL_DEFAULT_ORIENTATION DISPLAY_ORIENTATION_LANDSCAPE
 #define BOARD_HAL_NAME "host_board"
 #endif
 

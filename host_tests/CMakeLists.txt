@@ -475,6 +475,13 @@ firmware_test(
 )
 target_include_directories(bt_wake_info_test PRIVATE ../main)
 
+firmware_test(
+  bloomin8_gen2_config_test
+  DEFINES TEST_BLOOMIN8_GEN2
+  SOURCES test_bloomin8_gen2_config.cpp ../main/config_manager.c ../main/cron.c ../main/rotation_source.c ../main/wifi_mode.c ../main/url_util.c ../main/pin_store.c ../main/download_name.c
+          stubs/fake_nvs.cpp stubs/fake_storage.c
+)
+
 # The Bloomin8 Gen 2 companion MCU's messages and battery registers
 firmware_test(
   n32_proto_test

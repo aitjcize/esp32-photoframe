@@ -73,7 +73,7 @@ static bool bt_wake_pin_valid(int gpio)
 
 // General
 static char device_name[DEVICE_NAME_MAX_LEN] = {0};
-static display_orientation_t display_orientation = DISPLAY_ORIENTATION_LANDSCAPE;
+static display_orientation_t display_orientation = BOARD_HAL_DEFAULT_ORIENTATION;
 static int display_rotation_deg = BOARD_HAL_DISPLAY_ROTATION_DEG;
 static char tz_string[TIMEZONE_MAX_LEN] = {0};
 
@@ -571,6 +571,8 @@ esp_err_t config_manager_init(void)
     int32_t legacy_interval = 0;
     bool migrate_legacy_interval = false;
 
+    wifi_ssid[0] = '\0';
+    wifi_password[0] = '\0';
     wifi_op_mode = WIFI_OP_MODE_STA;
     hotspot_password[0] = '\0';
     setup_password[0] = '\0';
@@ -582,7 +584,9 @@ esp_err_t config_manager_init(void)
     nvs_handle_t nvs_handle;
     tailscale_mode = TAILSCALE_OFF;
     tailscale_password_required = false;
+    display_orientation = BOARD_HAL_DEFAULT_ORIENTATION;
     esp_err_t open_err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs_handle);
+    bool orientation_unset = open_err == ESP_ERR_NVS_NOT_FOUND;
     if (open_err != ESP_OK && open_err != ESP_ERR_NVS_NOT_FOUND) {
         tailscale_mode = TAILSCALE_UNREADABLE;
     }
@@ -598,7 +602,10 @@ esp_err_t config_manager_init(void)
         }
 
         uint8_t stored_orientation = DISPLAY_ORIENTATION_LANDSCAPE;
-        if (nvs_get_u8(nvs_handle, NVS_DISPLAY_ORIENTATION_KEY, &stored_orientation) == ESP_OK) {
+        esp_err_t orientation_err =
+            nvs_get_u8(nvs_handle, NVS_DISPLAY_ORIENTATION_KEY, &stored_orientation);
+        orientation_unset = orientation_err == ESP_ERR_NVS_NOT_FOUND;
+        if (orientation_err == ESP_OK) {
             display_orientation = (display_orientation_t) stored_orientation;
             ESP_LOGI(
                 TAG, "Loaded display orientation from NVS: %s",
@@ -887,6 +894,14 @@ esp_err_t config_manager_init(void)
         }
 
         nvs_close(nvs_handle);
+    }
+
+    if (orientation_unset && BOARD_HAL_DEFAULT_ORIENTATION != DISPLAY_ORIENTATION_LANDSCAPE) {
+        // A frame set up before boards had a default hangs in landscape; an
+        // update must not turn its pictures. Saved, so setup can't look like that.
+        bool set_up = wifi_ssid[0] != '\0' || wifi_op_mode == WIFI_OP_MODE_HOTSPOT;
+        config_manager_set_display_orientation(set_up ? DISPLAY_ORIENTATION_LANDSCAPE
+                                                      : BOARD_HAL_DEFAULT_ORIENTATION);
     }
 
     load_schedules(legacy, stored_scheds, stored_unreadable, mirror_pending,

@@ -91,6 +91,7 @@
 // reports it that way; the M5Paper's enclosure is portrait, but orientation is a
 // user setting, so keep the panel's own orientation here like the other boards.
 #define BOARD_HAL_DISPLAY_ROTATION_DEG 0
+#define BOARD_HAL_DEFAULT_ORIENTATION DISPLAY_ORIENTATION_LANDSCAPE
 
 // The IT8951 and the microSD card share the SPI bus; auto light sleep isolates
 // GPIOs mid-transaction and breaks SD reads (same as the E1003). Disable it.

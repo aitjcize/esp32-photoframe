@@ -118,6 +118,8 @@ TEST_F(ConfigManagerTest, EmptyNamespaceLoadsDefaults)
     SeedNamespace();
     Init();
     EXPECT_STREQ(config_manager_get_device_name(), DEFAULT_DEVICE_NAME);
+    EXPECT_EQ(config_manager_get_display_orientation(), DISPLAY_ORIENTATION_LANDSCAPE);
+    EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_DISPLAY_ORIENTATION_KEY));
     EXPECT_STREQ(config_manager_get_timezone(), DEFAULT_TIMEZONE);
     EXPECT_STREQ(config_manager_get_ntp_server(), DEFAULT_NTP_SERVER);
     // No WiFi network or image URL is made up

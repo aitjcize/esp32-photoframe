@@ -54,6 +54,7 @@
 
 // Display Configuration (panel is native landscape 1872x1404; IT8951 reports it)
 #define BOARD_HAL_DISPLAY_ROTATION_DEG 0
+#define BOARD_HAL_DEFAULT_ORIENTATION DISPLAY_ORIENTATION_LANDSCAPE
 
 // The IT8951 and the microSD card share the SPI bus; auto light sleep isolates
 // GPIOs mid-transaction and breaks SD reads (see E1004 note). Disable it here.

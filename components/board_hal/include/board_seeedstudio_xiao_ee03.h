@@ -49,6 +49,7 @@
 
 // Display Configuration (panel is native landscape 1872x1404; IT8951 reports it)
 #define BOARD_HAL_DISPLAY_ROTATION_DEG 0
+#define BOARD_HAL_DEFAULT_ORIENTATION DISPLAY_ORIENTATION_LANDSCAPE
 
 // The IT8951 image stream must not be interrupted by auto light sleep (it
 // isolates GPIOs mid-transaction and corrupts the transfer). Matches E1003.
