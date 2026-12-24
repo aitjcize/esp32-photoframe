@@ -163,6 +163,22 @@ preview, which can be lower resolution than the original. They leave the
 new debug log entries in place. Restore the NVS backup after testing to
 recover the original internal state, including config timestamps.
 
+### Waking over Bluetooth
+
+`ble-wake.spec.js` puts a frame with a built-in wake radio (Bloomin8 Gen 2)
+to sleep, finds the radio by the name in the frame's system info, as an
+iPhone has to, wakes it and waits for it to come online. It changes no
+settings. It needs `uv` and Bluetooth on this machine, as above, with the
+frame awake and in range:
+
+```bash
+E2E_BLE_WAKE=1 FRAME_HOST=192.168.0.125 \
+  npm run test:e2e:device -- e2e/ble-wake.spec.js
+```
+
+It is not part of the release suite. Run it when a change touches the wake
+radio, its name or `bt_wake`, or how such a frame sleeps and starts.
+
 ## An older image server (opt-in)
 
 `compat-old-server.spec.js` runs the image server v1.24.0, released before

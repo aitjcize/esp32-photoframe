@@ -49,6 +49,7 @@
 - Run `cd webapp && FRAME_HOST=<ip> FRAME_SERIAL=<its USB serial port> npm run test:e2e:release` without filters. Require the suite to pass before tagging, including one scheduled HTTP wake with logging off and one HTTPS wake with logging on (#186).
 - For changes to Wi-Fi, memory, TLS, scheduling or logging, also run `FRAME_HOST=<ip> FRAME_SERIAL=<its USB serial port> npm run test:e2e:wake-extra` from `webapp`. This adds HTTP with logging and three consecutive HTTPS wakes. Keep them out of routine release runs.
 - A change to a panel driver is also tested on a board with that driver when one is at hand.
+- A change to waking over Bluetooth (the companion driver, the radio's name, `bt_wake`, or how a companion-powered frame sleeps and starts) is also tested on a Bloomin8 Gen 2: `E2E_BLE_WAKE=1 FRAME_HOST=<ip> npm run test:e2e:device -- e2e/ble-wake.spec.js` from `webapp`. Other releases don't need it.
 - A test driven by hand on a frame becomes a device test (`webapp/e2e/`, tagged `@device`).
 - Afterwards put the frame back on the firmware it ran and a picture of its own: the firmware install test does it, alone (the other `@destructive` tests factory-reset and format): `E2E_DESTRUCTIVE=1 FIRMWARE_BIN=<the release's .bin> FIRMWARE_VERSION=<its version> npm run test:e2e -- -g "installs a firmware file"`.
 
