@@ -18,7 +18,8 @@
     "coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
     "test:e2e:device": "E2E_MODE=device playwright test",
-    "test:e2e:release": "E2E_MODE=device E2E_RELEASE=1 E2E_DESTRUCTIVE=0 playwright test --retries=0",
+    "test:e2e:release": "E2E_MODE=device E2E_RELEASE=1 E2E_DESTRUCTIVE=0 playwright test --retries=0 --max-failures=1",
+    "test:ble": "cd e2e/support && uv run --python 3.12 --with-requirements ble-requirements.txt python -m unittest test_ble_setup",
     "test:e2e:wake-extra": "E2E_MODE=device E2E_EXTRA_WAKES=1 playwright test e2e/scheduled-wake-optional.spec.js --retries=0",
     "mock-frame": "node e2e/mock-frame/server.mjs"
   },

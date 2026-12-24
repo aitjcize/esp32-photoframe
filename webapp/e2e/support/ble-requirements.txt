@@ -1,0 +1,4 @@
+bleak==3.1.0
+cryptography==51.0.1
+esp-idf-nvs-partition-gen==0.4.0
+esptool==5.7.0

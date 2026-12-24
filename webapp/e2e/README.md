@@ -59,17 +59,55 @@ themselves with `page.route`.
 
 ## Before a firmware release
 
-Back up NVS and check the [scheduled wake prerequisites](#scheduled-wake-and-debug-logging-186).
+Back up NVS and check the [Bluetooth setup](#bluetooth-setup) and
+[scheduled wake](#scheduled-wake-and-debug-logging-186) prerequisites.
 Run the complete E1002 suite before tagging, then restore NVS.
 
 ```bash
 FRAME_HOST=192.168.0.125 FRAME_SERIAL=/dev/cu.wchusbserial210 \
-  npm run test:e2e:release
+  FRAME_WIFI_FILE="$HOME/.config/photoframe/test-wifi.json" npm run test:e2e:release
 ```
 
 This runs the device suite with destructive tests and retries disabled.
-Both scheduled wakes must pass. A missing serial port or any condition
-that would skip a scheduled wake fails the release run.
+Bluetooth provisioning and both scheduled wakes must pass. The suite stops
+on the first failure. Missing prerequisites fail the run.
+
+### Bluetooth setup
+
+Use a dedicated, unencrypted E1002 on a trusted test network. Keep USB
+connected throughout. The frame must have a stable DHCP address on a
+visible 2.4 GHz WPA2 network. During setup it runs with default settings,
+including no device password. Setup changes the e-paper display.
+
+Install `uv` and enable Bluetooth on the test computer. On macOS, allow
+Bluetooth access for the terminal running the suite. The helper uses
+Bleak with CoreBluetooth. The computer stays on Wi-Fi. Put the test
+network credentials outside the checkout in a private file (mode 600)
+with the following JSON structure.
+
+```json
+{"ssid":"Test network","password":"test passphrase"}
+```
+
+To run just this case, use the release command above with
+`-- e2e/ble-setup.spec.js`. Ordinary device runs never replace NVS.
+Run `npm run test:ble` for the simulated version without a frame.
+
+The test matches the USB MAC to the network device ID, checks the partition
+layout and saves a private, verified NVS snapshot. It boots a temporary
+setup profile with a random setup password and SD Wi-Fi import disabled.
+The Mac checks BLE discovery, rejection of a wrong QR secret, authenticated
+Wi-Fi scanning, rejection of a bad passphrase and a successful retry. It
+checks that the same frame returns over Wi-Fi with its temporary name and
+stops advertising setup. Phone permissions, camera scanning and merging
+Wi-Fi and BLE results still need a phone.
+
+The helper restores NVS even on test failure and verifies every byte
+before reboot. If restoration fails or the process is killed, stop testing.
+The printed recovery file contains secrets. Keep it private and restore it
+to the matching frame's NVS at `0x9000` before continuing. This snapshot
+covers the BLE case only. Keep the separate pre-suite backup until all
+release testing is complete.
 
 ## Device mode (a real frame on your network)
 
