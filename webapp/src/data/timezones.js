@@ -481,3 +481,28 @@ export const TIMEZONES = {
   "Pacific/Wake": "<+12>-12",
   "Pacific/Wallis": "<+12>-12",
 };
+
+// Names browsers and phones still report, or already do, for zones listed above
+// under another name.
+export const ZONE_ALIASES = {
+  "Africa/Asmera": "Africa/Asmara",
+  "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+  "America/Catamarca": "America/Argentina/Catamarca",
+  "America/Coral_Harbour": "America/Atikokan",
+  "America/Cordoba": "America/Argentina/Cordoba",
+  "America/Indianapolis": "America/Indiana/Indianapolis",
+  "America/Jujuy": "America/Argentina/Jujuy",
+  "America/Louisville": "America/Kentucky/Louisville",
+  "America/Mendoza": "America/Argentina/Mendoza",
+  "Asia/Calcutta": "Asia/Kolkata",
+  "Asia/Katmandu": "Asia/Kathmandu",
+  "Asia/Rangoon": "Asia/Yangon",
+  "Asia/Saigon": "Asia/Ho_Chi_Minh",
+  "Atlantic/Faeroe": "Atlantic/Faroe",
+  "Europe/Kyiv": "Europe/Kiev",
+  GMT: "Etc/GMT",
+  "Pacific/Kanton": "Pacific/Enderbury",
+  "Pacific/Ponape": "Pacific/Pohnpei",
+  "Pacific/Truk": "Pacific/Chuuk",
+  UTC: "Etc/UTC",
+};

@@ -1,4 +1,4 @@
-import { TIMEZONES } from "../data/timezones";
+import { TIMEZONES, ZONE_ALIASES } from "../data/timezones";
 
 // The device stores at most this many bytes (TIMEZONE_MAX_LEN - 1).
 export const TIMEZONE_MAX_BYTES = 63;
@@ -77,7 +77,8 @@ export function zoneForRule(rule, browserZone) {
 
 export function browserTimeZone() {
   try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    const name = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    return ZONE_ALIASES[name] ?? name;
   } catch {
     return "";
   }

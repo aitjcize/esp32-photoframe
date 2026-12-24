@@ -1,10 +1,11 @@
-import { describe, it, expect } from "vitest";
-import { TIMEZONES } from "../data/timezones";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { TIMEZONES, ZONE_ALIASES } from "../data/timezones";
 import {
   APPROXIMATE_ZONES,
   CUSTOM_ZONE,
   FIXED_OFFSET_ZONE,
   TIMEZONE_MAX_BYTES,
+  browserTimeZone,
   fixedOffsetLabel,
   ruleForZone,
   validateTimezone,
@@ -96,5 +97,18 @@ describe("zoneForRule", () => {
   it("does not mistake a prototype member for a preferred zone", () => {
     expect(zoneForRule("constructor", "Asia/Taipei")).toBe(CUSTOM_ZONE);
     expect(zoneForRule("toString", "")).toBe(CUSTOM_ZONE);
+  });
+});
+
+describe("browserTimeZone", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("knows every zone this engine can report", () => {
+    for (const zone of [...Intl.supportedValuesOf("timeZone"), ...Object.keys(ZONE_ALIASES)]) {
+      vi.spyOn(Intl, "DateTimeFormat").mockReturnValue({
+        resolvedOptions: () => ({ timeZone: zone }),
+      });
+      expect(ruleForZone(browserTimeZone()), zone).not.toBeNull();
+    }
   });
 });
