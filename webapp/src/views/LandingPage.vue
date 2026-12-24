@@ -727,6 +727,11 @@ function scrollTo(id) {
                 Want to be able to go back to the original firmware?
                 <a href="#backup" @click.prevent="scrollTo('backup')">Back up your frame first</a>.
               </p>
+              <p class="flash-note">
+                You install at your own risk.
+                <a href="#disclaimer" @click.prevent="scrollTo('disclaimer')">Read the disclaimer</a
+                >.
+              </p>
               <p v-if="isCanvasGen2" class="flash-note">
                 Can't connect? Press the power button once, listen for the start-up sound and try
                 again.
@@ -898,6 +903,33 @@ function scrollTo(id) {
               >License</a
             >
           </div>
+        </div>
+        <div class="footer-rule"></div>
+        <div id="disclaimer" class="footer-disclaimer">
+          <h2>Disclaimer</h2>
+          <p>
+            PhotoFrame's firmware, apps, server, documentation and this website are provided "as
+            is", without warranty of any kind, express or implied. You install and use them at your
+            own risk.
+          </p>
+          <p>
+            Installing third-party firmware can erase data, stop a device from working and void its
+            warranty. To the fullest extent the law allows, the authors and contributors are not
+            liable for any damage, loss or injury arising from the software or its use, including
+            damaged devices, batteries or other property, lost data, and personal injury.
+          </p>
+          <p>
+            This is an independent open-source project, not affiliated with or endorsed by the
+            makers of the devices listed here. Product names and trademarks belong to their owners.
+            The
+            <a
+              href="https://github.com/aitjcize/esp32-photoframe/blob/main/LICENSE"
+              target="_blank"
+              rel="noopener"
+              >MIT License</a
+            >
+            has the full terms.
+          </p>
         </div>
         <div class="footer-rule"></div>
         <div class="footer-bottom">
@@ -2162,6 +2194,24 @@ em.wonk {
   background: rgba(244, 234, 214, 0.12);
   margin: 2rem auto;
   max-width: 1400px;
+}
+.footer-disclaimer {
+  max-width: 1400px;
+  margin: 0 auto;
+  font-size: 0.82rem;
+  line-height: 1.6;
+  color: rgba(244, 234, 214, 0.7);
+}
+.footer-disclaimer h2 {
+  font-size: 0.95rem;
+  margin-bottom: 0.5rem;
+}
+.footer-disclaimer p {
+  max-width: 80ch;
+  margin-bottom: 0.6rem;
+}
+.footer-disclaimer a {
+  color: inherit;
 }
 .footer-bottom {
   max-width: 1400px;

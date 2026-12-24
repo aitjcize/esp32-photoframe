@@ -228,6 +228,8 @@ If you find this project useful, consider buying me a coffee! ☕
 
 MIT. See [LICENSE](LICENSE). The project started from Waveshare's ESP32-S3-PhotoPainter sample code.
 
+**Disclaimer:** the software is provided "as is", without warranty of any kind, and you install and use it at your own risk. Installing it can erase data, stop a device from working and void its warranty. To the fullest extent the law allows, the authors and contributors are not liable for any damage, loss or injury arising from its use.
+
 ## Credits
 
 - Original PhotoPainter sample: Waveshare ESP32-S3-PhotoPainter

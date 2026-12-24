@@ -253,6 +253,16 @@ describe("LandingPage devices", () => {
   });
 });
 
+describe("LandingPage disclaimer", () => {
+  it("says so next to the installer, with the whole text on the page", async () => {
+    const { wrapper } = await mounted({});
+    expect(wrapper.get('#flash a[href="#disclaimer"]').text()).toContain("disclaimer");
+    const text = wrapper.get("#disclaimer").text();
+    expect(text).toContain("without warranty of any kind");
+    expect(text).toContain("personal injury");
+  });
+});
+
 describe("LandingPage panel choice", () => {
   const EE04 = "seeedstudio_xiao_ee04";
 
