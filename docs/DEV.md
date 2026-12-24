@@ -4,7 +4,7 @@ This guide covers building the firmware from source and advanced configuration o
 
 ## Software Requirements
 
-- [ESP-IDF v6.1.1](https://github.com/espressif/esp-idf/releases/tag/v6.1.1) to match CI and release builds
+- [ESP-IDF v6.0.3](https://github.com/espressif/esp-idf/releases/tag/v6.0.3) to match CI and release builds
 - Python 3.10 or later
 - npm, vite (note: this excludes use under Wayland)
 - ESP Component Manager (comes with ESP-IDF)

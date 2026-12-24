@@ -57,7 +57,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: webapp
     env:
-      ESP_IDF_VERSION: v6.1.1
+      ESP_IDF_VERSION: v6.0.3
     permissions:
       contents: write
     strategy:
