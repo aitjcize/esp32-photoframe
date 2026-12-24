@@ -45,6 +45,8 @@ set(SOURCES
     "cron.c"
     "rotation_source.c"
     "pin_store.c"
+    "tailscale.c"
+    "tailscale_platform.c"
     "utils.c"
     "http_auth.c"
     "http_upload.c"

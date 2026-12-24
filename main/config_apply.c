@@ -653,6 +653,9 @@ esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
         if (pw_err == ESP_ERR_INVALID_SIZE) {
             utils_set_config_error("Device password is too long (max 63 bytes)");
             had_error = true;
+        } else if (pw_err == ESP_ERR_INVALID_STATE) {
+            utils_set_config_error("Turn off Tailscale and restart before removing the password");
+            had_error = true;
         } else if (pw_err != ESP_OK) {
             utils_set_config_error("Failed to save the device password");
             had_error = true;

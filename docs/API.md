@@ -522,6 +522,28 @@ anything changes. Without a password, the saved network uses its saved one.
 **Response:** `{"status": "success", "restart": true}` (`false` when already
 in that mode), or 400 with `{"error": "..."}` when the network can't be joined.
 
+### `GET /api/tailscale`
+
+Available when `GET /api/system-info` includes `tailscale_supported: true` (ESP32-S3).
+The response includes `state` and `can_forget`. Possible states are `off`,
+`paused` (hotspot or missing password), `waiting` (WiFi), `connecting`,
+`login`, `connected`, `restart` (needs one to connect), `error` and
+`erase_failed`. A connected frame includes its IPv4 address in `ip`. During enrollment, open `login_url` in a trusted
+browser. Never log or cache this temporary URL.
+
+### `PUT /api/tailscale`
+
+Send `{"action":"enable"}`, `{"action":"disable"}` or `{"action":"forget"}`.
+Enabling requires a saved device password and station mode. Disable before
+removing the password. Disabling keeps the identity. Forgetting removes it
+locally on reboot. On a storage read or erase failure, restart or retry Forget before enabling again.
+
+Success returns `{"restart":true}`. Reconnect to check the new state.
+Invalid actions return 400, unmet prerequisites and active installations
+return 409, and storage errors return 500. The generic configuration API,
+exports and server-managed settings exclude the tunnel and its identity.
+See [setup and routing](WIFI_SETUP.md#tailscale-on-esp32-s3-experimental).
+
 ### `POST /api/trust-certificate`
 
 Repeats the trust decision described under **TLS certificate pinning** for a schedule's URL without changing it (body `{"url": "..."}`, which must be one of the schedules' URLs; without it the first URL schedule's): a server the CA bundle verifies ends up with no pin, any other server has its certificate pinned afresh. This is how a self-signed server's new certificate is accepted, since saving an unchanged URL does nothing. Clears `last_fetch_error`.

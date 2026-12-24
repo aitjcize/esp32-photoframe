@@ -74,6 +74,22 @@ page. The frame then keeps its own hotspot instead:
    network and connects.
 3. The frame deletes `wifi.txt` once it has read it.
 
+## Tailscale on ESP32-S3 (experimental)
+
+The frame can join your private network using [MicroLink 2.3.0](https://components.espressif.com/components/camm2325/microlink/versions/2.3.0), an unofficial client. It is off by default. [Third-party notices](MICROLINK-NOTICES.txt) cover MicroLink and its bundled WireGuard implementation.
+
+1. Connect the frame to home WiFi with internet access. For initial setup, keep it awake on USB power and use a trusted LAN. The local web interface uses plain HTTP.
+2. In **Settings → General → Advanced**, require a device password and save it. Use that password in any clients managing the frame.
+3. Choose **Enable Tailscale** and confirm the restart. The settings page retries while the frame reboots. Choose **Sign in to Tailscale** and approve the frame in your browser. Keep the sign-in link private.
+4. Check for **Connected** and the frame’s Tailscale IPv4 address. Limit [tailnet access](https://tailscale.com/docs/features/access-control/grants) to the devices and ports you need. Open the awake frame at its tailnet address, for example `http://100.85.10.2`.
+5. For private downloads, run Tailscale directly on the image server. Use its Tailscale IPv4 address in your image URL, for example `http://100.85.10.3:8080/image`. Use the final URL without redirects. Keep the correct port and path for your server. The same addressing works for Home Assistant notifications.
+
+The client supports IPv4 peers, up to 16 at once. Use literal addresses in [100.64.0.0/10](https://tailscale.com/docs/reference/reserved-ip-addresses). MagicDNS names and routes advertised by other nodes are outside this integration. HTTPS still uses the frame's existing certificate checks.
+
+A sleeping frame is offline. On a scheduled wake, only a tailnet image or Home Assistant destination starts the tunnel. Both share a 20-second startup wait, including the handshake with each peer. Connection time and extra traffic can reduce battery life. Test your schedule on USB first. Connection status alone cannot confirm a peer is reachable.
+
+**Disable Tailscale** keeps the local identity. **Forget identity** also erases the keys and peer cache on restart. Remove the frame separately in the Tailscale admin console. After first enabling Tailscale, the frame reserves that IPv4 range for the tunnel even if disabled, to avoid sending private requests over regular WiFi. Change any saved URLs that need to keep working without the tunnel. The standalone hotspot never starts the client.
+
 ## Changing the WiFi network
 
 To change the network or password, hold the [wake key](../README.md#buttons)

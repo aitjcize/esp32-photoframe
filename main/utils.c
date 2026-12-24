@@ -44,6 +44,7 @@
 #include "psram.h"
 #include "remote_config.h"
 #include "storage.h"
+#include "tailscale.h"
 #include "tls_error.h"
 #include "url_util.h"
 #include "wifi_manager.h"
@@ -117,6 +118,7 @@ int utils_get_post_rotate_wait_sec(void)
 }
 
 typedef struct {
+    tailscale_redirect_t redirect;
     download_sink_t *sink;
     long long free_bytes;  // storage free when the download began; -1 unknown
     int total_read;
@@ -136,6 +138,7 @@ _Static_assert(TLS_ERR_X509_FATAL_ERROR == -MBEDTLS_ERR_X509_FATAL_ERROR,
 static esp_err_t http_event_handler(esp_http_client_event_t *evt)
 {
     download_context_t *ctx = (download_context_t *) evt->user_data;
+    tailscale_redirect_event(&ctx->redirect, evt);
 
     switch (evt->event_id) {
     case HTTP_EVENT_ERROR: {
@@ -234,6 +237,11 @@ static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigge
                                         char **etag_out, char *image_id, uint32_t *asked)
 {
     const char *url = sched->url;
+    frame_route_t route = tailscale_route(url);
+    if (route == ROUTE_UNAVAILABLE) {
+        utils_set_last_fetch_error("Tailscale is not connected");
+        return ESP_ERR_INVALID_STATE;
+    }
     // Set by the header on either a 200 or a 304
     post_rotate_wait_sec = 0;
 
@@ -317,7 +325,8 @@ static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigge
         download_sink_t sink;
         download_sink_open(&sink, file);
         uint64_t space_total = 0, space_free = 0;
-        download_context_t ctx = {.sink = &sink,
+        download_context_t ctx = {.redirect.source = route,
+                                  .sink = &sink,
                                   .free_bytes = storage_get_space(&space_total, &space_free)
                                                     ? (long long) space_free
                                                     : -1,
@@ -330,6 +339,8 @@ static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigge
 
         esp_http_client_config_t config = {
             .url = url,
+            .if_name = tailscale_interface(route),
+            .disable_auto_redirect = tailscale_manage_redirects(),
             // Per socket operation, not the whole transfer: a slow-but-moving
             // download completes, a stalled one is abandoned
             .timeout_ms = FETCH_IO_TIMEOUT_MS,
@@ -620,6 +631,10 @@ static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigge
 // the new one shows (fetch_promote_thumbnail)
 static bool fetch_download_thumbnail(const char *thumbnail_url, const schedule_t *sched)
 {
+    frame_route_t route = tailscale_route(thumbnail_url);
+    if (route == ROUTE_UNAVAILABLE) {
+        return false;
+    }
     ESP_LOGI(TAG, "Downloading thumbnail from: %s", thumbnail_url);
 
     const char *temp_jpg_path = CURRENT_THUMB_UPLOAD_PATH;
@@ -633,6 +648,7 @@ static bool fetch_download_thumbnail(const char *thumbnail_url, const schedule_t
     download_sink_open(&thumb_sink, thumb_file);
     uint64_t space_total = 0, space_free = 0;
     download_context_t thumb_ctx = {
+        .redirect.source = route,
         .sink = &thumb_sink,
         .free_bytes = storage_get_space(&space_total, &space_free) ? (long long) space_free : -1,
         .total_read = 0,
@@ -643,6 +659,8 @@ static bool fetch_download_thumbnail(const char *thumbnail_url, const schedule_t
 
     esp_http_client_config_t thumb_config = {
         .url = thumbnail_url,
+        .if_name = tailscale_interface(route),
+        .disable_auto_redirect = tailscale_manage_redirects(),
         .timeout_ms = 30000,
         .event_handler = http_event_handler,
         .user_data = &thumb_ctx,

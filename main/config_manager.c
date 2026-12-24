@@ -81,6 +81,8 @@ static wifi_op_mode_t wifi_op_mode = WIFI_OP_MODE_STA;
 static char hotspot_password[SETUP_AP_PASSWORD_LEN + 1] = {0};
 static char setup_password[SETUP_AP_PASSWORD_LEN + 1] = {0};
 static bool hotspot_qr_pending = false;
+static tailscale_mode_t tailscale_mode;
+static bool tailscale_password_required;
 
 // Device API password
 static char http_password[HTTP_PASSWORD_MAX_LEN] = {0};
@@ -569,7 +571,13 @@ esp_err_t config_manager_init(void)
     const int *gpios = config_manager_bt_wake_pins(&pin_count);
     bt_wake = (bt_wake_config_t){.gpio = pin_count ? gpios[0] : -1};
     nvs_handle_t nvs_handle;
-    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs_handle) == ESP_OK) {
+    tailscale_mode = TAILSCALE_OFF;
+    tailscale_password_required = false;
+    esp_err_t open_err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs_handle);
+    if (open_err != ESP_OK && open_err != ESP_ERR_NVS_NOT_FOUND) {
+        tailscale_mode = TAILSCALE_UNREADABLE;
+    }
+    if (open_err == ESP_OK) {
         // General
         size_t device_name_len = DEVICE_NAME_MAX_LEN;
         if (nvs_get_str(nvs_handle, NVS_DEVICE_NAME_KEY, device_name, &device_name_len) == ESP_OK) {
@@ -663,6 +671,18 @@ esp_err_t config_manager_init(void)
         uint8_t stored_qr_pending = 0;
         if (nvs_get_u8(nvs_handle, NVS_HOTSPOT_QR_KEY, &stored_qr_pending) == ESP_OK) {
             hotspot_qr_pending = stored_qr_pending != 0;
+        }
+
+        uint8_t stored_tailscale;
+        esp_err_t ts_err = nvs_get_u8(nvs_handle, NVS_TAILSCALE_KEY, &stored_tailscale);
+        // Only a missing key means the owner never opted in. Keep private routes
+        // reserved on corrupt data or read errors, and don't start a tunnel.
+        if (ts_err != ESP_ERR_NVS_NOT_FOUND) {
+            tailscale_mode = ts_err == ESP_OK && stored_tailscale >= TAILSCALE_ON &&
+                                     stored_tailscale <= TAILSCALE_DISCONNECTED
+                                 ? (tailscale_mode_t) stored_tailscale
+                                 : TAILSCALE_UNREADABLE;
+            tailscale_password_required = tailscale_mode == TAILSCALE_ON;
         }
 
         // Device API password
@@ -1268,6 +1288,42 @@ bool config_manager_get_hotspot_qr_pending(void)
     return hotspot_qr_pending;
 }
 
+tailscale_mode_t config_manager_get_tailscale(void)
+{
+    return tailscale_mode;
+}
+
+esp_err_t config_manager_set_tailscale(tailscale_mode_t mode)
+{
+    if (mode != TAILSCALE_DISCONNECTED && mode != TAILSCALE_ON && mode != TAILSCALE_FORGET) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (tailscale_mode == TAILSCALE_UNREADABLE && mode != TAILSCALE_FORGET) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (mode == TAILSCALE_ON && (!http_password[0] || wifi_op_mode != WIFI_OP_MODE_STA ||
+                                 tailscale_mode == TAILSCALE_FORGET)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = nvs_set_u8(h, NVS_TAILSCALE_KEY, mode);
+        if (err == ESP_OK) {
+            err = nvs_commit(h);
+        }
+        nvs_close(h);
+    }
+    if (err == ESP_OK) {
+        tailscale_mode = mode;
+        // Disabling doesn't tear down a running tunnel until the reboot.
+        if (mode == TAILSCALE_ON) {
+            tailscale_password_required = true;
+        }
+    }
+    return err;
+}
+
 // ============================================================================
 // Device API password
 // ============================================================================
@@ -1276,6 +1332,9 @@ esp_err_t config_manager_set_http_password(const char *password)
 {
     if (password == NULL) {
         return ESP_ERR_INVALID_ARG;
+    }
+    if (!password[0] && tailscale_password_required) {
+        return ESP_ERR_INVALID_STATE;
     }
     if (strlen(password) >= HTTP_PASSWORD_MAX_LEN) {
         return ESP_ERR_INVALID_SIZE;

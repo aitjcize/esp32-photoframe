@@ -7,3 +7,7 @@ dependencies:
     version: ^1.6.39
   espressif/qrcode: ^0.1.0
   joltwallet/littlefs: "*"
+  camm2325/microlink:
+    version: "2.3.0"
+    rules:
+      - if: "target == esp32s3"

@@ -1211,6 +1211,17 @@ TEST_F(ConfigApplyTest, DevicePasswordFromTheOwner)
     EXPECT_STREQ(config_manager_get_http_password(), "");
 }
 
+TEST_F(ConfigApplyTest, TailscaleIsOwnerOnlyAndKeepsThePassword)
+{
+    ASSERT_EQ(Apply(R"({"http_password":"device","tailscale":true})"), ESP_OK);
+    EXPECT_EQ(config_manager_get_tailscale(), TAILSCALE_OFF);
+    ASSERT_EQ(config_manager_set_tailscale(TAILSCALE_ON), ESP_OK);
+    EXPECT_EQ(Apply(R"({"http_password":"","tailscale":false})"), ESP_FAIL);
+    EXPECT_NE(ConfigError().find("Tailscale"), std::string::npos);
+    EXPECT_STREQ(config_manager_get_http_password(), "device");
+    EXPECT_EQ(config_manager_get_tailscale(), TAILSCALE_ON);
+}
+
 // The image server's push sets what that server manages and nothing the
 // owner has to decide on the frame itself
 TEST_F(ConfigApplyTest, ServerPushCannotTouchOwnerOnlySettings)

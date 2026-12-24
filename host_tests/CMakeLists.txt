@@ -476,6 +476,14 @@ firmware_test(
           stubs/fake_storage.c
 )
 
+firmware_test(
+  tailscale_test
+  SOURCES test_tailscale.cpp ../main/tailscale.c ../main/hostname.c ../main/config_manager.c
+          ../main/cron.c ../main/rotation_source.c ../main/wifi_mode.c ../main/url_util.c
+          ../main/pin_store.c ../main/download_name.c stubs/fake_nvs.cpp stubs/fake_storage.c
+  DEFINES TEST_TAILSCALE
+)
+
 # Saved WiFi setup changes across power loss (specs/wifi)
 firmware_test(
   wifi_store_test

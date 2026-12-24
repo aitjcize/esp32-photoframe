@@ -26,6 +26,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "reset_reason.h"
+#include "tailscale.h"
 
 #ifdef CONFIG_EXT_RTC_ENABLED
 #include "ext_rtc.h"
@@ -307,6 +308,7 @@ static void late_wifi_task(void *arg)
     ESP_LOGI(TAG, "WiFi came up late - running startup network tasks");
     set_wifi_rejected_screen_shown(false);
     periodic_tasks_check_and_run();
+    tailscale_start(false);
     startup_online_work();
     vTaskDelete(NULL);
 }
@@ -568,6 +570,11 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
         power_manager_enter_sleep();
     }
 
+    if (tailscale_wake_needed(wifi_connected, rotation_mode, wake_time, ha_configured)) {
+        tailscale_prepare();
+        tailscale_start(true);
+    }
+
     // Home Assistant can veto a scheduled rotation via the notify response
     bool should_rotate = true;
     bool ha_unreachable = false;
@@ -700,6 +707,7 @@ void app_main(void)
     // Debug-log capture starts before the RTC init so the log covers the RTC
     // path and the wake decision (#105). None of this needs the RTC or rail delay.
     ESP_ERROR_CHECK(config_manager_init());
+    tailscale_boot();
 
     debug_log_init();
 
@@ -914,6 +922,7 @@ void app_main(void)
     // back whenever the AP does: a router reboot, or a power cut where the frame came
     // up first. A battery frame's auto-sleep timer still ends this wake.
     wifi_manager_keep_reconnecting();
+    tailscale_prepare();
 
     if (wifi_err == ESP_OK) {
         ESP_LOGI(TAG, "Checking periodic tasks...");
@@ -937,6 +946,7 @@ void app_main(void)
     ESP_LOGI(TAG, "PhotoFrame started successfully");
 
     if (wifi_err == ESP_OK) {
+        tailscale_start(false);
         startup_online_work();
     } else {
         xTaskCreate(late_wifi_task, "late_wifi", 8192, NULL, 5, NULL);

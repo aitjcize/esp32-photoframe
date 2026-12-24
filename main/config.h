@@ -182,6 +182,7 @@ typedef enum { SD_ROTATION_RANDOM = 0, SD_ROTATION_SEQUENTIAL = 1 } sd_rotation_
 // Set by the wake-key hold until setup completes: the owner asked for setup,
 // so wifi.txt on the card is not imported meanwhile
 #define NVS_WIFI_SKIP_SD_KEY "wifi_skip_sd"
+#define NVS_TAILSCALE_KEY "tailscale"
 
 // Device API password (#130)
 #define NVS_HTTP_PASSWORD_KEY "http_password"

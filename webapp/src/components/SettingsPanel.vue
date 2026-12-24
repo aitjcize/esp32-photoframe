@@ -8,6 +8,7 @@ import ProcessingControls from "./ProcessingControls.vue";
 import RotationSchedule from "./RotationSchedule.vue";
 import LastCrash from "./LastCrash.vue";
 import PanelSelect from "./PanelSelect.vue";
+import TailscaleSettings from "./TailscaleSettings.vue";
 import WifiModeCard from "./WifiModeCard.vue";
 import { isValidCron } from "../utils/cron";
 import { TIMEZONES } from "../data/timezones";
@@ -882,6 +883,7 @@ async function performFactoryReset() {
                     it guards against casual access on a shared network, not against someone who can
                     capture your traffic.
                   </v-alert>
+                  <TailscaleSettings v-if="appStore.systemInfo.tailscale_supported" />
                 </v-expansion-panel-text>
               </v-expansion-panel>
             </v-expansion-panels>

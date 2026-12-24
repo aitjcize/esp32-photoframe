@@ -11,7 +11,7 @@
 
 - Insert each setting in its group and keep the same relative order within each group wherever it appears. Follow the NVS section of `main/config.h` for the order.
   1. General
-  2. Network (NTP, IP, DNS, then Wi-Fi)
+  2. Network (NTP, IP, DNS, Wi-Fi, then Tailscale)
   3. Device API password
   4. Auto Rotate
   5. Auto Rotate - storage

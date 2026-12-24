@@ -76,6 +76,17 @@ const char *config_manager_get_setup_password(void);
 void config_manager_set_hotspot_qr_pending(bool pending);
 bool config_manager_get_hotspot_qr_pending(void);
 
+// Changes take effect on restart. A pending erase must finish before re-enrollment.
+typedef enum {
+    TAILSCALE_OFF,
+    TAILSCALE_ON,
+    TAILSCALE_FORGET,
+    TAILSCALE_DISCONNECTED,
+    TAILSCALE_UNREADABLE  // RAM only. An erase could be pending.
+} tailscale_mode_t;
+tailscale_mode_t config_manager_get_tailscale(void);
+esp_err_t config_manager_set_tailscale(tailscale_mode_t mode);
+
 // ============================================================================
 // Device API password
 // ============================================================================

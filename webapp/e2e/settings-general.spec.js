@@ -360,3 +360,32 @@ test.describe("settings: a board built around one panel @mock", () => {
     await expect(page.getByRole("combobox", { name: "Panel" })).toHaveCount(0);
   });
 });
+
+test("Tailscale enrollment stays outside generic settings @mock", async ({ page, mock }) => {
+  await mock.patch({ system: { tailscale_supported: true } });
+  let state = "off";
+  const writes = [];
+  await page.route("**/api/tailscale", (route) => {
+    if (route.request().method() === "PUT") {
+      writes.push(route.request().postDataJSON());
+      state = "login";
+      return route.fulfill({ json: { restart: true } });
+    }
+    return route.fulfill({ json: { state, login_url: "https://login.tailscale.com/a/example" } });
+  });
+  await page.route("**/api/config", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, http_auth_enabled: true } });
+  });
+  await openApp(page);
+  await openAdvanced(page);
+  await page.getByRole("button", { name: "Enable Tailscale" }).click();
+  await page.getByRole("button", { name: "Confirm and restart" }).click();
+  const login = page.getByRole("link", { name: "Sign in to Tailscale" });
+  await expect(login).toHaveAttribute("href", "https://login.tailscale.com/a/example", {
+    timeout: 10000,
+  });
+  expect(writes).toEqual([{ action: "enable" }]);
+  expect(await mock.requests({ method: "PATCH" })).toEqual([]);
+});

@@ -74,7 +74,11 @@ def build_firmware(project_root, board="waveshare_photopainter_73"):
         # Stage sources under the checkout so git version detection still works.
         with tempfile.TemporaryDirectory(dir=dest) as tmp:
             stage = Path(tmp)
-            for name in ("CMakeLists.txt", "sdkconfig.defaults"):
+            for name in (
+                "CMakeLists.txt",
+                "sdkconfig.defaults",
+                "sdkconfig.defaults.esp32s3",
+            ):
                 shutil.copy2(project_root / name, stage)
             for name in ("boards", "components", "main", "scripts"):
                 shutil.copytree(

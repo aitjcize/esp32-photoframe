@@ -55,6 +55,7 @@
 #include "rtc_clock.h"
 #include "sdcard.h"
 #include "storage.h"
+#include "tailscale.h"
 #include "utils.h"
 #include "wifi_manager.h"
 #include "wifi_provisioning.h"
@@ -1888,6 +1889,9 @@ static esp_err_t system_info_handler(httpd_req_t *req)
     cJSON_AddStringToObject(response, "board_name", BOARD_HAL_NAME);
     cJSON_AddStringToObject(response, "display_type", BOARD_HAL_DISPLAY_TYPE);
     cJSON_AddStringToObject(response, "image_accept", FRAME_IMAGE_ACCEPT);
+#if FRAME_TAILSCALE
+    cJSON_AddBoolToObject(response, "tailscale_supported", true);
+#endif
     panel_store_add_json(response);
     cJSON_AddStringToObject(response, "wakeup_key_name", BOARD_HAL_WAKEUP_KEY_NAME);
 #ifdef BOARD_HAL_BT_WAKE_PINS
@@ -2370,6 +2374,64 @@ static char *recv_settings_body(httpd_req_t *req)
     return buf;
 }
 
+#if FRAME_TAILSCALE
+static esp_err_t tailscale_handler(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    if (req->method == HTTP_GET) {
+        tailscale_status_t status = tailscale_status();
+        cJSON *root = cJSON_CreateObject();
+        cJSON_AddStringToObject(root, "state", status.state);
+        cJSON_AddBoolToObject(root, "can_forget", status.can_forget);
+        if (status.ip[0]) {
+            cJSON_AddStringToObject(root, "ip", status.ip);
+        }
+        if (status.login_url[0]) {
+            cJSON_AddStringToObject(root, "login_url", status.login_url);
+        }
+        char *json = cJSON_PrintUnformatted(root);
+        cJSON_Delete(root);
+        if (!json) {
+            return httpd_resp_send_500(req);
+        }
+        esp_err_t err = httpd_resp_sendstr(req, json);
+        free(json);
+        return err;
+    }
+
+    char *body = recv_settings_body(req);
+    if (!body) {
+        return ESP_FAIL;
+    }
+    cJSON *root = cJSON_Parse(body);
+    heap_caps_free(body);
+    const char *action = cJSON_GetStringValue(cJSON_GetObjectItem(root, "action"));
+    ota_status_t ota;
+    ota_get_status(&ota);
+    if (ota.state == OTA_STATE_DOWNLOADING || ota.state == OTA_STATE_INSTALLING ||
+        ota.state == OTA_STATE_SUCCESS) {
+        cJSON_Delete(root);
+        send_json_error(req, "409 Conflict", "Firmware install in progress");
+        return ESP_OK;
+    }
+    esp_err_t err = action ? tailscale_change(action) : ESP_ERR_INVALID_ARG;
+    cJSON_Delete(root);
+    if (err == ESP_ERR_INVALID_ARG) {
+        send_json_error(req, "400 Bad Request", "Expected enable, disable or forget");
+    } else if (err == ESP_ERR_INVALID_STATE) {
+        send_json_error(req, "409 Conflict", "Check the device password, WiFi mode and identity");
+    } else if (err != ESP_OK) {
+        send_json_error(req, "500 Internal Server Error", "Could not save Tailscale settings");
+    } else {
+        httpd_resp_sendstr(req, "{\"restart\":true}");
+        // Serialize the reboot with HTTP writes, especially a pending identity erase.
+        restart_task(NULL);
+    }
+    return ESP_OK;
+}
+#endif
+
 // Keep firmware channel changes out of remote photo configuration payloads.
 static esp_err_t ota_channel_handler(httpd_req_t *req)
 {
@@ -2689,7 +2751,7 @@ static esp_err_t color_palette_handler(httpd_req_t *req)
 esp_err_t http_server_init(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-    // 52 registered (55 with the captive portal); one past the limit fails at
+    // Up to 54 registered (57 with the captive portal); one past the limit fails at
     // boot with only a log line, so leave room
     config.max_uri_handlers = 64;
     config.stack_size = 12288;
@@ -2751,6 +2813,10 @@ esp_err_t http_server_init(void)
         register_uri("/api/time/sync", HTTP_POST, time_sync_handler);
 
         register_uri("/api/ota/status", HTTP_GET, ota_status_handler);
+#if FRAME_TAILSCALE
+        register_uri("/api/tailscale", HTTP_GET, tailscale_handler);
+        register_uri("/api/tailscale", HTTP_PUT, tailscale_handler);
+#endif
         register_uri("/api/ota/channel", HTTP_PUT, ota_channel_handler);
 
         register_uri("/api/ota/check", HTTP_POST, ota_check_handler);

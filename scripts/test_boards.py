@@ -68,7 +68,12 @@ class DemoFirmware(unittest.TestCase):
             root = Path(tmp)
             for name in ("main", "boards", "components", "scripts"):
                 (root / name).mkdir()
-            for name in ("CMakeLists.txt", "sdkconfig.defaults", "sdkconfig"):
+            for name in (
+                "CMakeLists.txt",
+                "sdkconfig.defaults",
+                "sdkconfig.defaults.esp32s3",
+                "sdkconfig",
+            ):
                 (root / name).touch()
             (root / "main/splash_data").mkdir()
             (root / "main/splash_data/stale").touch()
@@ -76,6 +81,7 @@ class DemoFirmware(unittest.TestCase):
             def run(cmd, *, cwd, check, **kwargs):
                 self.assertNotEqual(cwd, root)
                 self.assertFalse((cwd / "sdkconfig").exists())
+                self.assertTrue((cwd / "sdkconfig.defaults.esp32s3").exists())
                 self.assertFalse((cwd / "main/splash_data/stale").exists())
                 self.assertEqual(cmd[cmd.index("--board") + 1], board)
                 if "firmware" in cmd:

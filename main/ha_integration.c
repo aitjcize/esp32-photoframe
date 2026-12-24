@@ -15,6 +15,7 @@
 #include "freertos/task.h"
 #include "ota_manager.h"
 #include "request_guard.h"
+#include "tailscale.h"
 #include "utils.h"
 
 static const char *TAG = "ha_integration";
@@ -25,12 +26,14 @@ typedef struct {
     int cap;  // buffer size including the trailing NUL
     int len;
     bool overflow;
+    tailscale_redirect_t redirect;
 } ha_response_buf_t;
 
 static esp_err_t ha_http_event_handler(esp_http_client_event_t *evt)
 {
-    if (evt->event_id == HTTP_EVENT_ON_DATA && evt->user_data != NULL) {
-        ha_response_buf_t *rb = (ha_response_buf_t *) evt->user_data;
+    ha_response_buf_t *rb = evt->user_data;
+    tailscale_redirect_event(&rb->redirect, evt);
+    if (evt->event_id == HTTP_EVENT_ON_DATA && rb->buf) {
         int space = rb->cap - 1 - rb->len;
         if (evt->data_len > space) {
             rb->overflow = true;
@@ -86,6 +89,10 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
         return ESP_OK;
     }
 
+    frame_route_t route = tailscale_ha_route(ha_url, state);
+    if (route == ROUTE_UNAVAILABLE) {
+        return ESP_ERR_INVALID_STATE;
+    }
     char url[512];
     snprintf(url, sizeof(url), "%s/api/esp32_photoframe/notify", ha_url);
 
@@ -115,15 +122,20 @@ static esp_err_t ha_send_notification(const char *state, const char *log_message
     }
 
     char resp_body[160] = {0};
-    ha_response_buf_t rb = {.buf = resp_body, .cap = sizeof(resp_body), .len = 0};
+    ha_response_buf_t rb = {.redirect.source = route,
+                            .buf = request ? resp_body : NULL,
+                            .cap = sizeof(resp_body),
+                            .len = 0};
 
     esp_http_client_config_t config = {
         .url = url,
+        .if_name = tailscale_interface(route),
+        .disable_auto_redirect = tailscale_manage_redirects(),
         .method = HTTP_METHOD_POST,
         .timeout_ms = timeout_ms,
         .user_agent = "ESP32-PhotoFrame/1.0",
         .event_handler = ha_http_event_handler,
-        .user_data = request ? &rb : NULL,
+        .user_data = &rb,
     };
     config.crt_bundle_attach =
         ha_needs_verified_tls(ha_url) ? esp_crt_bundle_attach : cert_pin_accept_any;

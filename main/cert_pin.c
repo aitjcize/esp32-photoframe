@@ -9,6 +9,7 @@
 #include "esp_tls.h"
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509_crt.h"
+#include "tailscale.h"
 
 static const char *TAG = "cert_pin";
 
@@ -98,10 +99,11 @@ esp_err_t cert_pin_accept_any(void *conf)
     return ESP_OK;
 }
 
-static esp_err_t capture(const char *url, const char *host, int port, char *err_out,
-                         size_t err_out_len)
+static esp_err_t capture(const char *url, const char *host, int port, frame_route_t route,
+                         char *err_out, size_t err_out_len)
 {
-    esp_tls_cfg_t tls_cfg = {.crt_bundle_attach = cert_pin_accept_any};
+    esp_tls_cfg_t tls_cfg = {.crt_bundle_attach = cert_pin_accept_any,
+                             .if_name = tailscale_interface(route)};
     esp_tls_t *tls = tls_connect(host, port, &tls_cfg, err_out, err_out_len);
     if (!tls) {
         return ESP_FAIL;
@@ -171,9 +173,16 @@ esp_err_t cert_pin_fetch_and_store(const char *url, char *err_out, size_t err_ou
         return ESP_FAIL;
     }
 
+    frame_route_t route = tailscale_route(url);
+    if (route == ROUTE_UNAVAILABLE) {
+        set_err(err_out, err_out_len, "Tailscale is not connected");
+        return ESP_ERR_INVALID_STATE;
+    }
+
     // A publicly trusted certificate is verified by the bundle on every fetch
     // and survives its renewals; a pin would only break at the next one (#142).
-    esp_tls_cfg_t bundle_cfg = {.crt_bundle_attach = esp_crt_bundle_attach};
+    esp_tls_cfg_t bundle_cfg = {.crt_bundle_attach = esp_crt_bundle_attach,
+                                .if_name = tailscale_interface(route)};
     char probe_err[128];
     esp_tls_t *tls = tls_connect(host, port, &bundle_cfg, probe_err, sizeof(probe_err));
     if (tls) {
@@ -187,7 +196,7 @@ esp_err_t cert_pin_fetch_and_store(const char *url, char *err_out, size_t err_ou
 
     ESP_LOGI(TAG, "%s:%d is not verified by the CA bundle (%s); pinning its certificate", host,
              port, probe_err);
-    return capture(url, host, port, err_out, err_out_len);
+    return capture(url, host, port, route, err_out, err_out_len);
 }
 
 void cert_pin_clear(const char *url)
