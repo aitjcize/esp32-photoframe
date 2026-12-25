@@ -51,24 +51,19 @@ Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio, M5St
 
 **Want to be able to go back to the original firmware?** Before the first install, use [Back up my frame](https://aitjcize.github.io/esp32-photoframe/#backup) on the same page. It saves everything in the frame's memory to a file on your computer (around 11 minutes), and the same page can write it back. **On a Bloomin8 Canvas this is essential**: its official downloads contain only the app, so your own backup is the only way back. Most other makers, such as Seeed Studio, let you reinstall their firmware from a web page. Keep the file private: it holds your WiFi password and the manufacturer's firmware, which we can't provide.
 
-### 2. Connect it to WiFi
+### 2. Set it up with your phone
 
-The frame starts a setup hotspot and shows a **Scan to connect** QR code. Either:
+1. Install the **ESP Frame** app ([App Store](https://apps.apple.com/tw/app/esp-frame/id6762510995?l=en-GB), [Google Play](https://play.google.com/store/apps/details?id=com.aitjcize.espframe)).
+2. Tap **+**, allow Bluetooth and select your frame.
+3. Scan the **Scan to connect** code on the frame's screen, then pick your WiFi network.
 
-- use the **ESP Frame** app ([App Store](https://apps.apple.com/tw/app/esp-frame/id6762510995?l=en-GB), [Google Play](https://play.google.com/store/apps/details?id=com.aitjcize.espframe)): tap **+** and follow the steps, or
-- scan the QR code with your phone's camera to join the hotspot, then pick your network on the setup page that opens.
-
-All boards can join 2.4 GHz networks. The XIAO ESP32-C5 can also join 5 GHz networks. [WiFi Setup](docs/WIFI_SETUP.md) has the details, setup from an SD card, and how to change the network later.
-
-**No WiFi where the frame hangs?** Choose **Hotspot** on the setup page instead. The frame then joins no network: press its wake button and it starts its own hotspot, which your phone remembers from setup, and serves the web interface at `http://192.168.4.1`. The picture stays on the screen. It rotates the photos stored on it, and takes its clock from your phone or computer when you open the web interface. Switch it to your WiFi later under **Settings > Network**.
+[WiFi Setup](docs/WIFI_SETUP.md) covers the other ways: [without the app](docs/WIFI_SETUP.md#without-the-app), [from a computer](docs/WIFI_SETUP.md#from-a-computer), [from an SD card](docs/WIFI_SETUP.md#sd-card-boards-with-an-sd-card-slot), or [with no WiFi at all](docs/WIFI_SETUP.md#hotspot-mode-no-wifi-network). Frames join 2.4 GHz networks; the XIAO ESP32-C5 and Bloomin8 Gen 2 also join 5 GHz ones.
 
 ### 3. Open the web interface
 
 Go to `http://photoframe.local` (or the frame's IP address) to upload photos and change settings. The frame is reachable while it is awake; press its wake button if it is sleeping.
 
-**Device password (optional):** off by default. Turn it on under **Settings > Network** to require a password for the web interface and the API. The image server, the Home Assistant integration and the app then need the same password. It keeps casual visitors on a shared network out; it is not strong protection, since it travels over plain HTTP. See [API.md → Authentication](docs/API.md#authentication), which also explains how to clear a forgotten password.
-
-ESP32-S3 frames and the Bloomin8 Canvas 13.3" Gen 2 can optionally join a tailnet. See [Tailscale setup](docs/WIFI_SETUP.md#tailscale-experimental) for browser sign-in and scheduled image downloads.
+**Optional:** require a [password](docs/API.md#authentication) for the web interface and the API under **Settings > Network**, or reach the frame over [Tailscale](docs/WIFI_SETUP.md#tailscale-experimental).
 
 ### Buttons
 
@@ -91,7 +86,7 @@ On XIAO EE02/03/04/05 and generic ESP32-S3 boards you can add an external
 [Bluetooth wake module](docs/BOARDS.md#bluetooth-wake). Check the wiring
 before enabling it in **Settings > Power**.
 
-**Setting up WiFi again**: for a new network or a changed password, hold the Wake button for 5 seconds while the frame is awake (press it once first if the frame is sleeping). The frame forgets only its WiFi network and password (and leaves hotspot mode), keeps every other setting, and restarts into the setup hotspot from [step 2](#2-connect-it-to-wifi). On a frame in hotspot mode this is also how another phone gets in: setting it up again as a hotspot keeps the new QR code's password.
+**New WiFi network or password?** Hold the Wake button for 5 seconds while the frame is awake, then repeat [step 2](#2-set-it-up-with-your-phone). Every other setting is kept. On a Bloomin8, hold the power button for 10 seconds, twice. See [Changing the WiFi network](docs/WIFI_SETUP.md#changing-the-wifi-network).
 
 ## Power and Rotation
 
@@ -213,7 +208,7 @@ Storage, sensors and known issues are in [Board Notes](docs/BOARDS.md), and the 
 
 ## Troubleshooting
 
-- **Can't find the WiFi network / won't connect**: check the network name and password. Use 2.4 GHz on all boards except the XIAO ESP32-C5, which also supports 5 GHz.
+- **Can't find the WiFi network / won't connect**: check the network name and password. Use 2.4 GHz on all boards except the XIAO ESP32-C5 and Bloomin8 Gen 2, which also support 5 GHz.
 - **"Wi-Fi password rejected" on the screen**: the network turned down the saved password and the frame keeps retrying it. If the password changed, hold the wake button for 5 seconds to set up WiFi again.
 - **SD card not detected**: format it as FAT32, or try another card.
 - **Device not detected when flashing**: put it in download mode (on the PhotoPainter: hold BOOT and press PWR).

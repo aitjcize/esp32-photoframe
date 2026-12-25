@@ -742,8 +742,18 @@ function scrollTo(id) {
                   isCanvasGen2 ? "around 4 minutes" : "about a minute"
                 }}).
               </li>
-              <li>The device restarts and starts a <code>PhotoFrame-XXXX</code> WiFi AP.</li>
-              <li>Connect, configure WiFi, you're on.</li>
+              <li>The device restarts and shows a <em>Scan to connect</em> code.</li>
+              <li>
+                Set it up from your phone with the
+                <a href="#companion-app" @click.prevent="scrollTo('companion-app')">ESP Frame app</a
+                >, or
+                <a
+                  href="https://github.com/aitjcize/esp32-photoframe/blob/main/docs/WIFI_SETUP.md"
+                  target="_blank"
+                  rel="noopener"
+                  >another way</a
+                >.
+              </li>
             </ol>
             <div class="flash-board-meta">
               <span class="flash-board-name">{{ selectedBoardMeta.label }}</span>

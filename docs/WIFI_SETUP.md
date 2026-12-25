@@ -1,9 +1,12 @@
 # WiFi Setup
 
 A frame with no WiFi network saved starts a setup hotspot and shows a
-**Scan to connect** QR code on its screen. There are three ways to give it
-your network. All boards can join **2.4 GHz** networks. The XIAO ESP32-C5
-can also join **5 GHz** networks.
+**Scan to connect** QR code on its screen. A phone is the easiest way to give
+it your network: with [the app](#companion-app-recommended), or
+[without it](#without-the-app). You can also use [a computer](#from-a-computer)
+or [an SD card](#sd-card-boards-with-an-sd-card-slot). All boards
+can join **2.4 GHz** networks. The XIAO ESP32-C5 and the Bloomin8 Gen 2 can
+also join **5 GHz** networks.
 
 ## Companion app (recommended)
 
@@ -25,21 +28,43 @@ hotspot instead, choose **Use WiFi hotspot instead** or skip Bluetooth
 access. Android lists setup hotspots. On iOS, scan the code with Camera,
 join the hotspot, then return to ESP Frame.
 
-## Setup hotspot and browser
+## Without the app
 
-1. The frame's hotspot is named after it, e.g. `PhotoFrame - A1B2C` (the
-   suffix comes from the frame's MAC address). It is password-protected, with a
-   random password, so a look-alike hotspot nearby can't be the one you send
-   your WiFi password to. The password stays the same until setup finishes, or
-   until you hold the wake key for 5 seconds.
-   If the frame went to sleep before you finished, press its wake key: the
-   hotspot comes back, and the QR code on the screen still works.
-2. Scan the QR code on the frame's screen with your phone's camera: it joins
-   the hotspot with the password filled in.
-3. The setup page opens as a captive portal; if it doesn't, open
-   `http://192.168.4.1`.
-4. Pick your network and enter its password. The frame tests the connection
+1. Scan the **Scan to connect** code with your phone's camera and join the
+   hotspot it offers. The password is filled in.
+2. The setup page opens by itself. If it doesn't, open `http://192.168.4.1`.
+3. Pick your network and enter its password. The frame tests the connection
    and saves it only if it works.
+
+If the frame went to sleep before you finished, press its wake key: the
+hotspot comes back, and the code on the screen still works.
+
+## From a computer
+
+The frame's hotspot has a random password, so that a look-alike hotspot nearby
+can't be the one you send your WiFi password to. It is only in the QR code on
+the frame's screen, so read it from there first:
+
+1. Get the hotspot's password in one of these ways:
+   - **Read the code on the computer.** Take a photo of the frame's screen and
+     open it in a QR code reader that shows the text, such as
+     [ZBar](https://github.com/mchehab/zbar): `zbarimg photo.jpg`. The text
+     looks like this, with the password between `P:` and `;;`:
+     ```
+     WIFI:T:WPA;S:PhotoFrame - A1B2C;P:password;;
+     ```
+   - **Use a phone.** Scan the code with its camera and join the hotspot, then
+     look the password up in the phone's WiFi settings.
+2. On the computer, join the hotspot. It is named after the frame, e.g.
+   `PhotoFrame - A1B2C`; the suffix comes from the frame's MAC address. The
+   computer has no internet access while it is on it.
+3. Open `http://192.168.4.1`, pick your network and enter its password. The
+   frame tests the connection and saves it only if it works.
+4. Put the computer back on your own network and open the frame's web
+   interface at its name plus `.local`, with dashes for spaces, such as
+   `http://living-room.local`.
+
+The password stays the same until setup finishes.
 
 ## Hotspot mode (no WiFi network)
 
@@ -82,7 +107,8 @@ page. The frame then keeps its own hotspot instead:
    - Plain text, no quotes or extra formatting
 2. Insert the card and power on the frame. It reads the file, saves the
    network and connects.
-3. The frame deletes `wifi.txt` once it has read it.
+3. Once the frame is connected, delete `wifi.txt`: it stays on the card, with
+   your password in it.
 
 ## Tailscale (experimental)
 
@@ -112,8 +138,11 @@ briefly connect D0 to GND to wake the frame, disconnect it, then reconnect it
 for 5 seconds while the frame is awake. Disconnect it when setup starts.
 The C5's BOOT button cannot wake the frame.
 
-The frame forgets only its WiFi network and password and restarts into the
-setup hotspot above. The app and the setup page fill in its current name and
+On the **Bloomin8 Canvas 13.3" Gen 2**, hold the power button for 10 seconds,
+twice.
+
+The frame forgets only its WiFi network and password and restarts into setup,
+as above. The app and the setup page fill in its current name and
 network settings, and every other setting is kept.
 
 ## "Wi-Fi password rejected"
