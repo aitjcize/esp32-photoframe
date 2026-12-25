@@ -83,6 +83,9 @@ test.describe("upload to an album @mock", () => {
   test("uploads into the album picked on the card", async ({ page, mock }) => {
     await choosePhoto(page);
     await selectOption(page, "Album", "Vacation");
+    // The gallery shows that album too, not the last one's pictures under its name
+    await expect(page.locator("h3").first()).toHaveText("Vacation");
+    await expect(page.getByText("mountain.png")).toBeVisible();
     await page.getByRole("button", { name: "Upload", exact: true }).click();
 
     await expect(page.getByText("Click or drag image to upload")).toBeVisible();

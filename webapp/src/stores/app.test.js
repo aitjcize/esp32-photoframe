@@ -220,7 +220,7 @@ describe("pictures", () => {
       "GET /api/system-info": SD_INFO,
     });
     store.selectedAlbum = "Trip";
-    expect(await store.deleteImage("Trip", "x.png")).toBe(true);
+    expect(await store.deleteImages("Trip", ["x.png"])).toEqual({ done: ["x.png"], message: null });
     expect(fetch.to("POST /api/delete")[0].body).toEqual({ filepath: "Trip/x.png" });
     expect(fetch.to("GET /api/images")[0].query).toEqual({ album: "Trip" });
     expect(fetch.to("GET /api/system-info")).toHaveLength(1);
@@ -230,21 +230,24 @@ describe("pictures", () => {
     const { store, fetch } = storeWith({
       "POST /api/delete": textResponse("File not found", 404),
     });
-    expect(await store.deleteImage("Trip", "gone.png")).toBe(false);
+    expect(await store.deleteImages("Trip", ["gone.png"])).toEqual({
+      done: [],
+      message: "File not found",
+    });
     expect(fetch.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/delete"]);
   });
 
-  it.each([
-    ["displayImage", "POST /api/display", (s) => s.displayImage("A", "b.png")],
-    ["deleteImage", "POST /api/delete", (s) => s.deleteImage("A", "b.png")],
-  ])("%s is false when the frame is busy", async (_name, route, act) => {
-    const busy = new Response(
-      JSON.stringify({ status: "busy", message: "Display is currently updating, please wait" }),
-      { status: 503 }
-    );
-    const { store } = storeWith({ [route]: busy });
-    expect(await act(store)).toBe(false);
-  });
+  it.each([["displayImage", "POST /api/display", (s) => s.displayImage("A", "b.png")]])(
+    "%s is false when the frame is busy",
+    async (_name, route, act) => {
+      const busy = new Response(
+        JSON.stringify({ status: "busy", message: "Display is currently updating, please wait" }),
+        { status: 503 }
+      );
+      const { store } = storeWith({ [route]: busy });
+      expect(await act(store)).toBe(false);
+    }
+  );
 
   it("moves album/filename into another album and refreshes the selected album", async () => {
     const { store, fetch } = storeWith({
@@ -252,7 +255,10 @@ describe("pictures", () => {
       "GET /api/images": [],
     });
     store.selectedAlbum = "Trip";
-    expect(await store.moveImage("Trip", "x.png", "Home")).toEqual({ success: true });
+    expect(await store.moveImages("Trip", ["x.png"], "Home")).toEqual({
+      done: ["x.png"],
+      message: null,
+    });
     expect(fetch.to("POST /api/move")[0].body).toEqual({ filepath: "Trip/x.png", album: "Home" });
     expect(fetch.to("GET /api/images")[0].query).toEqual({ album: "Trip" });
   });
@@ -261,11 +267,38 @@ describe("pictures", () => {
     const { store, fetch } = storeWith({
       "POST /api/move": textResponse("That album has an image of the same name", 409),
     });
-    expect(await store.moveImage("Trip", "x.png", "Home")).toEqual({
-      success: false,
+    expect(await store.moveImages("Trip", ["x.png"], "Home")).toEqual({
+      done: [],
       message: "That album has an image of the same name",
     });
     expect(fetch.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/move"]);
+  });
+
+  it("moves the others past one refused, and stops once the frame is gone", async () => {
+    const { store, fetch } = storeWith({
+      "POST /api/move": (call) => {
+        if (call.body.filepath === "Trip/b.png") return textResponse("Same name", 409);
+        if (call.body.filepath === "Trip/d.png") throw new TypeError("Failed to fetch");
+        return { status: "success" };
+      },
+      "GET /api/images": [],
+    });
+    store.selectedAlbum = "Trip";
+    const at = [];
+    const names = ["a.png", "b.png", "c.png"];
+    expect(await store.moveImages("Trip", names, "Home", (i) => at.push(i))).toEqual({
+      done: ["a.png", "c.png"],
+      message: "Same name",
+    });
+    expect(at).toEqual([0, 1, 2]);
+    // The album is read once, not after each
+    expect(fetch.to("GET /api/images")).toHaveLength(1);
+
+    expect(await store.moveImages("Trip", ["d.png", "e.png"], "Home")).toEqual({
+      done: [],
+      message: "The frame did not answer",
+    });
+    expect(fetch.to("POST /api/move")).toHaveLength(4);
   });
 
   it("displays album/filename", async () => {

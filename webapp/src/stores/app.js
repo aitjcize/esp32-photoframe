@@ -183,44 +183,42 @@ export const useAppStore = defineStore("app", () => {
     }
   }
 
-  async function deleteImage(album, filename) {
-    try {
-      const fullPath = `${album}/${filename}`;
-      const response = await fetch(`${API_BASE}/api/delete`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filepath: fullPath }),
-      });
-      if (response.ok) {
-        await loadImages(selectedAlbum.value);
-        await loadSystemInfo();
-        return true;
+  // Sends a request for each image, one at a time, which is all the frame's
+  // web server and storage handle well. One that is refused doesn't keep the
+  // others back; a frame that no longer answers does. Resolves to the file
+  // names done, and the frame's first refusal: { done, message }.
+  async function changeImages(path, album, filenames, more, onProgress) {
+    const done = [];
+    let message = null;
+    for (const [i, filename] of filenames.entries()) {
+      onProgress?.(i);
+      try {
+        const response = await fetch(`${API_BASE}${path}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filepath: `${album}/${filename}`, ...more }),
+        });
+        if (response.ok) done.push(filename);
+        else message ??= (await response.text()) || "The frame refused";
+      } catch (error) {
+        console.error("Failed to change an image:", error);
+        message = "The frame did not answer";
+        break;
       }
-      return false;
-    } catch (error) {
-      console.error("Failed to delete image:", error);
-      return false;
     }
+    if (done.length) await loadImages(album);
+    return { done, message };
   }
 
-  // Into another album (#182); { success, message } with the frame's reason
-  async function moveImage(album, filename, toAlbum) {
-    try {
-      const response = await fetch(`${API_BASE}/api/move`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filepath: `${album}/${filename}`, album: toAlbum }),
-      });
-      if (response.ok) {
-        await loadImages(selectedAlbum.value);
-        return { success: true };
-      }
-      return { success: false, message: (await response.text()) || "Could not move the image" };
-    } catch (error) {
-      console.error("Failed to move image:", error);
-      return { success: false, message: "Could not move the image" };
-    }
+  async function deleteImages(album, filenames, onProgress) {
+    const result = await changeImages("/api/delete", album, filenames, {}, onProgress);
+    if (result.done.length) await loadSystemInfo();
+    return result;
   }
+
+  // Into another album (#182)
+  const moveImages = (album, filenames, toAlbum, onProgress) =>
+    changeImages("/api/move", album, filenames, { album: toAlbum }, onProgress);
 
   async function displayImage(album, filename) {
     try {
@@ -309,8 +307,8 @@ export const useAppStore = defineStore("app", () => {
     toggleAlbumEnabled,
     createAlbum,
     deleteAlbum,
-    deleteImage,
-    moveImage,
+    deleteImages,
+    moveImages,
     displayImage,
     enterSleep,
     rotateNow,

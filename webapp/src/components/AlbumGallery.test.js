@@ -137,6 +137,125 @@ describe("AlbumGallery", () => {
     expect(document.querySelector(".v-overlay--active .v-radio")).not.toBeNull();
   });
 
+  describe("selecting images", () => {
+    const select = async (wrapper) => {
+      await flushPromises();
+      buttonNamed("Select").click();
+      await flushPromises();
+      expect(buttonNamed("Delete").disabled).toBe(true);
+      buttonNamed("Select all").click();
+      await flushPromises();
+      expect(wrapper.text()).toContain("2 selected");
+    };
+
+    it("moves them, and keeps selected what was refused", async () => {
+      const { wrapper, fetch } = mounted({
+        "POST /api/move": (call) =>
+          call.body.filepath.endsWith("raw.epdgz")
+            ? textResponse("That album has an image of the same name", 409)
+            : { status: "success" },
+        "GET /api/images": [IMAGES[1]],
+      });
+      await select(wrapper);
+      buttonNamed("Move to album").click();
+      await flushPromises();
+      expect(document.body.textContent).toContain("Move 2 images to album");
+      document.querySelector(".v-dialog .v-radio label").click();
+      await flushPromises();
+      buttonNamed("Move").click();
+      await flushPromises();
+      expect(fetch.to("POST /api/move").map((c) => c.body)).toEqual([
+        { filepath: "Trips & Hikes/a b.png", album: "Default" },
+        { filepath: "Trips & Hikes/raw.epdgz", album: "Default" },
+      ]);
+      expect(document.body.textContent).toContain(
+        "Could not move 1 of 2 images: That album has an image of the same name"
+      );
+      expect(wrapper.text()).toContain("1 selected");
+    });
+
+    it("deletes them after confirming, then stops selecting", async () => {
+      const { wrapper, fetch } = mounted({
+        "POST /api/delete": { status: "success" },
+        "GET /api/images": [],
+      });
+      await select(wrapper);
+      buttonNamed("Delete").click();
+      await flushPromises();
+      expect(document.body.textContent).toContain("Delete 2 images?");
+      expect(fetch.to("POST /api/delete")).toHaveLength(0);
+      const confirm = document.querySelectorAll(".v-dialog .v-card-actions button");
+      confirm[confirm.length - 1].click();
+      await flushPromises();
+      expect(fetch.to("POST /api/delete")).toHaveLength(2);
+      expect(wrapper.text()).not.toContain("selected");
+    });
+
+    it("picks an image by clicking it, until another album is opened", async () => {
+      const { wrapper, store } = mounted({ "GET /api/images": [] });
+      await flushPromises();
+      buttonNamed("Select").click();
+      await flushPromises();
+      await wrapper.findComponent({ name: "VImg" }).trigger("click");
+      expect(wrapper.text()).toContain("1 selected");
+      expect(document.body.textContent).not.toContain("Display Image?");
+      store.selectAlbum("Default");
+      await flushPromises();
+      expect(wrapper.text()).not.toContain("selected");
+    });
+  });
+
+  it("deletes from the album shown, whichever one uploads go to", async () => {
+    const { wrapper, store, fetch } = mounted({
+      "POST /api/delete": { status: "success" },
+      "GET /api/images": [],
+    });
+    await flushPromises();
+    store.selectedAlbum = "Default";
+    await flushPromises();
+    await wrapper.find('button[title="Delete image"]').trigger("click");
+    await flushPromises();
+    // Twice, as a key held down does
+    buttonNamed("Delete").click();
+    buttonNamed("Delete").click();
+    await flushPromises();
+    expect(fetch.to("POST /api/delete").map((c) => c.body)).toEqual([
+      { filepath: "Trips & Hikes/a b.png" },
+    ]);
+    expect(fetch.to("GET /api/images").map((c) => c.query.album)).toEqual(["Trips & Hikes"]);
+  });
+
+  it("moves again from the same album after a refusal", async () => {
+    const { wrapper, store, fetch } = mounted({
+      "POST /api/move": (call) =>
+        call.body.filepath.endsWith("raw.epdgz")
+          ? textResponse("That album has an image of the same name", 409)
+          : { status: "success" },
+      // The one refused is gone by now, too
+      "GET /api/images": [],
+    });
+    await flushPromises();
+    buttonNamed("Select").click();
+    await flushPromises();
+    buttonNamed("Select all").click();
+    await flushPromises();
+    buttonNamed("Move to album").click();
+    await flushPromises();
+    document.querySelector(".v-dialog .v-radio label").click();
+    await flushPromises();
+    buttonNamed("Move").click();
+    await flushPromises();
+    store.selectedAlbum = "Default";
+    await flushPromises();
+    buttonNamed("Move").click();
+    await flushPromises();
+    expect(fetch.to("POST /api/move").map((c) => c.body.filepath)).toEqual([
+      "Trips & Hikes/a b.png",
+      "Trips & Hikes/raw.epdgz",
+      "Trips & Hikes/raw.epdgz",
+    ]);
+  });
+
   it("offers no move with only one album", async () => {
     const { wrapper, store } = mounted();
     store.albums = [{ name: "Default", enabled: true }];

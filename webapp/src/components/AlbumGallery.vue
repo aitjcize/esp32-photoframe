@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useAppStore } from "../stores";
 
 const appStore = useAppStore();
@@ -11,14 +11,48 @@ const albumToDelete = ref(null);
 const displayLoading = ref(false);
 const displayDialog = ref(false);
 const imageToDisplay = ref(null);
+
+// Choosing several images of the album
+const selecting = ref(false);
+const selected = ref([]);
+const selectedNames = computed(() =>
+  appStore.currentAlbumImages.map((i) => i.filename).filter((name) => selected.value.includes(name))
+);
+const allSelected = computed(
+  () =>
+    selectedNames.value.length > 0 &&
+    selectedNames.value.length === appStore.currentAlbumImages.length
+);
+function toggle(image) {
+  selected.value = selected.value.includes(image.filename)
+    ? selected.value.filter((name) => name !== image.filename)
+    : [...selected.value, image.filename];
+}
+function toggleAll() {
+  selected.value = allSelected.value ? [] : appStore.currentAlbumImages.map((i) => i.filename);
+}
+function stopSelecting() {
+  selecting.value = false;
+  selected.value = [];
+}
+watch(() => appStore.selectedAlbum, stopSelecting);
+
+// What the delete and move dialogs are about: one image, or those selected
 const deleteImageDialog = ref(false);
-const imageToDelete = ref(null);
 const moveImageDialog = ref(false);
-const imageToMove = ref(null);
+const names = ref([]);
+// Their album, kept for another try after the album shown was read again
+const itsAlbum = ref("");
+const onlyImage = computed(() =>
+  names.value.length === 1
+    ? appStore.currentAlbumImages.find((i) => i.filename === names.value[0])
+    : undefined
+);
+const working = ref(false);
+const progress = ref(0);
 const moveTarget = ref(null);
-const moveLoading = ref(false);
 const moveTargets = computed(() =>
-  appStore.sortedAlbums.filter((album) => album.name !== imageToMove.value?.album)
+  appStore.sortedAlbums.filter((album) => album.name !== itsAlbum.value)
 );
 
 // The store says whether an action worked; the dialogs used to close as if it had, whatever the frame
@@ -74,40 +108,56 @@ async function displayImage() {
   }
 }
 
-function confirmDeleteImage(image) {
-  imageToDelete.value = image;
+const albumOf = (filename) =>
+  appStore.currentAlbumImages.find((i) => i.filename === filename)?.album ?? appStore.selectedAlbum;
+
+function confirmDeleteImages(filenames) {
+  itsAlbum.value = albumOf(filenames[0]);
+  names.value = [...filenames];
   deleteImageDialog.value = true;
 }
 
-async function deleteImage() {
-  if (imageToDelete.value) {
-    if (!(await appStore.deleteImage(imageToDelete.value.album, imageToDelete.value.filename))) {
-      tellFailure("Could not delete the image");
-    }
-    imageToDelete.value = null;
-    deleteImageDialog.value = false;
-  }
-}
-
-function confirmMoveImage(image) {
-  imageToMove.value = image;
+function confirmMoveImages(filenames) {
+  itsAlbum.value = albumOf(filenames[0]);
+  names.value = [...filenames];
   moveTarget.value = null;
   moveImageDialog.value = true;
 }
 
-async function moveImage() {
-  if (!imageToMove.value || !moveTarget.value) return;
-  moveLoading.value = true;
-  const image = imageToMove.value;
-  const result = await appStore.moveImage(image.album, image.filename, moveTarget.value);
-  moveLoading.value = false;
-  if (!result.success) {
-    // the dialog stays open: another album can be picked
-    tellFailure(`Could not move the image: ${result.message}`);
-    return;
+// Whether all were changed. What the frame refused stays selected.
+async function changeImages(verb, change) {
+  const all = names.value;
+  working.value = true;
+  progress.value = 0;
+  const { done, message } = await change(itsAlbum.value, all, (i) => (progress.value = i));
+  working.value = false;
+  names.value = all.filter((name) => !done.includes(name));
+  selected.value = selected.value.filter((name) => !done.includes(name));
+  if (!names.value.length) {
+    if (selecting.value) stopSelecting();
+    return true;
   }
-  imageToMove.value = null;
-  moveImageDialog.value = false;
+  tellFailure(
+    all.length === 1
+      ? `Could not ${verb} the image: ${message}`
+      : `Could not ${verb} ${names.value.length} of ${all.length} images: ${message}`
+  );
+  return false;
+}
+
+async function deleteImages() {
+  if (working.value) return;
+  await changeImages("delete", appStore.deleteImages);
+  deleteImageDialog.value = false;
+}
+
+async function moveImages() {
+  if (!moveTarget.value || working.value) return;
+  const moved = await changeImages("move", (album, filenames, onProgress) =>
+    appStore.moveImages(album, filenames, moveTarget.value, onProgress)
+  );
+  // Or the dialog stays open: another album can be picked
+  if (moved) moveImageDialog.value = false;
 }
 
 function getThumbnailUrl(image) {
@@ -175,7 +225,51 @@ function getThumbnailUrl(image) {
         <v-spacer />
         <v-progress-circular v-if="displayLoading" indeterminate size="24" class="mr-2" />
         <span v-if="displayLoading" class="text-body-2 text-grey"> Updating display... </span>
+        <v-btn
+          v-if="!selecting && appStore.currentAlbumImages.length > 0"
+          variant="outlined"
+          size="small"
+          class="ml-2"
+          @click="selecting = true"
+        >
+          Select
+        </v-btn>
       </div>
+
+      <!-- What to do with the images selected -->
+      <v-sheet
+        v-if="selecting"
+        class="selection-bar d-flex align-center flex-wrap ga-2 mb-4 py-2"
+        role="toolbar"
+        aria-label="Selected images"
+      >
+        <span class="text-body-2 mr-2">{{ selectedNames.length }} selected</span>
+        <v-btn variant="text" size="small" @click="toggleAll">
+          {{ allSelected ? "Select none" : "Select all" }}
+        </v-btn>
+        <v-spacer />
+        <v-btn
+          v-if="appStore.albums.length > 1"
+          variant="outlined"
+          size="small"
+          prepend-icon="mdi-folder-move-outline"
+          :disabled="!selectedNames.length"
+          @click="confirmMoveImages(selectedNames)"
+        >
+          Move to album
+        </v-btn>
+        <v-btn
+          color="error"
+          variant="outlined"
+          size="small"
+          prepend-icon="mdi-delete"
+          :disabled="!selectedNames.length"
+          @click="confirmDeleteImages(selectedNames)"
+        >
+          Delete
+        </v-btn>
+        <v-btn variant="text" size="small" @click="stopSelecting"> Cancel </v-btn>
+      </v-sheet>
 
       <div v-if="appStore.loading.images" class="d-flex justify-center align-center py-12">
         <v-progress-circular indeterminate color="primary" />
@@ -191,7 +285,11 @@ function getThumbnailUrl(image) {
             md="3"
             lg="2"
           >
-            <v-card variant="outlined" class="image-card">
+            <v-card
+              variant="outlined"
+              class="image-card"
+              :class="{ 'image-card--selected': selecting && selected.includes(image.filename) }"
+            >
               <v-img
                 v-if="image.thumbnail"
                 :src="getThumbnailUrl(image)"
@@ -199,7 +297,7 @@ function getThumbnailUrl(image) {
                 aspect-ratio="1"
                 contain
                 class="cursor-pointer bg-grey-lighten-3"
-                @click="confirmDisplayImage(image)"
+                @click="selecting ? toggle(image) : confirmDisplayImage(image)"
               >
                 <template #placeholder>
                   <div class="d-flex align-center justify-center fill-height">
@@ -211,14 +309,22 @@ function getThumbnailUrl(image) {
                 v-else
                 class="d-flex flex-column align-center justify-center cursor-pointer bg-grey-lighten-3 pa-2"
                 style="aspect-ratio: 1"
-                @click="confirmDisplayImage(image)"
+                @click="selecting ? toggle(image) : confirmDisplayImage(image)"
               >
                 <v-icon icon="mdi-image-outline" size="32" color="grey" />
                 <span class="text-caption text-grey text-truncate" style="max-width: 100%">{{
                   image.filename
                 }}</span>
               </div>
-              <div class="delete-hotspot">
+              <v-checkbox-btn
+                v-if="selecting"
+                :model-value="selected.includes(image.filename)"
+                class="select-box"
+                color="primary"
+                :aria-label="`Select ${image.filename}`"
+                @update:model-value="toggle(image)"
+              />
+              <div v-if="!selecting" class="delete-hotspot">
                 <v-btn
                   icon="mdi-delete"
                   size="x-small"
@@ -226,10 +332,10 @@ function getThumbnailUrl(image) {
                   class="delete-overlay"
                   title="Delete image"
                   aria-label="Delete image"
-                  @click.stop="confirmDeleteImage(image)"
+                  @click.stop="confirmDeleteImages([image.filename])"
                 />
               </div>
-              <div v-if="appStore.albums.length > 1" class="move-hotspot">
+              <div v-if="!selecting && appStore.albums.length > 1" class="move-hotspot">
                 <v-btn
                   icon="mdi-folder-move-outline"
                   size="x-small"
@@ -237,7 +343,7 @@ function getThumbnailUrl(image) {
                   class="delete-overlay"
                   title="Move to album"
                   aria-label="Move to album"
-                  @click.stop="confirmMoveImage(image)"
+                  @click.stop="confirmMoveImages([image.filename])"
                 />
               </div>
             </v-card>
@@ -316,37 +422,44 @@ function getThumbnailUrl(image) {
   </v-dialog>
 
   <!-- Delete Image Dialog -->
-  <v-dialog v-model="deleteImageDialog" max-width="400">
+  <v-dialog v-model="deleteImageDialog" max-width="400" :persistent="working">
     <v-card>
       <v-card-title>
         <v-icon icon="mdi-delete" color="error" class="mr-2" />
-        Delete Image?
+        {{ names.length > 1 ? `Delete ${names.length} images?` : "Delete Image?" }}
       </v-card-title>
       <v-card-text>
-        <div class="mb-3">Are you sure you want to delete this image?</div>
+        <div class="mb-3">
+          Are you sure you want to delete {{ names.length > 1 ? "these images" : "this image" }}?
+        </div>
         <div class="d-flex justify-center">
           <img
-            v-if="imageToDelete && imageToDelete.thumbnail"
-            :src="getThumbnailUrl(imageToDelete)"
+            v-if="onlyImage?.thumbnail"
+            :src="getThumbnailUrl(onlyImage)"
             alt=""
             class="confirm-thumb"
           />
         </div>
       </v-card-text>
       <v-card-actions>
+        <span v-if="working && names.length > 1" class="text-caption ml-2">
+          {{ progress + 1 }} of {{ names.length }}
+        </span>
         <v-spacer />
-        <v-btn variant="text" @click="deleteImageDialog = false"> Cancel </v-btn>
-        <v-btn color="error" @click="deleteImage"> Delete </v-btn>
+        <v-btn variant="text" :disabled="working" @click="deleteImageDialog = false">
+          Cancel
+        </v-btn>
+        <v-btn color="error" :loading="working" @click="deleteImages"> Delete </v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
 
   <!-- Move Image Dialog -->
-  <v-dialog v-model="moveImageDialog" max-width="400">
+  <v-dialog v-model="moveImageDialog" max-width="400" :persistent="working">
     <v-card>
       <v-card-title>
         <v-icon icon="mdi-folder-move-outline" class="mr-2" />
-        Move to Album
+        {{ names.length > 1 ? `Move ${names.length} images to album` : "Move to Album" }}
       </v-card-title>
       <v-card-text>
         <v-radio-group v-model="moveTarget" hide-details>
@@ -359,9 +472,12 @@ function getThumbnailUrl(image) {
         </v-radio-group>
       </v-card-text>
       <v-card-actions>
+        <span v-if="working && names.length > 1" class="text-caption ml-2">
+          {{ progress + 1 }} of {{ names.length }}
+        </span>
         <v-spacer />
-        <v-btn variant="text" @click="moveImageDialog = false"> Cancel </v-btn>
-        <v-btn color="primary" :disabled="!moveTarget" :loading="moveLoading" @click="moveImage">
+        <v-btn variant="text" :disabled="working" @click="moveImageDialog = false"> Cancel </v-btn>
+        <v-btn color="primary" :disabled="!moveTarget" :loading="working" @click="moveImages">
           Move
         </v-btn>
       </v-card-actions>
@@ -400,6 +516,24 @@ function getThumbnailUrl(image) {
 .image-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+.image-card--selected {
+  outline: 3px solid rgb(var(--v-theme-primary));
+  outline-offset: -1px;
+}
+/* Stays in sight while the page is scrolled for more images */
+.selection-bar {
+  position: sticky;
+  top: var(--v-layout-top, 0);
+  z-index: 3;
+}
+.select-box {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 1;
+  background: rgb(var(--v-theme-surface));
+  border-radius: 50%;
 }
 .cursor-pointer {
   cursor: pointer;
@@ -450,5 +584,13 @@ function getThumbnailUrl(image) {
   max-width: 100%;
   max-height: 60vh;
   display: block;
+}
+</style>
+
+<style>
+/* Their overflow: hidden would keep the bar from sticking to the window */
+.v-window:has(.selection-bar),
+.v-card:has(.selection-bar) {
+  overflow: clip;
 }
 </style>

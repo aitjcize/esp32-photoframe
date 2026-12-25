@@ -168,6 +168,38 @@ test.describe("albums and gallery @mock", () => {
     await expect(page.locator('img[alt="beach.png"]')).toBeVisible();
   });
 
+  test("moves and deletes several pictures together", async ({ page, mock }) => {
+    const bar = page.getByRole("toolbar", { name: "Selected images" });
+    const dialog = page.getByRole("dialog");
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await page.locator('img[alt="beach.png"]').click();
+    await page.getByLabel("Select sunset.epdgz").check();
+    await expect(bar).toContainText("2 selected");
+    // It stays below the title bar while the pictures scroll
+    await page.setViewportSize({ width: 800, height: 400 });
+    await page
+      .locator(".image-card")
+      .first()
+      .evaluate((card) => window.scrollBy(0, card.getBoundingClientRect().top - 20));
+    await expect.poll(async () => (await bar.boundingBox()).y).toBe(56);
+    await bar.getByRole("button", { name: "Move to album" }).click();
+    await dialog.getByLabel("Vacation").check();
+    await dialog.getByRole("button", { name: "Move" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(bar).toHaveCount(0);
+    await expect(page.getByText("No images in this album.")).toBeVisible();
+    expect((await mock.state()).albums.Vacation.images).toHaveLength(3);
+
+    await page.locator(".album-name", { hasText: "Vacation" }).click();
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await bar.getByRole("button", { name: "Select all" }).click();
+    await bar.getByRole("button", { name: "Delete" }).click();
+    await expect(dialog).toContainText("Delete 3 images?");
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await expect(page.getByText("No images in this album.")).toBeVisible();
+    expect((await mock.state()).albums.Vacation.images).toEqual([]);
+  });
+
   test("says why a move was refused", async ({ page }) => {
     // Another client moves it first
     await page.request.post("/api/move", {

@@ -594,7 +594,8 @@ async function generateAiImage() {
       <v-spacer />
       <v-select
         v-if="canSaveToAlbum"
-        v-model="appStore.selectedAlbum"
+        :model-value="appStore.selectedAlbum"
+        @update:model-value="appStore.selectAlbum"
         :items="appStore.sortedAlbums.map((a) => a.name)"
         label="Album"
         variant="outlined"
