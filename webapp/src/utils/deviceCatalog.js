@@ -40,7 +40,6 @@ function describe(board, vendor) {
     resolution: `${a} × ${b}`,
     storage: board.storage,
     panels: (board.panels || []).map((p) => p.label),
-    experimental: Boolean(board.experimental),
     url: board.url,
     art: {
       vendor: vendor.id,

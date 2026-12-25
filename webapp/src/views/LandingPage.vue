@@ -450,27 +450,12 @@ function scrollTo(id) {
           device installs from this page over USB.
         </p>
 
-        <dl class="status-key">
-          <div>
-            <dt class="status status-supported">Supported</dt>
-            <dd>Installs from this page and gets every release.</dd>
-          </div>
-          <div>
-            <dt class="status status-experimental">Experimental</dt>
-            <dd>Installs from this page, but has only been tried on one frame so far.</dd>
-          </div>
-        </dl>
-
         <div v-for="v in vendors" :key="v.id" class="vendor" :data-vendor="v.id">
           <h3 class="vendor-name">{{ v.name }}</h3>
           <div class="board-grid">
             <article v-for="d in v.devices" :key="d.id" class="board" :data-board="d.id">
               <div class="board-art"><DeviceArt :art="d.art" /></div>
-              <span
-                class="status"
-                :class="d.experimental ? 'status-experimental' : 'status-supported'"
-                >{{ d.experimental ? "Experimental" : "Supported" }}</span
-              >
+              <span class="status status-supported">Supported</span>
               <h4 class="board-name">{{ d.name }}</h4>
               <div class="board-kind">{{ d.kind }}</div>
               <div class="board-display">{{ d.display }}</div>
@@ -479,10 +464,10 @@ function scrollTo(id) {
                 <li v-for="p in d.panels" :key="p">{{ p }}</li>
               </ul>
               <div class="board-actions">
-                <button v-if="!d.experimental" type="button" @click="installOn(d.id)">
+                <button v-if="!needsBackup(d.id)" type="button" @click="installOn(d.id)">
                   Install<span class="sr-only"> on {{ d.name }}</span>
                 </button>
-                <button v-else-if="v.id === 'bloomin8'" type="button" @click="scrollTo('bloomin8')">
+                <button v-else type="button" @click="scrollTo('bloomin8')">
                   Instructions<span class="sr-only"> for {{ d.name }}</span>
                 </button>
                 <a :href="d.url" target="_blank" rel="noopener"
@@ -1553,29 +1538,6 @@ em.wonk {
 .status-supported {
   background: #dfe8d3;
   color: #35522b;
-}
-.status-experimental {
-  background: #f8e3cf;
-  color: #85420f;
-}
-.status-key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.7rem 2rem;
-  margin: 0 0 2.4rem;
-  font-size: 0.9rem;
-  color: var(--ink-2);
-}
-.status-key > div {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-.status-key dt {
-  flex: none;
-}
-.status-key dd {
-  margin: 0;
 }
 .vendor {
   display: grid;

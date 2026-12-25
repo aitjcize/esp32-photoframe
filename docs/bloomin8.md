@@ -49,7 +49,7 @@ Gen 2 is a two-processor design:
   `n32_bank2.bin`) and is itself updatable over that UART (`AT=N32OTA_...`).
 
 Because the N32 controls power and wake, a PhotoFrame port must speak this AT
-protocol to sleep and wake on schedule. The experimental `bloomin8_133_gen2`
+protocol to sleep and wake on schedule. The `bloomin8_133_gen2`
 target does; the N32 keeps its factory firmware. `main/wake_scheduler.h` is the
 interface: `wake_scheduler_companion.c` uses the N32's alarm, and other boards
 use the ESP32's RTC through `wake_scheduler_rtc.c`.

@@ -10,10 +10,9 @@ const identify = "curl http://<FRAME_IP>/deviceInfo";
 <template>
   <div class="guide">
     <div class="warning" role="note">
-      <strong>Experimental: you could be left with a frame that doesn't start.</strong>
-      PhotoFrame has only been started on one Gen 2. <b>Back up your own frame first.</b> Bloomin8's
-      firmware downloads contain only the app, not the rest of what the frame needs to start, so
-      your backup is the only way back. We can't give you a copy.
+      <strong>Back up your own frame first.</strong> Bloomin8's firmware downloads contain only the
+      app, not the rest of what the frame needs to start, so your backup is the only way back. We
+      can't give you a copy.
     </div>
 
     <div>

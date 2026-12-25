@@ -27,7 +27,7 @@ menu "Board Configuration"
                 factory SD card untouched. Not for the C5 Gen 2.
 
         config BOARD_DRIVER_BLOOMIN8_133_GEN2
-            bool "Bloomin8 Canvas 13.3 Gen 2 (experimental)"
+            bool "Bloomin8 Canvas 13.3 Gen 2"
             depends on IDF_TARGET_ESP32C5
             select EP_DRIVER_ED2208_NCA
             select SDCARD_DRIVER_SPI

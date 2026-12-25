@@ -184,7 +184,7 @@ before using this target.
   Test with the frame asleep, then check that the button and timer
   still work. No external wiring or LINK mode applies.
 
-## Bloomin8 Canvas 13.3 Gen 2 (experimental)
+## Bloomin8 Canvas 13.3 Gen 2
 
 Install it from the [web installer](https://aitjcize.github.io/esp32-photoframe/#bloomin8),
 or build it with `./build.py --board bloomin8_133_gen2 --fullclean` in the
@@ -193,8 +193,8 @@ ESP32-C5HR8 with 16 MB flash and a Nations N32 companion. The **Gen 1**
 ESP32-S3 board uses different hardware.
 
 The pin map, panel sequence and companion protocol come from the 133C5
-v1.1.13 firmware. It has only run on one frame. Read
-[the hardware notes](bloomin8.md) first, and make a full flash backup.
+v1.1.13 firmware. Read [the hardware notes](bloomin8.md) first, and make a
+full flash backup.
 Flash over the USB-C serial bridge only: the partition layout changes, so
 never feed this build to the vendor updater.
 

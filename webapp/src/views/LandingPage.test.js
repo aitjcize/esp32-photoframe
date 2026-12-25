@@ -205,7 +205,7 @@ describe("LandingPage devices", () => {
   it("sends Bloomin8 owners to the instructions before the installer", async () => {
     const { wrapper, setup } = await mounted({});
     const gen2 = card(wrapper, "bloomin8_133_gen2");
-    expect(gen2.text()).toContain("Experimental");
+    expect(gen2.text()).toContain("Supported");
     expect(gen2.get("button").text()).toContain("Instructions");
     await gen2.get("button").trigger("click");
     expect(setup.selectedBoard).toBe(BOARD);

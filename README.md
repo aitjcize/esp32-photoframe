@@ -162,7 +162,7 @@ The measured palette accounts for the fact that e-paper displays show darker, mo
 | [Seeed Studio reTerminal E1003](https://www.seeedstudio.com/reTerminal-E1003-p-6731.html) | 10.3" 16-level grayscale | Official |
 | [Seeed Studio reTerminal E1004](https://www.seeedstudio.com/reTerminal-E1004-p-6692.html) | 13.3" 6-color | Official |
 | [M5Stack M5Paper v1.1](https://docs.m5stack.com/en/core/m5paper_v1.1) | 4.7" 16-level grayscale | Community |
-| [Bloomin8 Canvas 13.3" Gen 2](docs/BOARDS.md#bloomin8-canvas-133-gen-2-experimental) | 13.3" 6-color | Experimental |
+| [Bloomin8 Canvas 13.3" Gen 2](docs/BOARDS.md#bloomin8-canvas-133-gen-2) | 13.3" 6-color | Official |
 
 ### Driver boards
 
@@ -192,7 +192,8 @@ For a frame you build yourself. A board listed with several panels drives any on
 | **Official** | I own the board and test changes on it. |
 | **Community** | I don't have the board. Support was built from its documentation and is tested by users who have one, so a release can break it without my noticing. Please [open an issue](https://github.com/aitjcize/esp32-photoframe/issues) if it does. |
 | **Untested** | Built from the panel's documentation, but nobody has reported it working yet. If you have one, please [open an issue](https://github.com/aitjcize/esp32-photoframe/issues) with what you see. |
-| **Experimental** | Only tried on one frame so far. Back up the original firmware first; see the [Bloomin8 instructions](https://aitjcize.github.io/esp32-photoframe/#bloomin8). |
+
+**Bloomin8 owners:** back up the original firmware before the first install, since your own backup is the only way back. See the [Bloomin8 instructions](https://aitjcize.github.io/esp32-photoframe/#bloomin8).
 
 Storage, sensors and known issues are in [Board Notes](docs/BOARDS.md), and the names used to build each board in [DEV.md](docs/DEV.md).
 

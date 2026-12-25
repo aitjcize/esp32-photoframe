@@ -288,7 +288,7 @@ jobs:
           - `photoframe-firmware-m5stack_m5paper_v11-merged.bin`: For M5Stack M5Paper v1.0/v1.1 (4.7" grayscale)
           - `photoframe-firmware-generic_esp32s3-merged.bin`: For an ESP32-S3 dev board with a Waveshare e-Paper HAT
           - `photoframe-firmware-seeedstudio_xiao_esp32c5-merged.bin`: For a Seeed XIAO ESP32-C5 with a Waveshare 7.3" e-Paper HAT (E)
-          - `photoframe-firmware-bloomin8_133_gen2-merged.bin`: For Bloomin8 Canvas 13.3" Gen 2, experimental. [Back up your frame first](https://aitjcize.github.io/esp32-photoframe/#bloomin8)
+          - `photoframe-firmware-bloomin8_133_gen2-merged.bin`: For Bloomin8 Canvas 13.3" Gen 2. [Back up your frame first](https://aitjcize.github.io/esp32-photoframe/#bloomin8)
 
           ```bash
           # ESP32-S3 boards (everything except the boards below)

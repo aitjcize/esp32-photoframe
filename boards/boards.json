@@ -22,7 +22,6 @@
   },
   {
     "id": "bloomin8_133_gen2",
-    "experimental": true,
     "group": "device",
     "label": "Bloomin8 Canvas Gen 2",
     "target": "esp32c5",
