@@ -450,8 +450,9 @@ Get current device configuration.
 - `last_fetch_error`: Last image fetch error message (empty if no error)
 - `deep_sleep_enabled`: Enable deep sleep between rotations
 - The following [Bluetooth wake](BOARDS.md#bluetooth-wake) fields appear
-  together on capable boards. They are local to the frame. Image server
-  configuration pushes cannot change them. The web UI and app exclude
+  together on capable boards. A managing image server's configuration push can
+  change `bt_wake_enabled` only (firmware up to v2.27.0 ignores that too): how
+  the module is wired is set on the frame. The web UI and app exclude
   them from settings transfers between frames. To wake a frame, use the
   [`bt_wake` object in system-info](#get-apisystem-info) instead, which every
   frame that can be woken has.
@@ -1114,7 +1115,9 @@ warning for each of these and applies the rest:
 - `wifi_ssid`, `wifi_password`, `ip_mode`, `static_ip`, `static_netmask`,
   `static_gateway`, `dns_server` and `ntp_server`, so it can't move the frame
   to another network, DNS server or clock source. Firmware up to v2.26.0
-  refuses `ha_url` too.
+  refuses `ha_url` too;
+- `bt_wake_gpio`, `bt_wake_mode` and `bt_wake_mac`, which are how a Bluetooth
+  module is wired. Firmware up to v2.27.0 refuses `bt_wake_enabled` too.
 
 A firmware that sends `X-Config-Format: 2` also refuses, with the rest
 applied, a pushed `rotate_cron`, `rotate_interval`, `rotation_mode`,

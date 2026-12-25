@@ -459,7 +459,7 @@ esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
 
     if (from_remote) {
         // A server push may not move the frame to another network, DNS or clock
-        // source; that's the owner's call.
+        // source, or change its Bluetooth wiring; that's the owner's call.
         cJSON *child = root->child;
         while (child) {
             cJSON *next = child->next;

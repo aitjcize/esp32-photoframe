@@ -359,7 +359,7 @@ TEST_F(ConfigApplyTest, BluetoothAddressIsOptionalNormalizedAndBoundToLocalSetti
     EXPECT_STREQ(config_manager_get_bt_wake().mac, "");
 }
 
-TEST_F(ConfigApplyTest, BluetoothWakeRejectsBadPairsAndIgnoresServerPushes)
+TEST_F(ConfigApplyTest, BluetoothWakeRejectsBadPairsAndIgnoresPushedWiring)
 {
     for (const char *value : {"-1", "2", "3", "7", "19", "22", "256", "14.5", "null", "\"14\""}) {
         auto json = std::string(R"({"bt_wake_enabled":true,"bt_wake_gpio":)") + value + "}";
@@ -367,10 +367,29 @@ TEST_F(ConfigApplyTest, BluetoothWakeRejectsBadPairsAndIgnoresServerPushes)
         EXPECT_FALSE(ConfigError().empty());
     }
     EXPECT_NE(Apply(R"({"bt_wake_enabled":1,"bt_wake_gpio":17})"), ESP_OK);
-    EXPECT_EQ(Apply(R"({"BT_WAKE_ENABLED":true,"bt_wake_gpio":16})", true), ESP_OK);
+    EXPECT_EQ(Apply(R"({"BT_WAKE_GPIO":16,"bt_wake_mode":"link"})", true), ESP_OK);
     EXPECT_FALSE(config_manager_get_bt_wake().enabled);
     EXPECT_EQ(config_manager_get_bt_wake().gpio, 5);
     EXPECT_FALSE(fake_nvs_has(NVS_NAMESPACE, NVS_BT_WAKE_KEY));
+}
+
+// The server's switch leaves the module as the owner set it up
+TEST_F(ConfigApplyTest, ServerPushOnlySwitchesBluetoothWake)
+{
+    ASSERT_EQ(Apply(R"({"bt_wake_enabled":true,"bt_wake_gpio":14,"bt_wake_mode":"link",)"
+                    R"("bt_wake_mac":"AA:BB:CC:DD:EE:FF"})"),
+              ESP_OK);
+    for (bool on : {false, true}) {
+        auto json = std::string(R"({"bt_wake_enabled":)") + (on ? "true" : "false") +
+                    R"(,"bt_wake_gpio":16,"bt_wake_mode":"pulse","bt_wake_mac":""})";
+        ASSERT_EQ(Apply(json.c_str(), true), ESP_OK);
+        ASSERT_EQ(config_manager_init(), ESP_OK);
+        auto bt = config_manager_get_bt_wake();
+        EXPECT_EQ(bt.enabled, on);
+        EXPECT_EQ(bt.gpio, 14);
+        EXPECT_TRUE(bt.on_connect);
+        EXPECT_STREQ(bt.mac, "AA:BB:CC:DD:EE:FF");
+    }
 }
 
 TEST_F(ConfigApplyTest, BluetoothWakeFailsClosedOnInvalidStorageOrWriteFailure)

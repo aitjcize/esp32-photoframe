@@ -15,14 +15,16 @@ extern "C" {
 // DNS server or clock source.
 TEST(RemoteConfig, OwnerOnlyKeys)
 {
-    for (const char *key : {"wifi_ssid", "wifi_password", "ip_mode", "static_ip", "static_netmask",
-                            "static_gateway", "dns_server", "ntp_server"}) {
+    for (const char *key :
+         {"wifi_ssid", "wifi_password", "ip_mode", "static_ip", "static_netmask", "static_gateway",
+          "dns_server", "ntp_server", "bt_wake_gpio", "bt_wake_mode", "bt_wake_mac"}) {
         EXPECT_TRUE(remote_config_key_is_owner_only(key)) << key;
     }
     // The config is read with case-insensitive lookups, so case doesn't help
     EXPECT_TRUE(remote_config_key_is_owner_only("DNS_SERVER"));
     EXPECT_TRUE(remote_config_key_is_owner_only("Ntp_Server"));
     EXPECT_FALSE(remote_config_key_is_owner_only("ha_url"));
+    EXPECT_FALSE(remote_config_key_is_owner_only("bt_wake_enabled"));
     // What the server manages, the image URL included
     for (const char *key : {"image_url", "rotate_cron", "display_orientation", "device_name",
                             "access_token", "wifi", "ha_url_extra", ""}) {
