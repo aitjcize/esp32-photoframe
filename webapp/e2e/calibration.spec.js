@@ -28,11 +28,11 @@ test.describe("settings: Palette (colour panel)", () => {
     await openApp(page);
     await openSettingsTab(page, "Palette");
     await swatch(page, "red").getByLabel("R").fill("150");
-    await page.getByRole("button", { name: "Save Palette" }).click();
+    await page.getByRole("button", { name: "Save palette" }).click();
     await expectShown(page, "Palette saved successfully");
     expect((await mock.state()).palette.red).toEqual({ r: 150, g: 19, b: 0 });
 
-    await page.getByRole("button", { name: "Reset to Defaults" }).click();
+    await page.getByRole("button", { name: "Reset to defaults" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Reset" }).click();
     await expectShown(page, "Palette reset to defaults");
     await expect(swatch(page, "red").getByLabel("R")).toHaveValue("135");
@@ -42,17 +42,17 @@ test.describe("settings: Palette (colour panel)", () => {
   test("measures the palette from a photo of the pattern @mock", async ({ page, mock }) => {
     await openApp(page);
     await openSettingsTab(page, "Palette");
-    await page.getByRole("button", { name: "Start Calibration" }).click();
-    await page.getByRole("button", { name: "Display Calibration Pattern" }).click();
-    await expect(page.getByText("Step 2: Take Photo")).toBeVisible();
+    await page.getByRole("button", { name: "Start calibration" }).click();
+    await page.getByRole("button", { name: "Display calibration pattern" }).click();
+    await expect(page.getByText("Step 2: Take photo")).toBeVisible();
     expect((await mock.state()).displayed).toEqual({ source: "calibration" });
 
-    await page.getByRole("button", { name: "Continue to Upload" }).click();
+    await page.getByRole("button", { name: "Continue to upload" }).click();
     await calibrationPhotoInput(page).setInputFiles(CALIBRATION_PHOTO);
-    await expect(page.getByText("Step 4: Review & Save")).toBeVisible();
+    await expect(page.getByText("Step 4: Review & save")).toBeVisible();
     await expect(swatch(page, "blue").getByLabel("B")).toHaveValue("158");
 
-    await page.getByRole("button", { name: "Save Calibration" }).click();
+    await page.getByRole("button", { name: "Save calibration" }).click();
     await expectShown(page, "Calibration saved successfully");
     expect((await mock.state()).palette).toMatchObject({
       black: { r: 2, g: 2, b: 2 },
@@ -62,28 +62,28 @@ test.describe("settings: Palette (colour panel)", () => {
       blue: { r: 5, g: 64, b: 158 },
       green: { r: 39, g: 102, b: 60 },
     });
-    await expect(page.getByText("Current Palette")).toBeVisible();
+    await expect(page.getByText("Current palette")).toBeVisible();
   });
 
   test("rejects a photo whose colours are not the pattern @mock", async ({ page, mock }) => {
     await openApp(page);
     await openSettingsTab(page, "Palette");
-    await page.getByRole("button", { name: "Start Calibration" }).click();
-    await page.getByRole("button", { name: "Skip (Already Displayed)" }).click();
-    await page.getByRole("button", { name: "Continue to Upload" }).click();
+    await page.getByRole("button", { name: "Start calibration" }).click();
+    await page.getByRole("button", { name: "Skip (already displayed)" }).click();
+    await page.getByRole("button", { name: "Continue to upload" }).click();
     await calibrationPhotoInput(page).setInputFiles(PHOTO);
 
     await expect(page.getByText("Color validation failed")).toBeVisible();
-    await expect(page.getByText("Step 3: Crop & Upload Photo")).toBeVisible();
+    await expect(page.getByText("Step 3: Crop & upload photo")).toBeVisible();
     expect(await mock.requests({ method: "POST", path: "/api/settings/palette" })).toEqual([]);
   });
 
   test("cancelling restores the palette it started from @mock", async ({ page, mock }) => {
     await openApp(page);
     await openSettingsTab(page, "Palette");
-    await page.getByRole("button", { name: "Start Calibration" }).click();
+    await page.getByRole("button", { name: "Start calibration" }).click();
     await page.getByRole("button", { name: "Cancel" }).click();
-    await expect(page.getByText("Current Palette")).toBeVisible();
+    await expect(page.getByText("Current palette")).toBeVisible();
     await expect(swatch(page, "red").getByLabel("R")).toHaveValue("135");
     expect(await mock.requests({ method: "POST", path: "/api/settings/palette" })).toEqual([]);
   });
@@ -92,8 +92,8 @@ test.describe("settings: Palette (colour panel)", () => {
     await mock.patch({ calibrationFails: true });
     await openApp(page);
     await openSettingsTab(page, "Palette");
-    await page.getByRole("button", { name: "Start Calibration" }).click();
-    await page.getByRole("button", { name: "Display Calibration Pattern" }).click();
+    await page.getByRole("button", { name: "Start calibration" }).click();
+    await page.getByRole("button", { name: "Display calibration pattern" }).click();
     await expect(page.getByText("Error: Failed to display calibration pattern")).toBeVisible();
   });
 });
@@ -116,7 +116,7 @@ for (const { profile, levels } of [
 
       await page.getByLabel("White luminance (Y)").fill("0.7");
       await page.getByLabel("Mid-tone gamma").fill("1.2");
-      await page.getByRole("button", { name: "Save Calibration" }).click();
+      await page.getByRole("button", { name: "Save calibration" }).click();
       await expectShown(page, "Calibration saved successfully");
 
       const { palette } = await mock.state();
@@ -128,12 +128,12 @@ for (const { profile, levels } of [
     test("shows the step wedge on the panel", async ({ page, mock }) => {
       await openApp(page);
       await openSettingsTab(page, "Grayscale");
-      await page.getByRole("button", { name: "Show Step Wedge" }).click();
+      await page.getByRole("button", { name: "Show step wedge" }).click();
       await expectShown(page, "Step wedge displayed on the panel");
       expect((await mock.state()).displayed).toEqual({ source: "calibration" });
 
       await mock.patch({ calibrationFails: true });
-      await page.getByRole("button", { name: "Show Step Wedge" }).click();
+      await page.getByRole("button", { name: "Show step wedge" }).click();
       await expectShown(page, "Failed to display step wedge");
     });
   });

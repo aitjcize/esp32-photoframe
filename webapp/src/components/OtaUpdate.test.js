@@ -50,7 +50,7 @@ describe("OtaUpdate", () => {
     ["update_available", "Update available: 2.22.0"],
     ["downloading", "Downloading firmware..."],
     ["installing", "Installing firmware..."],
-    ["success", "Update successful! Device will reboot..."],
+    ["success", "Update successful! The frame will restart..."],
     ["error", "Update failed"],
   ])("state %s shows %s", async (state, message) => {
     frame([status(state)]);
@@ -290,7 +290,7 @@ describe("OtaUpdate: install from a file", () => {
     const [, init] = fetch.mock.calls.find(([url]) => String(url).endsWith("/api/ota/upload"));
     expect(init.body).toBeInstanceOf(File);
     expect(init.headers["Content-Type"]).toBe("application/octet-stream");
-    expect(wrapper.find(".v-alert").text()).toBe("Update successful! Device will reboot...");
+    expect(wrapper.find(".v-alert").text()).toBe("Update successful! The frame will restart...");
   });
 
   it("shows why the frame refused the file", async () => {

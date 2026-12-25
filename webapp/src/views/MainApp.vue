@@ -116,8 +116,8 @@ onUnmounted(() => {
           type="info"
           variant="tonal"
           class="mb-6"
-          title="SD Card Not Detected"
-          text="This device supports an SD card. To upload images and create multiple albums, please insert one and restart the device."
+          title="SD card not detected"
+          text="This frame takes an SD card. To upload images and create multiple albums, please insert one and restart the frame."
         ></v-alert>
 
         <AlbumGallery
@@ -137,12 +137,12 @@ onUnmounted(() => {
       <v-card>
         <v-card-title class="d-flex align-center">
           <v-icon icon="mdi-power-sleep" class="mr-2" />
-          Device is asleep
+          The frame is asleep
         </v-card-title>
         <v-card-text>
           Your photo frame has gone to sleep to save power and is no longer responding. Press the
           <strong>{{ wakeupKeyName }}</strong>
-          on the device to wake it, then tap Try again.
+          on the frame to wake it, then tap Try again.
         </v-card-text>
         <v-card-actions>
           <v-spacer />

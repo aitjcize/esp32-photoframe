@@ -51,7 +51,7 @@ async function mounted() {
 // An open overlay (a closed one can linger in jsdom, which never ends transitions)
 const asleepDialog = () =>
   [...document.querySelectorAll(".v-overlay--active")].some((o) =>
-    o.textContent.includes("Device is asleep")
+    o.textContent.includes("The frame is asleep")
   );
 
 beforeEach(() => {
@@ -84,7 +84,7 @@ describe("MainApp", () => {
   it("asks for an SD card when the slot is empty and hides the gallery", async () => {
     frame({ ...INFO, sdcard_inserted: false });
     const wrapper = await mounted();
-    expect(wrapper.text()).toContain("SD Card Not Detected");
+    expect(wrapper.text()).toContain("SD card not detected");
     expect(wrapper.find(".album-gallery").exists()).toBe(false);
   });
 

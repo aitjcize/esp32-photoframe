@@ -34,7 +34,7 @@ test.describe("settings: Maintenance", () => {
     await openApp(page);
     await openSettingsTab(page, "Maintenance");
     const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export Config" }).click();
+    await page.getByRole("button", { name: "Export settings" }).click();
 
     const file = await download;
     const slug = config.device_name.toLowerCase().replace(/\s+/g, "-");
@@ -68,7 +68,7 @@ test.describe("settings: Maintenance", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("frame-config.json");
     await expect(dialog.getByRole("listitem")).toHaveText([
-      "Device settings",
+      "Frame settings",
       "Processing settings",
       "Palette calibration",
     ]);
@@ -130,23 +130,23 @@ test.describe("settings: Maintenance", () => {
     await openSettingsTab(page, "Maintenance");
     await importFile(page, { config: { http_auth_enabled: true } });
     await confirmImport(page);
-    await expect(page.getByText("Exports never include the device password")).toBeVisible();
+    await expect(page.getByText("Exports never include the frame password")).toBeVisible();
   });
 
   test("downloads and clears the debug log @mock", async ({ page, mock }) => {
     await openApp(page);
     await openSettingsTab(page, "Maintenance");
     const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Download Logs" }).click();
+    await page.getByRole("button", { name: "Download logs" }).click();
     const file = await download;
     expect(file.suggestedFilename()).toBe("photoframe-debug.log");
     expect(await readFile(await file.path(), "utf8")).toBe((await mock.state()).debugLog);
 
-    await page.getByRole("button", { name: "Clear Logs" }).click();
+    await page.getByRole("button", { name: "Clear logs" }).click();
     await expect(page.getByText("Debug logs cleared")).toBeVisible();
     expect((await mock.state()).debugLog).toBe("");
 
-    await page.getByRole("button", { name: "Download Logs" }).click();
+    await page.getByRole("button", { name: "Download logs" }).click();
     await expect(page.getByText("No debug logs available")).toBeVisible();
   });
 
@@ -162,12 +162,12 @@ test.describe("settings: Maintenance", () => {
   test("factory reset asks first, then resets the frame @destructive", async ({ page, mock }) => {
     await openApp(page);
     await openSettingsTab(page, "Maintenance");
-    await page.getByRole("button", { name: "Factory Reset Device" }).click();
+    await page.getByRole("button", { name: "Factory reset" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
     if (mock) expect((await mock.state()).factoryResets).toBe(0);
 
-    await page.getByRole("button", { name: "Factory Reset Device" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Reset Device" }).click();
+    await page.getByRole("button", { name: "Factory reset" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Reset frame" }).click();
     await expect(page.getByText("Factory reset successful")).toBeVisible();
     if (mock) expect((await mock.state()).factoryResets).toBe(1);
   });
@@ -201,7 +201,7 @@ test.describe("settings: Maintenance, last crash @mock", () => {
       "task httpd\npc   0x4201a2b3\nbt   0x4201a2b3 0x4201c3d4 (corrupted)"
     );
 
-    await page.getByRole("button", { name: "Copy Report" }).click();
+    await page.getByRole("button", { name: "Copy report" }).click();
     await expectShown(page, "Copied");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(crash.summary);
   });
@@ -210,7 +210,7 @@ test.describe("settings: Maintenance, last crash @mock", () => {
     await openApp(page);
     await openSettingsTab(page, "Maintenance");
     await page.getByRole("button", { name: "Clear", exact: true }).click();
-    await expect(page.getByText("Last Crash")).toHaveCount(0);
+    await expect(page.getByText("Last crash")).toHaveCount(0);
     expect((await mock.state()).system.last_crash).toBeNull();
   });
 });

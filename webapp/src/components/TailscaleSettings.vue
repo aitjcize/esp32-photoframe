@@ -98,7 +98,7 @@ onUnmounted(() => {
     <div class="text-body-2 text-medium-emphasis">
       Access this frame while awake or fetch photos using your server’s full Tailscale name (ending
       in .ts.net) or IPv4 address. Everyone on your tailnet can open its settings unless you set a
-      device password above. Extra connections use more battery. Only set this up on a trusted
+      frame password above. Extra connections use more battery. Only set this up on a trusted
       network.
     </div>
     <div v-if="restarting" class="mt-2" role="status">
@@ -136,7 +136,7 @@ onUnmounted(() => {
           Disable Tailscale
         </v-btn>
         <v-btn v-if="status.can_forget" variant="text" color="error" @click="action = 'forget'"
-          >Forget identity</v-btn
+          >Forget this tailnet</v-btn
         >
       </div>
       <div v-else class="mt-2">

@@ -352,7 +352,7 @@ function rawValid(card) {
     </v-btn>
 
     <v-alert v-if="overBudget" type="warning" variant="tonal" density="compact" class="mt-3">
-      This uses {{ totalRules }} rules, but the device supports at most 7. Remove a schedule or
+      This uses {{ totalRules }} rules, but the frame supports at most 7. Remove a schedule or
       simplify the specific times.
     </v-alert>
 
@@ -556,7 +556,7 @@ function rawValid(card) {
               <div v-if="draftHttps" class="mb-3 d-flex flex-wrap align-center ga-2">
                 <v-chip v-if="draftPinned" color="success" size="small" variant="tonal">
                   <v-icon start>mdi-check-circle</v-icon>
-                  Certificate Pinned
+                  Certificate pinned
                 </v-chip>
                 <v-btn
                   v-if="trust"

@@ -92,7 +92,7 @@ before enabling it in **Settings > Power**.
 
 **Deep sleep (default)**: the frame sleeps between scheduled rotations and button presses, and a battery lasts months. The web interface is reachable only while it is awake. **Always-on** (deep sleep off in **Settings > Power**) keeps it reachable, which suits Home Assistant, but a battery lasts days to weeks.
 
-**Auto rotate** (**Settings > Auto Rotate**) shows a new picture on a schedule, in your time zone (set in **Settings > General**):
+**Auto rotate** (**Settings > Auto rotate**) shows a new picture on a schedule, in your time zone (set in **Settings > General**):
 
 - **Storage** rotates through photos stored on the frame (SD card or internal flash), randomly or in order. Random shows every photo in the enabled albums once before any repeats.
 - **URL** fetches a picture from a URL, such as the [image server](https://github.com/aitjcize/esp32-photoframe-server). A failed fetch keeps the current picture and shows the error in the settings. A sleeping frame whose fetches keep failing backs off, from 5 minutes up to 6 hours, rather than spending battery on every scheduled wake; a successful fetch or a button press resets it.
@@ -200,7 +200,7 @@ Storage, sensors and known issues are in [Board Notes](docs/BOARDS.md), and the 
 | Project | Description |
 |---------|-------------|
 | [**ha-esp32-photoframe**](https://github.com/aitjcize/ha-esp32-photoframe) | Home Assistant integration for control, monitoring, and automation |
-| [**esp32-photoframe-server**](https://github.com/aitjcize/esp32-photoframe-server) | Image server aggregating many photo sources — Gallery uploads, Google Photos, Immich, Synology Photos, Unsplash, Pexels, Telegram bot, URL proxy, and AI generation (OpenAI/Gemini) — with date/time & weather overlays and smart collage. Can be run as a Home Assistant add-on. |
+| [**esp32-photoframe-server**](https://github.com/aitjcize/esp32-photoframe-server) | Image server aggregating many photo sources — Gallery uploads, Google Photos, Immich, Synology Photos, Unsplash, Pexels, Telegram bot, web addresses, and AI generation (OpenAI/Gemini) — with date/time & weather overlays and smart collage. Can be run as a Home Assistant add-on. |
 | [**esp32-photoframe-app**](https://github.com/aitjcize/esp32-photoframe-app) | Mobile companion app for WiFi provisioning and device control. iOS: [App Store](https://apps.apple.com/tw/app/esp-frame/id6762510995?l=en-GB) (USD 2.99, to offset Apple's USD 99/yr developer fee). Android: [Google Play](https://play.google.com/store/apps/details?id=com.aitjcize.espframe) (free); join the [beta testers Google Group](https://groups.google.com/g/esp32-photoframe-app-testers) for early access to new features. |
 | [**epaper-image-convert**](https://github.com/aitjcize/epaper-image-convert) | CLI tool & npm library for e-paper image conversion with advanced dithering |
 

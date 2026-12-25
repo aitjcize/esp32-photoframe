@@ -353,8 +353,8 @@ describe("SettingsPanel import", () => {
   });
 
   it.each([
-    [true, false, "Exports never include the device password"],
-    [false, true, "The device password was left in place"],
+    [true, false, "Exports never include the frame password"],
+    [false, true, "The frame password was left in place"],
   ])("file auth %s vs frame auth %s explains the password", async (fileAuth, frameAuth, text) => {
     const { setup } = await mounted({
       "PATCH /api/config": { status: "success" },
@@ -386,10 +386,10 @@ describe("SettingsPanel schedule sources (#180)", () => {
     store.deviceSettings.autoRotate = true;
     store.frameSchedules = true;
     await wrapper.vm.$nextTick();
-    expect(wrapper.text()).not.toContain("Image source");
+    expect(wrapper.text()).not.toContain("Pictures");
     store.frameSchedules = false;
     await wrapper.vm.$nextTick();
-    expect(wrapper.text()).toContain("Image source");
+    expect(wrapper.text()).toContain("Pictures");
   });
 
   it("asks the frame to trust a schedule's URL", async () => {

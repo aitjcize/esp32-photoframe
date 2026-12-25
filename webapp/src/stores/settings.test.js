@@ -418,10 +418,10 @@ describe("device password", () => {
     [false, false, "", { sent: undefined }],
     [false, true, "", { sent: "" }],
     [true, true, "", { sent: undefined }],
-    [true, false, "", { error: "Enter a password to require one for this device" }],
+    [true, false, "", { error: "Enter a password to require one for this frame" }],
     [true, false, "s3cret", { sent: "s3cret" }],
     [true, true, "new-one", { sent: "new-one" }],
-    [true, false, "🔒".repeat(16), { error: "Device password is too long (max 63 bytes)" }],
+    [true, false, "🔒".repeat(16), { error: "Frame password is too long (max 63 bytes)" }],
     [true, false, "a".repeat(63), { sent: "a".repeat(63) }],
   ])("enabled=%s, was=%s, typed=%j", async (enabled, was, typed, expected) => {
     const { store, fetch } = await loadedStore(
@@ -452,7 +452,7 @@ describe("device password", () => {
     store.deviceSettings.httpAuthEnabled = true;
     store.deviceSettings.httpPassword = "pw";
     expect((await store.saveDeviceSettings()).message).toBe(
-      "Change WiFi and the device password in separate saves"
+      "Change WiFi and the frame password in separate saves"
     );
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -503,7 +503,7 @@ describe("WiFi change", () => {
 
     const result = await saveWifi(store);
     expect(result.success).toBe(false);
-    expect(result.message).toMatch(/Device reverted to previous network/);
+    expect(result.message).toMatch(/The frame went back to its previous network/);
     expect(store.deviceSettings.wifiSsid).toBe("HomeNet");
   });
 

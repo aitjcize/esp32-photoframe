@@ -152,7 +152,7 @@ const sameNetwork = computed(
           <WifiNetworkPicker v-model="ssid" :disabled="state === 'saving'" class="mb-2" />
           <v-text-field
             v-model="password"
-            label="WiFi Password"
+            label="WiFi password"
             type="password"
             variant="outlined"
             :hint="passwordHint"
@@ -167,7 +167,7 @@ const sameNetwork = computed(
             :loading="state === 'saving'"
             @click="switchToHomeWifi"
           >
-            Switch to Home WiFi
+            Switch to home WiFi
           </v-btn>
           <v-btn
             v-else
@@ -191,7 +191,7 @@ const sameNetwork = computed(
             :loading="state === 'saving'"
             @click="confirming = true"
           >
-            Switch to Hotspot
+            Switch to hotspot
           </v-btn>
         </template>
         <p v-else class="mb-2">The frame already makes its own hotspot.</p>

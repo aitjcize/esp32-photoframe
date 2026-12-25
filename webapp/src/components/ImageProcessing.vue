@@ -666,7 +666,7 @@ onUnmounted(() => {
                `defer` lets the target (rendered later in the tree) resolve. -->
           <Teleport defer :to="toneCurveTeleport" :disabled="!toneCurveTeleport">
             <v-card variant="outlined" class="tone-curve-card">
-              <v-card-subtitle class="pt-2"> Tone Curve </v-card-subtitle>
+              <v-card-subtitle class="pt-2"> Tone curve </v-card-subtitle>
               <div class="d-flex justify-center pa-4">
                 <ToneCurve
                   :params="params"

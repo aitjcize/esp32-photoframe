@@ -8,13 +8,13 @@ import {
   test,
 } from "./support/fixtures.js";
 
-const saveButton = (page) => page.getByRole("button", { name: "Save Settings" });
+const saveButton = (page) => page.getByRole("button", { name: "Save settings" });
 const thresholdSlider = (page) => page.getByRole("slider", { name: "Low battery threshold" });
 
-test.describe("settings: Auto Rotate", () => {
+test.describe("settings: Auto rotate", () => {
   test("loading the frame's schedule does not count as an edit", async ({ page }) => {
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
+    await openSettingsTab(page, "Auto rotate");
     await expect(page.getByText("Schedule 1", { exact: true })).toBeVisible();
     await expect(page.getByText("Upcoming rotations")).toBeVisible();
 
@@ -26,7 +26,7 @@ test.describe("settings: Auto Rotate", () => {
   test("saves a hand-written cron rule @mock", async ({ page, mock }) => {
     const [before] = (await mock.state()).config.rotate_schedules;
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
+    await openSettingsTab(page, "Auto rotate");
     await page.getByRole("button", { name: "Edit schedule" }).click();
     await page.getByRole("button", { name: "Advanced (cron)" }).click();
     await page.getByLabel("Cron expressions").fill("*/30 8-22 1-5");
@@ -45,9 +45,9 @@ test.describe("settings: Auto Rotate", () => {
     mock,
   }) => {
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
+    await openSettingsTab(page, "Auto rotate");
     // No device-wide image source: every setting is a schedule's
-    await expect(page.getByText("Image source")).toHaveCount(0);
+    await expect(page.getByText("Pictures")).toHaveCount(0);
     await page.getByRole("button", { name: "Add schedule" }).click();
     const dialog = page.getByTestId("schedule-dialog");
     const source = dialog.getByRole("combobox", { name: "Source", exact: true });
@@ -87,7 +87,7 @@ test.describe("settings: Auto Rotate", () => {
 
   test("an invalid cron rule can't be saved @mock", async ({ page }) => {
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
+    await openSettingsTab(page, "Auto rotate");
     await page.getByRole("button", { name: "Edit schedule" }).click();
     await page.getByRole("button", { name: "Advanced (cron)" }).click();
     await page.getByLabel("Cron expressions").fill("61 * *");
@@ -98,7 +98,7 @@ test.describe("settings: Auto Rotate", () => {
 
   test("a second schedule adds a rule @mock", async ({ page, mock }) => {
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
+    await openSettingsTab(page, "Auto rotate");
     await page.getByRole("button", { name: "Add schedule" }).click();
     await page.getByRole("button", { name: "Done" }).click();
     await expect(page.getByText("Schedule 2")).toBeVisible();
@@ -109,8 +109,8 @@ test.describe("settings: Auto Rotate", () => {
 
   test("turning it off saves auto_rotate false @mock", async ({ page, mock }) => {
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
-    await page.getByLabel("Enable Auto-Rotate").uncheck();
+    await openSettingsTab(page, "Auto rotate");
+    await page.getByLabel("Auto rotate").uncheck();
     // Nothing under it applies while it's off
     await expect(page.getByText("Schedule 1")).toHaveCount(0);
     await saveSettings(page);
@@ -132,7 +132,7 @@ test.describe("settings: Auto Rotate", () => {
 
   test("schedules on one server share its manage switch @mock", async ({ page, mock }) => {
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
+    await openSettingsTab(page, "Auto rotate");
     const dialog = await urlSchedule(page, "http://srv:9607/image/a");
     await dialog.getByRole("button", { name: "Done" }).click();
     // A second schedule on the same server lets it manage the frame
@@ -157,7 +157,7 @@ test.describe("settings: Auto Rotate", () => {
     mock,
   }) => {
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
+    await openSettingsTab(page, "Auto rotate");
     const dialog = await urlSchedule(page, "https://self-signed.lan/photo");
     await expect(dialog.getByText("Save the URL first.")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Trust certificate" })).toBeDisabled();
@@ -171,10 +171,10 @@ test.describe("settings: Auto Rotate", () => {
     // The pin shows after the next load
     await mock.patch({ config: { last_fetch_error: "Server certificate not trusted" } });
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
+    await openSettingsTab(page, "Auto rotate");
     await expect(page.getByText("Last fetch error: Server certificate not trusted")).toBeVisible();
     await page.getByRole("button", { name: "Edit schedule" }).click();
-    await expect(page.getByText("Certificate Pinned")).toBeVisible();
+    await expect(page.getByText("Certificate pinned")).toBeVisible();
 
     await page.getByRole("button", { name: "Trust certificate" }).click();
     await expect(page.getByText("Certificate pinned.")).toBeVisible();
@@ -185,7 +185,7 @@ test.describe("settings: Auto Rotate", () => {
 
   test("two self-signed servers each keep their own pin @mock", async ({ page, mock }) => {
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
+    await openSettingsTab(page, "Auto rotate");
     const dialog = await urlSchedule(page, "https://a.self-signed.lan/photo");
     await dialog.getByRole("button", { name: "Done" }).click();
     await page.getByRole("button", { name: "Add schedule" }).click();
@@ -197,10 +197,10 @@ test.describe("settings: Auto Rotate", () => {
       .toEqual(["https://a.self-signed.lan/photo", "https://b.self-signed.lan/photo"]);
 
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
+    await openSettingsTab(page, "Auto rotate");
     for (const i of [0, 1]) {
       await page.getByRole("button", { name: "Edit schedule" }).nth(i).click();
-      await expect(dialog.getByText("Certificate Pinned")).toBeVisible();
+      await expect(dialog.getByText("Certificate pinned")).toBeVisible();
       await dialog.getByRole("button", { name: "Cancel" }).click();
     }
   });
@@ -210,7 +210,7 @@ test.describe("settings: Auto Rotate", () => {
     mock,
   }) => {
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
+    await openSettingsTab(page, "Auto rotate");
     const dialog = await urlSchedule(page, "https://unreachable.example/photo");
     await dialog.getByRole("button", { name: "Done" }).click();
     await saveSettings(page);
@@ -225,12 +225,12 @@ test.describe("settings: Auto Rotate", () => {
 });
 
 // Firmware before #180: one image source for every rule
-test.describe("settings: Auto Rotate on a frame before schedules @mock", () => {
+test.describe("settings: Auto rotate on a frame before schedules @mock", () => {
   test("URL mode stores the URL and its request headers", async ({ page, mock }) => {
     await mock.patch({ legacyFirmware: true });
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
-    await selectOption(page, "Rotation Mode", "URL");
+    await openSettingsTab(page, "Auto rotate");
+    await selectOption(page, "Source", "URL");
     await page.getByLabel("Image URL").fill("http://server.lan:9607/image/immich");
     await page.getByLabel("Access token").fill("tok");
     await page.getByLabel("Custom header name").fill("X-API-Key");
@@ -254,7 +254,7 @@ test.describe("settings: Auto Rotate on a frame before schedules @mock", () => {
   test("a schedule edit is sent as rotate_cron", async ({ page, mock }) => {
     await mock.patch({ legacyFirmware: true });
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
+    await openSettingsTab(page, "Auto rotate");
     await page.getByRole("button", { name: "Edit schedule" }).click();
     // No per-schedule source on this frame
     await expect(page.getByTestId("schedule-dialog").getByLabel("Image URL")).toHaveCount(0);
@@ -268,12 +268,12 @@ test.describe("settings: Auto Rotate on a frame before schedules @mock", () => {
   });
 });
 
-test.describe("settings: Auto Rotate without storage @mock", () => {
+test.describe("settings: Auto rotate without storage @mock", () => {
   test.use({ profile: "photopainter-nosd" });
 
   test("only offers URL rotation", async ({ page }) => {
     await openApp(page);
-    await openSettingsTab(page, "Auto Rotate");
+    await openSettingsTab(page, "Auto rotate");
     await page.getByRole("button", { name: "Edit schedule" }).click();
     const dialog = page.getByTestId("schedule-dialog");
     // Nothing to choose: the schedule fetches its URL
@@ -386,9 +386,9 @@ test.describe("settings: Power", () => {
   test("turning deep sleep off warns about power and saves @mock", async ({ page, mock }) => {
     await openApp(page);
     await openSettingsTab(page, "Power");
-    await page.getByLabel("Enable Deep Sleep").uncheck();
-    await expect(page.getByText("Power Consumption Notice")).toBeVisible();
-    await page.getByLabel("Show a low battery badge on the picture").uncheck();
+    await page.getByLabel("Deep sleep").uncheck();
+    await expect(page.getByText("Power consumption notice")).toBeVisible();
+    await page.getByLabel("Low battery badge").uncheck();
     await expect(page.locator(".v-slider", { hasText: "Low battery threshold" })).toHaveClass(
       /v-input--disabled/
     );

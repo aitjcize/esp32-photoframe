@@ -47,8 +47,8 @@ describe("ProcessingControls", () => {
   });
 
   it.each([
-    ["contrast", ["Contrast"], ["Strength", "Shadow Boost"]],
-    ["scurve", ["Strength", "Shadow Boost", "Highlight Compress", "Midpoint"], ["Contrast"]],
+    ["contrast", ["Contrast"], ["Strength", "Shadow boost"]],
+    ["scurve", ["Strength", "Shadow boost", "Highlight compress", "Midpoint"], ["Contrast"]],
   ])("tone mode %s shows its own sliders", async (toneMode, shown, hidden) => {
     const wrapper = mounted({ toneMode });
     for (const l of shown) expect(labels(wrapper)).toContain(l);
@@ -61,7 +61,7 @@ describe("ProcessingControls", () => {
     [undefined, false],
   ])("scale mode %s shows the background: %s", (scaleMode, shown) => {
     const wrapper = mounted({ scaleMode });
-    expect(labels(wrapper).includes("Background Color")).toBe(shown);
+    expect(labels(wrapper).includes("Background")).toBe(shown);
   });
 
   it.each([
@@ -78,7 +78,7 @@ describe("ProcessingControls", () => {
     const wrapper = mounted({ toneMode: "scurve" });
     const slider = wrapper
       .findAll(".v-slider")
-      .find((s) => s.find(".v-label").text() === "Shadow Boost");
+      .find((s) => s.find(".v-label").text() === "Shadow boost");
     const thumb = slider.find('[role="slider"]');
     expect(thumb.attributes("aria-valuemin")).toBe("-1");
     expect(thumb.attributes("aria-valuemax")).toBe("1");

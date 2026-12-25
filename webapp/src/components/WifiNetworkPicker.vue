@@ -6,7 +6,7 @@ import { onMounted, ref } from "vue";
 // page works offline.
 defineProps({
   disabled: { type: Boolean, default: false },
-  label: { type: String, default: "WiFi Network Name (SSID)" },
+  label: { type: String, default: "WiFi network name (SSID)" },
 });
 const ssid = defineModel({ type: String, default: "" });
 

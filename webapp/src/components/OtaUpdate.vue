@@ -51,7 +51,7 @@ const statusMessage = computed(() => {
     case "uploading":
       return "Sending the file to the frame and installing it...";
     case "success":
-      return "Update successful! Device will reboot...";
+      return "Update successful! The frame will restart...";
     case "error":
       return errorMessage.value || "Update failed";
     case "up_to_date":
@@ -283,7 +283,7 @@ onUnmounted(() => {
   <v-card style="overflow: visible">
     <v-card-title class="d-flex align-center">
       <v-icon icon="mdi-cellphone-arrow-down" class="mr-2" />
-      Firmware Update (OTA)
+      Firmware
     </v-card-title>
 
     <v-card-text>
@@ -310,7 +310,7 @@ onUnmounted(() => {
       <v-row align="center">
         <v-col cols="12" md="4">
           <v-list-item>
-            <v-list-item-title class="text-body-2 text-grey"> Current Version </v-list-item-title>
+            <v-list-item-title class="text-body-2 text-grey"> Current version </v-list-item-title>
             <v-list-item-subtitle class="text-h6">
               {{ currentVersion }}
             </v-list-item-subtitle>
@@ -319,7 +319,7 @@ onUnmounted(() => {
 
         <v-col cols="12" md="4">
           <v-list-item>
-            <v-list-item-title class="text-body-2 text-grey"> Latest Version </v-list-item-title>
+            <v-list-item-title class="text-body-2 text-grey"> Latest version </v-list-item-title>
             <v-list-item-subtitle class="text-h6">
               <span :class="{ 'text-success': updateAvailable }">
                 {{ latestVersion }}

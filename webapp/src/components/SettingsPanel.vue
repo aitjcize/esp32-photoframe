@@ -489,7 +489,7 @@ async function performImport() {
   saving.value = true;
 
   try {
-    // One at a time, config last: a config that sets the device password
+    // One at a time, config last: a config that sets the frame password
     // turns authentication on, and any request still in flight without
     // credentials would then be refused with a 401.
     const requests = [];
@@ -529,7 +529,7 @@ async function performImport() {
       settingsStore.loadPalette(),
     ]);
 
-    // The device password is write-only: an export records only whether one
+    // The frame password is write-only: an export records only whether one
     // was set, and http_auth_enabled is informational to the firmware. So an
     // import can neither restore a password nor, deliberately, drop one --
     // silently opening a protected frame is the worse surprise. Compare what
@@ -540,8 +540,8 @@ async function performImport() {
     let authNote = "";
     if (typeof importedAuth === "boolean" && importedAuth !== deviceAuth) {
       authNote = importedAuth
-        ? " Exports never include the device password: set it again under Network to require one."
-        : " The device password was left in place: turn it off under Network if you want the frame open.";
+        ? " Exports never include the frame password: set it again under Network to require one."
+        : " The frame password was left in place: turn it off under Network if you want the frame open.";
     }
 
     const notTaken = await settingsNotTaken(importData.value.config);
@@ -631,10 +631,10 @@ async function performFactoryReset() {
       <v-tabs v-model="tab" color="primary" show-arrows density="compact">
         <v-tab value="general"> General </v-tab>
         <v-tab value="network"> Network </v-tab>
-        <v-tab value="autoRotate"> Auto Rotate </v-tab>
+        <v-tab value="autoRotate"> Auto rotate </v-tab>
         <v-tab value="power"> Power </v-tab>
-        <v-tab value="processing"> Processing </v-tab>
-        <v-tab value="ai"> AI Generation </v-tab>
+        <v-tab value="processing"> Image processing </v-tab>
+        <v-tab value="ai"> AI generation </v-tab>
         <v-tab value="calibration">
           {{ appStore.isGrayscale ? "Grayscale" : "Palette" }}
         </v-tab>
@@ -649,7 +649,7 @@ async function performFactoryReset() {
               <v-col cols="12" md="6">
                 <v-text-field
                   v-model="settingsStore.deviceSettings.deviceName"
-                  label="Device Name"
+                  label="Frame name"
                   variant="outlined"
                   hint="Used for mDNS hostname (e.g., 'Living Room Frame' → living-room-frame.local)"
                   persistent-hint
@@ -664,7 +664,7 @@ async function performFactoryReset() {
                   :items="orientationOptions"
                   item-title="title"
                   item-value="value"
-                  label="Display Orientation"
+                  label="Orientation"
                   variant="outlined"
                   hide-details
                 />
@@ -687,7 +687,7 @@ async function performFactoryReset() {
               <v-col cols="12" md="6">
                 <v-text-field
                   :model-value="deviceTime || 'Loading...'"
-                  label="Device Time"
+                  label="Frame time"
                   variant="outlined"
                   readonly
                   :hint="
@@ -724,7 +724,7 @@ async function performFactoryReset() {
                   label="Time zone"
                   variant="outlined"
                   auto-select-first
-                  :hint="`Auto Rotate runs in this time zone · POSIX TZ rule: ${timezoneRule}`"
+                  :hint="`Auto rotate runs in this time zone · POSIX TZ rule: ${timezoneRule}`"
                   persistent-hint
                 >
                   <template #append-inner>
@@ -795,9 +795,9 @@ async function performFactoryReset() {
                   v-model="settingsStore.deviceSettings.ipMode"
                   :items="[
                     { title: 'Automatic (DHCP)', value: 'dhcp' },
-                    { title: 'Static IP', value: 'static' },
+                    { title: 'Static', value: 'static' },
                   ]"
-                  label="IP Configuration"
+                  label="IP configuration"
                   variant="outlined"
                   hint="Applied on the next boot / wake"
                   persistent-hint
@@ -808,7 +808,7 @@ async function performFactoryReset() {
               <v-col cols="12" md="4">
                 <v-text-field
                   v-model="settingsStore.deviceSettings.staticIp"
-                  label="IP Address"
+                  label="IP address"
                   variant="outlined"
                   placeholder="192.168.1.50"
                 />
@@ -833,7 +833,7 @@ async function performFactoryReset() {
               <v-col cols="12" md="6">
                 <v-text-field
                   v-model="settingsStore.deviceSettings.dnsServer"
-                  label="DNS Server"
+                  label="DNS server"
                   variant="outlined"
                   :hint="
                     settingsStore.deviceSettings.ipMode === 'static'
@@ -846,7 +846,7 @@ async function performFactoryReset() {
               <v-col cols="12" md="6">
                 <v-text-field
                   v-model="settingsStore.deviceSettings.ntpServer"
-                  label="NTP Server"
+                  label="NTP server"
                   variant="outlined"
                   hint="e.g., pool.ntp.org, cn.pool.ntp.org, or a local IP"
                   persistent-hint
@@ -855,7 +855,7 @@ async function performFactoryReset() {
             </v-row>
             <v-switch
               v-model="settingsStore.deviceSettings.httpAuthEnabled"
-              label="Require a password for this device's web interface"
+              label="Password protection"
               color="primary"
               class="mt-6"
               hide-details
@@ -910,7 +910,7 @@ async function performFactoryReset() {
           <v-tabs-window-item value="autoRotate">
             <v-switch
               v-model="settingsStore.deviceSettings.autoRotate"
-              label="Enable Auto-Rotate"
+              label="Auto rotate"
               color="primary"
               class="mb-2"
               hide-details
@@ -944,7 +944,7 @@ async function performFactoryReset() {
                 <!-- A frame before #180: one source for every rule. Grouped like
                      the WiFi card -->
                 <v-card v-if="!settingsStore.frameSchedules" variant="outlined" class="mt-6">
-                  <v-card-title class="text-subtitle-1">Image source</v-card-title>
+                  <v-card-title class="text-subtitle-1">Pictures</v-card-title>
                   <!-- Room for the first field's floating label -->
                   <v-card-text class="pt-2">
                     <v-select
@@ -952,7 +952,7 @@ async function performFactoryReset() {
                       :items="rotationModeOptions"
                       item-title="title"
                       item-value="value"
-                      label="Rotation Mode"
+                      label="Source"
                       variant="outlined"
                       class="mb-4"
                     />
@@ -992,7 +992,7 @@ async function performFactoryReset() {
                             style="align-self: flex-start"
                           >
                             <v-icon start>mdi-check-circle</v-icon>
-                            Certificate Pinned
+                            Certificate pinned
                           </v-chip>
                           <div class="text-caption text-medium-emphasis">
                             No public CA vouches for this server, so its own certificate is pinned.
@@ -1087,7 +1087,7 @@ async function performFactoryReset() {
           <v-tabs-window-item value="power">
             <v-switch
               v-model="settingsStore.deviceSettings.deepSleepEnabled"
-              label="Enable Deep Sleep"
+              label="Deep sleep"
               color="primary"
               hide-details
               class="mb-4"
@@ -1099,7 +1099,7 @@ async function performFactoryReset() {
                 type="warning"
                 variant="tonal"
               >
-                <strong>Power Consumption Notice</strong><br />
+                <strong>Power consumption notice</strong><br />
                 Disabling deep sleep keeps the HTTP server accessible but significantly increases
                 power consumption. Only disable if permanently powered via USB.
               </v-alert>
@@ -1179,7 +1179,7 @@ async function performFactoryReset() {
 
             <v-switch
               v-model="settingsStore.deviceSettings.lowBatteryIndicator"
-              label="Show a low battery badge on the picture"
+              label="Low battery badge"
               color="primary"
               hint="A small empty-battery icon in the top-right corner of the picture, drawn when the battery is at or below the threshold. Never shown on USB power or while charging."
               persistent-hint
@@ -1233,7 +1233,7 @@ async function performFactoryReset() {
 
             <v-text-field
               v-model="settingsStore.deviceSettings.aiCredentials.openaiApiKey"
-              label="OpenAI API Key"
+              label="OpenAI API key"
               variant="outlined"
               type="password"
               placeholder="sk-..."
@@ -1254,7 +1254,7 @@ async function performFactoryReset() {
 
             <v-text-field
               v-model="settingsStore.deviceSettings.aiCredentials.googleApiKey"
-              label="Google Gemini API Key"
+              label="Google Gemini API key"
               variant="outlined"
               type="password"
               hint="Get your API key at aistudio.google.com"
@@ -1281,16 +1281,16 @@ async function performFactoryReset() {
 
           <!-- Maintenance Tab -->
           <v-tabs-window-item value="maintenance">
-            <div class="text-subtitle-1 mt-2 mb-4">Config Backup</div>
+            <div class="text-subtitle-1 mt-2 mb-4">Settings backup</div>
             <v-row>
               <v-col cols="12">
                 <v-btn variant="outlined" class="mr-2" @click="exportConfig">
                   <v-icon start>mdi-download</v-icon>
-                  Export Config
+                  Export settings
                 </v-btn>
                 <v-btn variant="outlined" @click="$refs.importInput.click()">
                   <v-icon start>mdi-upload</v-icon>
-                  Import Config
+                  Import settings
                 </v-btn>
                 <input
                   ref="importInput"
@@ -1304,7 +1304,7 @@ async function performFactoryReset() {
 
             <v-divider class="my-6" />
 
-            <div class="text-subtitle-1 mb-4">Debug Logging</div>
+            <div class="text-subtitle-1 mb-4">Debug log</div>
             <v-row>
               <v-col cols="12">
                 <v-switch
@@ -1333,11 +1333,11 @@ async function performFactoryReset() {
                   @click="downloadDebugLog"
                 >
                   <v-icon start>mdi-download</v-icon>
-                  Download Logs
+                  Download logs
                 </v-btn>
                 <v-btn variant="outlined" :loading="clearingLog" @click="clearDebugLog">
                   <v-icon start>mdi-delete</v-icon>
-                  Clear Logs
+                  Clear logs
                 </v-btn>
               </v-col>
             </v-row>
@@ -1346,12 +1346,12 @@ async function performFactoryReset() {
 
             <LastCrash />
 
-            <div class="text-subtitle-1 mb-4">Factory Reset</div>
+            <div class="text-subtitle-1 mb-4">Factory reset</div>
             <v-row>
               <v-col cols="12">
                 <v-btn color="error" variant="outlined" @click="showFactoryResetDialog = true">
                   <v-icon start>mdi-restore-alert</v-icon>
-                  Factory Reset Device
+                  Factory reset
                 </v-btn>
               </v-col>
             </v-row>
@@ -1381,7 +1381,7 @@ async function performFactoryReset() {
                 @click="saveSettings"
               >
                 <v-icon icon="mdi-content-save" start />
-                Save Settings
+                Save settings
               </v-btn>
             </span>
           </template>
@@ -1394,30 +1394,30 @@ async function performFactoryReset() {
       <v-card>
         <v-card-title class="text-h5 text-error">
           <v-icon icon="mdi-alert" class="mr-2" />
-          Confirm Factory Reset
+          Confirm factory reset
         </v-card-title>
         <v-card-text>
           <v-alert type="error" variant="tonal" class="mb-4">
             <div class="text-subtitle-2 mb-2">This action is irreversible!</div>
             <div class="text-body-2">
-              All device settings will be permanently erased, including:
+              All of the frame's settings will be permanently erased, including:
             </div>
             <ul class="mt-2">
               <li>WiFi credentials</li>
               <li>Image processing settings</li>
-              <li>Device configuration</li>
+              <li>Frame configuration</li>
               <li>All custom settings</li>
             </ul>
           </v-alert>
           <div class="text-body-1 mb-3">
-            The device will restart and return to factory defaults. Are you sure you want to
+            The frame will restart and return to factory defaults. Are you sure you want to
             continue?
           </div>
           <v-alert type="info" variant="tonal" density="compact">
             <div class="text-body-2">
-              <strong>After reset:</strong> The device will create a WiFi access point named
-              <strong>"PhotoFrame"</strong>. Connect to it from your device to restart the
-              provisioning process.
+              <strong>After reset:</strong> The frame will create a WiFi access point named
+              <strong>"PhotoFrame"</strong>. Connect to it from your phone or computer to restart
+              the provisioning process.
             </div>
           </v-alert>
         </v-card-text>
@@ -1425,7 +1425,7 @@ async function performFactoryReset() {
           <v-spacer />
           <v-btn variant="text" @click="showFactoryResetDialog = false">Cancel</v-btn>
           <v-btn color="error" variant="flat" :loading="resetting" @click="performFactoryReset">
-            Reset Device
+            Reset frame
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -1435,7 +1435,7 @@ async function performFactoryReset() {
       <v-card>
         <v-card-title>
           <v-icon icon="mdi-upload" class="mr-2" />
-          Import Config
+          Import settings
         </v-card-title>
         <v-card-text>
           <v-alert type="warning" variant="tonal" class="mb-4">
@@ -1447,7 +1447,7 @@ async function performFactoryReset() {
           <div v-if="importData" class="text-body-2">
             Sections to import:
             <ul class="mt-1 ml-4">
-              <li v-if="importData.config">Device settings</li>
+              <li v-if="importData.config">Frame settings</li>
               <li v-if="importData.processing">Processing settings</li>
               <li v-if="importData.palette">Palette calibration</li>
             </ul>

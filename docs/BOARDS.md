@@ -249,7 +249,7 @@ If your module does the reverse, condition the signal before using it.
    and PhotoFrame Server. Find it with a BLE scanner or `AT+MAC?`. Save
    and refresh the clients while the frame is online. On iOS, select the
    module on the phone too.
-4. Use **Enter Deep Sleep** to test. The generic board assumes external
+4. Use **Enter deep sleep** to test. The generic board assumes external
    power and stays awake automatically. Wake from a nearby client, verify
    Wi-Fi returns, then retest the physical buttons and any scheduled wake.
    Measure current while advertising before estimating battery life.

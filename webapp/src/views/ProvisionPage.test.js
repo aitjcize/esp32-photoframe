@@ -173,7 +173,7 @@ describe("ProvisionPage", () => {
   );
 
   it.each([
-    [textResponse("<h1>WiFi Connection Failed</h1>", 400), "WiFi Connection Failed. Please check"],
+    [textResponse("<h1>WiFi Connection Failed</h1>", 400), "WiFi connection failed. Please check"],
     [textResponse("Missing SSID", 400), "An error occurred. Please try again."],
     [new TypeError("Load failed"), "Error: Load failed"],
   ])("explains a failed save", async (answer, message) => {
@@ -189,9 +189,9 @@ describe("ProvisionPage", () => {
     await wrapper.vm.$nextTick();
     expect(wrapper.findComponent({ name: "WifiNetworkPicker" }).exists()).toBe(false);
     const labels = wrapper.findAll(".v-label").map((l) => l.text());
-    expect(labels).not.toContain("WiFi Password");
+    expect(labels).not.toContain("WiFi password");
     expect(wrapper.text()).not.toContain("Advanced network settings");
-    expect(wrapper.find("button[type=submit]").text()).toBe("Use Hotspot");
+    expect(wrapper.find("button[type=submit]").text()).toBe("Use hotspot");
 
     await submit(wrapper, { deviceName: "Den", ssid: "Home", password: "pw" });
     expect(Object.fromEntries(new URLSearchParams(fetch.to("POST /save")[0].body))).toEqual({

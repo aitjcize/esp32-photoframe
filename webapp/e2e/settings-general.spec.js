@@ -8,7 +8,7 @@ import {
   test,
 } from "./support/fixtures.js";
 
-const saveButton = (page) => page.getByRole("button", { name: "Save Settings" });
+const saveButton = (page) => page.getByRole("button", { name: "Save settings" });
 // The Network tab's WiFi card (#90)
 const wifiCard = (page) => page.locator(".wifi-settings");
 const openNetwork = (page) => openSettingsTab(page, "Network");
@@ -18,15 +18,15 @@ test.describe("settings: General", () => {
     const config = await frame.config();
     await openApp(page);
 
-    await expect(page.getByLabel("Device Name")).toHaveValue(config.device_name);
+    await expect(page.getByLabel("Frame name")).toHaveValue(config.device_name);
     await expect(page.getByText(`POSIX TZ rule: ${config.timezone}`)).toBeVisible();
-    await expect(page.getByLabel("Device Time")).toHaveValue(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+    await expect(page.getByLabel("Frame time")).toHaveValue(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
 
     await openNetwork(page);
     const wifi = wifiCard(page);
     await expect(wifi.getByText("Home WiFi")).toBeVisible();
     await expect(wifi.getByText(config.wifi_ssid, { exact: true })).toBeVisible();
-    await expect(page.getByLabel("NTP Server")).toHaveValue(config.ntp_server);
+    await expect(page.getByLabel("NTP server")).toHaveValue(config.ntp_server);
     await expect(page.getByLabel("Home Assistant URL")).toHaveValue(config.ha_url);
   });
 
@@ -36,7 +36,7 @@ test.describe("settings: General", () => {
     await openNetwork(page);
 
     const ntp = before.ntp_server === "time.google.com" ? "pool.ntp.org" : "time.google.com";
-    await page.getByLabel("NTP Server").fill(ntp);
+    await page.getByLabel("NTP server").fill(ntp);
     const patch = nextConfigPatch(page);
     try {
       await saveSettings(page);
@@ -57,7 +57,7 @@ test.describe("settings: General", () => {
 
   test("renames the frame @mock", async ({ page, mock }) => {
     await openApp(page);
-    await page.getByLabel("Device Name").fill("Hallway");
+    await page.getByLabel("Frame name").fill("Hallway");
     await saveSettings(page);
     await expect(page.getByText("Settings saved successfully")).toBeVisible();
     await expect(page).toHaveTitle("Hallway");
@@ -94,9 +94,9 @@ test.describe("settings: General", () => {
   test("syncs the clock from NTP and shows the frame's time @mock", async ({ page, mock }) => {
     await mock.patch({ time: { wallClock: "2031-01-02 03:04:05", timestamp: 1925089445 } });
     await openApp(page);
-    await page.locator(".v-field", { hasText: "Device Time" }).getByRole("button").click();
+    await page.locator(".v-field", { hasText: "Frame time" }).getByRole("button").click();
 
-    await expect(page.getByLabel("Device Time")).toHaveValue(/^2031-01-02 03:04:0\d$/);
+    await expect(page.getByLabel("Frame time")).toHaveValue(/^2031-01-02 03:04:0\d$/);
     expect(await mock.requests({ method: "POST", path: "/api/time/sync" })).toHaveLength(1);
   });
 
@@ -107,12 +107,12 @@ test.describe("settings: General", () => {
     expect(await mock.requests({ path: "/api/wifi/scan" })).toEqual([]);
 
     await wifiCard(page).getByRole("button", { name: "Change" }).click();
-    const picker = wifiCard(page).getByRole("combobox", { name: "WiFi Network Name (SSID)" });
+    const picker = wifiCard(page).getByRole("combobox", { name: "WiFi network name (SSID)" });
     await picker.click();
     await page.getByRole("option", { name: /^CafeOpen/ }).click();
     await expect(picker).toHaveValue("CafeOpen");
     // never filled in from the frame
-    await expect(wifiCard(page).getByLabel("WiFi Password")).toHaveValue("");
+    await expect(wifiCard(page).getByLabel("WiFi password")).toHaveValue("");
   });
 
   test("switches the frame to a standalone hotspot once confirmed (#90) @mock", async ({
@@ -123,7 +123,7 @@ test.describe("settings: General", () => {
     await openNetwork(page);
     await wifiCard(page).getByRole("button", { name: "Change" }).click();
     await wifiCard(page).getByRole("button", { name: "Hotspot", exact: true }).click();
-    await page.getByRole("button", { name: "Switch to Hotspot" }).click();
+    await page.getByRole("button", { name: "Switch to hotspot" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Switch" }).click();
     await expect(page.getByText("restarting in hotspot mode")).toBeVisible();
     await expect(page.getByText("mockhotspot2")).toBeVisible();
@@ -139,14 +139,14 @@ test.describe("settings: General", () => {
     await expect(card.getByText(/^PhotoFrame - /)).toBeVisible();
     await card.getByRole("button", { name: "Change" }).click();
     await card.getByRole("button", { name: "Home WiFi" }).click();
-    await card.getByRole("combobox", { name: "WiFi Network Name (SSID)" }).fill("HomeNet");
-    await card.getByLabel("WiFi Password").fill("wrong");
-    await card.getByRole("button", { name: "Switch to Home WiFi" }).click();
+    await card.getByRole("combobox", { name: "WiFi network name (SSID)" }).fill("HomeNet");
+    await card.getByLabel("WiFi password").fill("wrong");
+    await card.getByRole("button", { name: "Switch to home WiFi" }).click();
     await expect(card.getByText("Could not join that network.")).toBeVisible();
     expect((await mock.state()).config.wifi_mode).toBe("hotspot");
 
-    await card.getByLabel("WiFi Password").fill("hunter22");
-    await card.getByRole("button", { name: "Switch to Home WiFi" }).click();
+    await card.getByLabel("WiFi password").fill("hunter22");
+    await card.getByRole("button", { name: "Switch to home WiFi" }).click();
     await expect(card.getByText('Joined "HomeNet"')).toBeVisible();
     const { config } = await mock.state();
     expect(config.wifi_mode).toBe("sta");
@@ -166,10 +166,10 @@ test.describe("settings: General", () => {
   test("sets a static address @mock", async ({ page, mock }) => {
     await openApp(page);
     await openNetwork(page);
-    await selectOption(page, "IP Configuration", "Static IP");
-    await page.getByLabel("IP Address").fill("192.168.1.50");
+    await selectOption(page, "IP configuration", "Static");
+    await page.getByLabel("IP address").fill("192.168.1.50");
     await page.getByLabel("Gateway").fill("192.168.1.1");
-    await page.getByLabel("DNS Server").fill("1.1.1.1");
+    await page.getByLabel("DNS server").fill("1.1.1.1");
     await saveSettings(page);
 
     await expect(page.getByText("Settings saved successfully")).toBeVisible();
@@ -186,8 +186,8 @@ test.describe("settings: General", () => {
   test("shows the frame's reason when it refuses a value @mock", async ({ page, mock }) => {
     await openApp(page);
     await openNetwork(page);
-    await selectOption(page, "IP Configuration", "Static IP");
-    await page.getByLabel("IP Address").fill("192.168.1.300");
+    await selectOption(page, "IP configuration", "Static");
+    await page.getByLabel("IP address").fill("192.168.1.300");
     await page.getByLabel("Gateway").fill("192.168.1.1");
     await saveSettings(page);
 
@@ -218,29 +218,29 @@ test.describe("settings: device password @mock", () => {
   }) => {
     await openApp(page);
     await openNetwork(page);
-    await page.getByLabel("Require a password for this device's web interface").check();
+    await page.getByLabel("Password protection").check();
     await saveButton(page).click();
 
-    await expect(page.getByText("Enter a password to require one for this device")).toBeVisible();
+    await expect(page.getByText("Enter a password to require one for this frame")).toBeVisible();
     expect(await mock.requests({ method: "PATCH" })).toEqual([]);
   });
 
   test("a password over 63 bytes is refused in the browser", async ({ page, mock }) => {
     await openApp(page);
     await openNetwork(page);
-    await page.getByLabel("Require a password for this device's web interface").check();
+    await page.getByLabel("Password protection").check();
     // 16 characters, 64 bytes of UTF-8
     await page.getByLabel("Password", { exact: true }).fill("🔒".repeat(16));
     await saveButton(page).click();
 
-    await expect(page.getByText("Device password is too long (max 63 bytes)")).toBeVisible();
+    await expect(page.getByText("Frame password is too long (max 63 bytes)")).toBeVisible();
     expect(await mock.requests({ method: "PATCH" })).toEqual([]);
   });
 
   test("once set, the frame wants it on every request", async ({ page, mock, browser }) => {
     await openApp(page);
     await openNetwork(page);
-    await page.getByLabel("Require a password for this device's web interface").check();
+    await page.getByLabel("Password protection").check();
     await page.getByLabel("Password", { exact: true }).fill("s3cret");
     const patch = nextConfigPatch(page);
     await saveSettings(page);
@@ -262,7 +262,7 @@ test.describe("settings: device password @mock", () => {
     await expect(authed.getByLabel("Password (set — leave blank to keep)")).toBeVisible();
 
     // Turning it off again clears it on the frame
-    await authed.getByLabel("Require a password for this device's web interface").uncheck();
+    await authed.getByLabel("Password protection").uncheck();
     const cleared = nextConfigPatch(authed);
     await saveSettings(authed);
     expect(await cleared).toEqual({ http_password: "" });
@@ -277,8 +277,8 @@ test.describe("settings: WiFi network @mock @destructive", () => {
     await openNetwork(page);
     const card = wifiCard(page);
     await card.getByRole("button", { name: "Change" }).click();
-    await card.getByRole("combobox", { name: "WiFi Network Name (SSID)" }).fill("OfficeNet");
-    await card.getByLabel("WiFi Password").fill("office-pass");
+    await card.getByRole("combobox", { name: "WiFi network name (SSID)" }).fill("OfficeNet");
+    await card.getByLabel("WiFi password").fill("office-pass");
     const patch = nextConfigPatch(page);
     await card.getByRole("button", { name: "Connect" }).click();
 
@@ -294,11 +294,11 @@ test.describe("settings: WiFi network @mock @destructive", () => {
     await openNetwork(page);
     const card = wifiCard(page);
     await card.getByRole("button", { name: "Change" }).click();
-    await card.getByRole("combobox", { name: "WiFi Network Name (SSID)" }).fill("OfficeNet");
-    await card.getByLabel("WiFi Password").fill("wrong");
+    await card.getByRole("combobox", { name: "WiFi network name (SSID)" }).fill("OfficeNet");
+    await card.getByLabel("WiFi password").fill("wrong");
     await card.getByRole("button", { name: "Connect" }).click();
 
-    await expect(card.getByText("Device reverted to previous network")).toBeVisible({
+    await expect(card.getByText("The frame went back to its previous network")).toBeVisible({
       timeout: 15_000,
     });
     expect((await mock.state()).config.wifi_ssid).toBe("HomeNet");
@@ -366,7 +366,7 @@ test.describe("settings: a board built around one panel @mock", () => {
 
   test("asks nothing about the panel", async ({ page }) => {
     await openApp(page);
-    await expect(page.getByLabel("Display Orientation")).toBeVisible();
+    await expect(page.getByLabel("Orientation")).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Panel" })).toHaveCount(0);
   });
 });

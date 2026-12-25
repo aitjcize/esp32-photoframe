@@ -27,7 +27,7 @@ const ditherOptions = getDitherOptions();
 
 const toneModeOptions = [
   { title: "Contrast", value: "contrast" },
-  { title: "S-Curve", value: "scurve" },
+  { title: "S-curve", value: "scurve" },
 ];
 
 const colorMethodOptions = [
@@ -63,7 +63,7 @@ function updateParam(key, value) {
     <v-row>
       <v-col cols="12">
         <v-card variant="outlined" class="mb-6">
-          <v-card-subtitle class="pt-3"> Processing Preset </v-card-subtitle>
+          <v-card-subtitle class="pt-3"> Processing preset </v-card-subtitle>
           <v-card-text>
             <v-btn-toggle
               :model-value="preset"
@@ -90,7 +90,7 @@ function updateParam(key, value) {
           :items="scaleModeOptions"
           item-title="title"
           item-value="value"
-          label="Scale Mode"
+          label="Scale mode"
           variant="outlined"
           density="compact"
           @update:model-value="updateParam('scaleMode', $event)"
@@ -103,7 +103,7 @@ function updateParam(key, value) {
           :items="backgroundColorOptions"
           item-title="title"
           item-value="value"
-          label="Background Color"
+          label="Background"
           variant="outlined"
           density="compact"
           @update:model-value="updateParam('backgroundColor', $event)"
@@ -119,7 +119,7 @@ function updateParam(key, value) {
           :items="ditherOptions"
           item-title="title"
           item-value="value"
-          label="Dithering Algorithm"
+          label="Dithering algorithm"
           variant="outlined"
           density="compact"
           @update:model-value="updateParam('ditherAlgorithm', $event)"
@@ -132,7 +132,7 @@ function updateParam(key, value) {
           :items="colorMethodOptions"
           item-title="title"
           item-value="value"
-          label="Color Matching"
+          label="Color matching"
           variant="outlined"
           density="compact"
           @update:model-value="updateParam('colorMethod', $event)"
@@ -183,7 +183,7 @@ function updateParam(key, value) {
       <v-col cols="12" md="4">
         <v-checkbox
           :model-value="params.compressDynamicRange"
-          label="Compress Dynamic Range"
+          label="Compress dynamic range"
           hint="Map brightness to display's actual white point"
           persistent-hint
           color="primary"
@@ -201,7 +201,7 @@ function updateParam(key, value) {
           :items="toneModeOptions"
           item-title="title"
           item-value="value"
-          label="Tone Mapping"
+          label="Tone mapping"
           variant="outlined"
           density="compact"
           @update:model-value="updateParam('toneMode', $event)"
@@ -231,7 +231,7 @@ function updateParam(key, value) {
     <!-- S-Curve Controls -->
     <v-expand-transition>
       <v-card v-if="isScurveMode" variant="tonal" class="mt-4">
-        <v-card-subtitle class="pt-3"> S-Curve Parameters </v-card-subtitle>
+        <v-card-subtitle class="pt-3"> S-curve parameters </v-card-subtitle>
         <v-card-text>
           <v-row>
             <v-col cols="12" md="6">
@@ -257,7 +257,7 @@ function updateParam(key, value) {
                 :min="-1"
                 :max="1"
                 :step="0.01"
-                label="Shadow Boost"
+                label="Shadow boost"
                 thumb-label
                 color="primary"
                 @update:model-value="updateParam('shadowBoost', $event)"
@@ -274,7 +274,7 @@ function updateParam(key, value) {
                 :min="0.5"
                 :max="5"
                 :step="0.01"
-                label="Highlight Compress"
+                label="Highlight compress"
                 thumb-label
                 color="primary"
                 @update:model-value="updateParam('highlightCompress', $event)"

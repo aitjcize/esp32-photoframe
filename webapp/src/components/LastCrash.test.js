@@ -76,7 +76,7 @@ describe("LastCrash", () => {
     expect(wrapper.text()).toContain("Copied");
 
     await vi.advanceTimersByTimeAsync(3000);
-    expect(wrapper.text()).toContain("Copy Report");
+    expect(wrapper.text()).toContain("Copy report");
   });
 
   it("clears the record on the frame and hides", async () => {

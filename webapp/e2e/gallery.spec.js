@@ -40,10 +40,10 @@ test.describe("albums and gallery @mock", () => {
   });
 
   test("creates an album", async ({ page, mock }) => {
-    await page.getByRole("button", { name: "New Album" }).click();
+    await page.getByRole("button", { name: "New album" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("button", { name: "Create" })).toBeDisabled();
-    await dialog.getByLabel("Album Name").fill("  Family  ");
+    await dialog.getByLabel("Album name").fill("  Family  ");
     await dialog.getByRole("button", { name: "Create" }).click();
 
     await expect(dialog).toBeHidden();
@@ -58,13 +58,13 @@ test.describe("albums and gallery @mock", () => {
   ];
   for (const { name, why } of rejectedNames) {
     test(`keeps the dialog open when the frame refuses ${why}`, async ({ page }) => {
-      await page.getByRole("button", { name: "New Album" }).click();
+      await page.getByRole("button", { name: "New album" }).click();
       const dialog = page.getByRole("dialog");
-      await dialog.getByLabel("Album Name").fill(name);
+      await dialog.getByLabel("Album name").fill(name);
       await dialog.getByRole("button", { name: "Create" }).click();
 
       await expect(page.getByText("Could not create the album")).toBeVisible();
-      await expect(dialog.getByLabel("Album Name")).toHaveValue(name);
+      await expect(dialog.getByLabel("Album name")).toHaveValue(name);
     });
   }
 
@@ -109,8 +109,8 @@ test.describe("albums and gallery @mock", () => {
   test("shows a picture on the panel after confirming", async ({ page, mock }) => {
     await page.locator('img[alt="beach.png"]').click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("Display Image?");
-    await dialog.getByRole("button", { name: "Display" }).click();
+    await expect(dialog).toContainText("Show this image now?");
+    await dialog.getByRole("button", { name: "Show now" }).click();
 
     await expect
       .poll(async () => (await mock.state()).displayed)
@@ -121,7 +121,7 @@ test.describe("albums and gallery @mock", () => {
   test("says so when the panel is busy refreshing", async ({ page, mock }) => {
     await mock.patch({ displayBusy: true });
     await page.locator('img[alt="beach.png"]').click();
-    await page.getByRole("dialog").getByRole("button", { name: "Display" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Show now" }).click();
 
     await expect(page.getByText("Could not show the image on the display")).toBeVisible();
     expect((await mock.state()).displayed).toBeNull();
@@ -130,7 +130,7 @@ test.describe("albums and gallery @mock", () => {
   test("deletes a picture after confirming", async ({ page, mock }) => {
     await imageCard(page, "sunset.epdgz").getByRole("button", { name: "Delete image" }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("Delete Image?");
+    await expect(dialog).toContainText("Delete image?");
     await dialog.getByRole("button", { name: "Delete" }).click();
 
     await expect(page.locator('img[alt="sunset.epdgz"]')).toHaveCount(0);
@@ -151,7 +151,7 @@ test.describe("albums and gallery @mock", () => {
   test("moves a picture to another album", async ({ page, mock }) => {
     await imageCard(page, "beach.png").getByRole("button", { name: "Move to album" }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("Move to Album");
+    await expect(dialog).toContainText("Move to album");
     // only the other albums are offered
     await expect(dialog.getByRole("radio")).toHaveCount(1);
     await expect(dialog.getByRole("button", { name: "Move" })).toBeDisabled();

@@ -138,7 +138,7 @@ async function submitForm() {
     if (response.ok) {
       status.value = "success";
       const hostname = mdnsHostname(deviceName.value);
-      statusMessage.value = `Credentials saved! Device will restart in 3 seconds and attempt to connect to "${ssid.value}".`;
+      statusMessage.value = `Credentials saved! The frame will restart in 3 seconds and attempt to connect to "${ssid.value}".`;
 
       setTimeout(() => {
         statusMessage.value += `\n\nRestarting now... Close this page and reconnect to your WiFi network, then visit http://${hostname}.local`;
@@ -150,7 +150,7 @@ async function submitForm() {
       const text = await response.text();
       if (text.includes("Connection Failed") || text.includes("connect")) {
         statusMessage.value =
-          "WiFi Connection Failed. Please check your password and network name.";
+          "WiFi connection failed. Please check your password and network name.";
         if (wifiBands.value) statusMessage.value += ` Use a ${wifiBands.value} network.`;
       } else {
         statusMessage.value = "An error occurred. Please try again.";
@@ -168,7 +168,7 @@ async function submitForm() {
   <v-app>
     <v-main class="provision-main bg-grey-lighten-4">
       <v-card class="provision-card" elevation="12">
-        <v-card-title class="text-h6"> PhotoFrame Setup </v-card-title>
+        <v-card-title class="text-h6"> PhotoFrame setup </v-card-title>
 
         <v-card-subtitle class="mb-2"> Connect your PhotoFrame to WiFi </v-card-subtitle>
 
@@ -202,7 +202,7 @@ async function submitForm() {
           <v-text-field
             v-if="mode === 'sta'"
             v-model="password"
-            label="WiFi Password"
+            label="WiFi password"
             :type="showPassword ? 'text' : 'password'"
             variant="outlined"
             :disabled="loading"
@@ -223,7 +223,7 @@ async function submitForm() {
 
           <v-text-field
             v-model="deviceName"
-            label="Device Name"
+            label="Frame name"
             variant="outlined"
             :disabled="loading"
             hint="Used for mDNS hostname"
@@ -245,9 +245,9 @@ async function submitForm() {
                 v-model="ipMode"
                 :items="[
                   { title: 'Automatic (DHCP)', value: 'dhcp' },
-                  { title: 'Static IP', value: 'static' },
+                  { title: 'Static', value: 'static' },
                 ]"
-                label="IP Configuration"
+                label="IP configuration"
                 variant="outlined"
                 density="compact"
                 :disabled="loading"
@@ -257,7 +257,7 @@ async function submitForm() {
               <template v-if="ipMode === 'static'">
                 <v-text-field
                   v-model="staticIp"
-                  label="IP Address"
+                  label="IP address"
                   variant="outlined"
                   density="compact"
                   :disabled="loading"
@@ -285,7 +285,7 @@ async function submitForm() {
 
               <v-text-field
                 v-model="dnsServer"
-                label="DNS Server (optional)"
+                label="DNS server (optional)"
                 variant="outlined"
                 density="compact"
                 :disabled="loading"
@@ -301,7 +301,7 @@ async function submitForm() {
           </div>
 
           <v-btn type="submit" color="primary" size="large" block :loading="loading">
-            {{ mode === "sta" ? "Connect to WiFi" : "Use Hotspot" }}
+            {{ mode === "sta" ? "Connect to WiFi" : "Use hotspot" }}
           </v-btn>
         </v-form>
 

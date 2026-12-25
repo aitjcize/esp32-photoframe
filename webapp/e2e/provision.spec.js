@@ -13,7 +13,7 @@ test.describe("WiFi setup page @mock", () => {
     await Promise.all([scanned, info]);
   }
 
-  const ssidField = (page) => page.getByRole("combobox", { name: "WiFi Network Name (SSID)" });
+  const ssidField = (page) => page.getByRole("combobox", { name: "WiFi network name (SSID)" });
 
   async function chooseNetwork(page, name) {
     await ssidField(page).click();
@@ -36,9 +36,9 @@ test.describe("WiFi setup page @mock", () => {
   test("starts from the frame's current name", async ({ page, mock }) => {
     await mock.patch({ provision: { info: { device_name: "Kitchen" } } });
     await openSetup(page);
-    await expect(page.getByLabel("Device Name")).toHaveValue("Kitchen");
+    await expect(page.getByLabel("Frame name")).toHaveValue("Kitchen");
     // DHCP without a DNS override keeps the advanced section closed
-    await expect(page.getByLabel("DNS Server (optional)")).toHaveCount(0);
+    await expect(page.getByLabel("DNS server (optional)")).toHaveCount(0);
   });
 
   test("opens the advanced section for a static address", async ({ page, mock }) => {
@@ -53,17 +53,17 @@ test.describe("WiFi setup page @mock", () => {
       },
     });
     await openSetup(page);
-    await expect(page.getByLabel("IP Address")).toHaveValue("10.0.0.9");
+    await expect(page.getByLabel("IP address")).toHaveValue("10.0.0.9");
     await expect(page.getByLabel("Gateway")).toHaveValue("10.0.0.1");
-    await expect(page.getByLabel("DNS Server (optional)")).toHaveValue("10.0.0.2");
+    await expect(page.getByLabel("DNS server (optional)")).toHaveValue("10.0.0.2");
   });
 
   test("saves the network and says where to find the frame next", async ({ page, mock }) => {
     await page.clock.install();
     await openSetup(page);
     await chooseNetwork(page, "HomeNet");
-    await page.getByLabel("WiFi Password").fill("hunter22");
-    await page.getByLabel("Device Name").fill("Living Room");
+    await page.getByLabel("WiFi password").fill("hunter22");
+    await page.getByLabel("Frame name").fill("Living Room");
     await page.getByRole("button", { name: "Connect to WiFi" }).click();
 
     await expect(page.getByText('attempt to connect to "HomeNet"')).toBeVisible();
@@ -87,9 +87,9 @@ test.describe("WiFi setup page @mock", () => {
     await openSetup(page);
     await page.getByRole("button", { name: "Hotspot", exact: true }).click();
     await expect(ssidField(page)).toHaveCount(0);
-    await expect(page.getByLabel("WiFi Password")).toHaveCount(0);
-    await page.getByLabel("Device Name").fill("Booth");
-    await page.getByRole("button", { name: "Use Hotspot" }).click();
+    await expect(page.getByLabel("WiFi password")).toHaveCount(0);
+    await page.getByLabel("Frame name").fill("Booth");
+    await page.getByRole("button", { name: "Use hotspot" }).click();
 
     await expect(page.getByText("Hotspot mode set!")).toBeVisible();
     expect((await mock.state()).provision.saved).toEqual({
@@ -110,24 +110,24 @@ test.describe("WiFi setup page @mock", () => {
   test("a wrong password says the connection failed", async ({ page, mock }) => {
     await openSetup(page);
     await chooseNetwork(page, "HomeNet");
-    await page.getByLabel("WiFi Password").fill("nope");
+    await page.getByLabel("WiFi password").fill("nope");
     await page.getByRole("button", { name: "Connect to WiFi" }).click();
 
     await expect(
-      page.getByText("WiFi Connection Failed. Please check your password")
+      page.getByText("WiFi connection failed. Please check your password")
     ).toBeVisible();
     expect((await mock.state()).provision.saved).toBeNull();
     // the form can be used again
-    await expect(page.getByLabel("WiFi Password")).toBeEnabled();
+    await expect(page.getByLabel("WiFi password")).toBeEnabled();
   });
 
   test("a static address the frame cannot parse is an error", async ({ page, mock }) => {
     await openSetup(page);
     await chooseNetwork(page, "HomeNet");
-    await page.getByLabel("WiFi Password").fill("hunter22");
+    await page.getByLabel("WiFi password").fill("hunter22");
     await page.getByRole("button", { name: /Advanced network settings/ }).click();
-    await selectOption(page, "IP Configuration", "Static IP");
-    await page.getByLabel("IP Address").fill("10.0.0.300");
+    await selectOption(page, "IP configuration", "Static");
+    await page.getByLabel("IP address").fill("10.0.0.300");
     await page.getByLabel("Gateway").fill("10.0.0.1");
     await page.getByRole("button", { name: "Connect to WiFi" }).click();
 
@@ -161,10 +161,10 @@ test.describe("WiFi setup page @mock", () => {
 
     test("asks nothing about the panel: the web flasher chose it", async ({ page }) => {
       await openSetup(page);
-      await expect(page.getByLabel("Device Name")).toBeVisible();
+      await expect(page.getByLabel("Frame name")).toBeVisible();
       await expect(page.getByRole("combobox", { name: "Panel" })).toHaveCount(0);
       await chooseNetwork(page, "HomeNet");
-      await page.getByLabel("WiFi Password").fill("hunter22");
+      await page.getByLabel("WiFi password").fill("hunter22");
       const save = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/save"));
       await page.getByRole("button", { name: "Connect to WiFi" }).click();
       const sent = new URLSearchParams((await save).postData());

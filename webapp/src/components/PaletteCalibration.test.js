@@ -77,18 +77,18 @@ describe("PaletteCalibration", () => {
       "POST /api/calibration/display": { status: "success" },
       "POST /api/settings/palette": { success: true },
     });
-    await click(wrapper, "Start Calibration");
-    expect(heading(wrapper)).toBe("Step 1: Display Calibration Image");
+    await click(wrapper, "Start calibration");
+    expect(heading(wrapper)).toBe("Step 1: Display calibration image");
 
-    await click(wrapper, "Display Calibration Pattern");
-    expect(wrapper.text()).toContain("Calibration pattern displayed on device");
+    await click(wrapper, "Display calibration pattern");
+    expect(wrapper.text()).toContain("Calibration pattern displayed on the frame");
     await vi.advanceTimersByTimeAsync(1500);
-    expect(heading(wrapper)).toBe("Step 2: Take Photo");
+    expect(heading(wrapper)).toBe("Step 2: Take photo");
 
-    await click(wrapper, "Continue to Upload");
+    await click(wrapper, "Continue to upload");
     await uploadPhoto(wrapper);
     await vi.advanceTimersByTimeAsync(1000);
-    expect(heading(wrapper)).toBe("Step 4: Review & Save");
+    expect(heading(wrapper)).toBe("Step 4: Review & save");
     // the measured colours show in the preview as soon as the review opens
     await vi.advanceTimersByTimeAsync(0);
     expect(store.palette).toMatchObject(MEASURED);
@@ -96,21 +96,21 @@ describe("PaletteCalibration", () => {
     await editRedR(wrapper, "150");
     expect(store.palette.red).toEqual({ ...MEASURED.red, r: 150 });
 
-    await click(wrapper, "Save Calibration");
+    await click(wrapper, "Save calibration");
     expect(fetch.to("POST /api/settings/palette")[0].body).toEqual({
       ...MEASURED,
       red: { ...MEASURED.red, r: 150 },
     });
     await vi.advanceTimersByTimeAsync(1500);
-    expect(heading(wrapper)).toBe("Current Palette");
+    expect(heading(wrapper)).toBe("Current palette");
   });
 
   it("cancelling after review puts the previous palette back", async () => {
     const { wrapper, store } = await mounted();
     const before = JSON.parse(JSON.stringify(store.palette));
-    await click(wrapper, "Start Calibration");
-    await click(wrapper, "Skip (Already Displayed)");
-    await click(wrapper, "Continue to Upload");
+    await click(wrapper, "Start calibration");
+    await click(wrapper, "Skip (already displayed)");
+    await click(wrapper, "Continue to upload");
     await uploadPhoto(wrapper);
     await vi.advanceTimersByTimeAsync(1000);
     expect(store.palette).toMatchObject(MEASURED);
@@ -119,30 +119,30 @@ describe("PaletteCalibration", () => {
 
     await click(wrapper, "Cancel");
     expect(store.palette).toEqual(before);
-    expect(heading(wrapper)).toBe("Current Palette");
+    expect(heading(wrapper)).toBe("Current palette");
   });
 
   it("stays on the upload step when the colours do not look right", async () => {
     validation = { valid: false, message: "Color validation failed:\n• Red is not red enough." };
     const { wrapper } = await mounted();
-    await click(wrapper, "Start Calibration");
-    await click(wrapper, "Skip (Already Displayed)");
-    await click(wrapper, "Continue to Upload");
+    await click(wrapper, "Start calibration");
+    await click(wrapper, "Skip (already displayed)");
+    await click(wrapper, "Continue to upload");
     await uploadPhoto(wrapper);
     expect(wrapper.text()).toContain("Red is not red enough.");
-    expect(heading(wrapper)).toBe("Step 3: Crop & Upload Photo");
+    expect(heading(wrapper)).toBe("Step 3: Crop & upload photo");
   });
 
   it.each([
     [jsonResponse({ status: "error", message: "Panel busy" }, 500), "Error: Panel busy"],
     [textResponse("", 500), "Error: Failed to display calibration pattern"],
-    [new TypeError("Failed to fetch"), "Device not connected. Use 'Skip'"],
+    [new TypeError("Failed to fetch"), "Frame not connected. Use 'Skip'"],
   ])("explains why the pattern was not shown", async (answer, message) => {
     const { wrapper } = await mounted({ "POST /api/calibration/display": answer });
-    await click(wrapper, "Start Calibration");
-    await click(wrapper, "Display Calibration Pattern");
+    await click(wrapper, "Start calibration");
+    await click(wrapper, "Display calibration pattern");
     expect(wrapper.text()).toContain(message);
-    expect(heading(wrapper)).toBe("Step 1: Display Calibration Image");
+    expect(heading(wrapper)).toBe("Step 1: Display calibration image");
   });
 
   it("resets to the frame's defaults after confirming", async () => {
@@ -151,7 +151,7 @@ describe("PaletteCalibration", () => {
       "DELETE /api/settings/palette": { success: true },
       "GET /api/settings/palette": defaults,
     });
-    await click(wrapper, "Reset to Defaults");
+    await click(wrapper, "Reset to defaults");
     [...document.querySelectorAll(".v-dialog button")]
       .find((b) => b.textContent.trim() === "Reset")
       .click();
@@ -163,9 +163,9 @@ describe("PaletteCalibration", () => {
   it.each([
     [{ success: true }, "Palette saved successfully"],
     [textResponse("Invalid JSON", 400), "Error: Failed to save palette"],
-  ])("Save Palette reports %j", async (answer, message) => {
+  ])("Save palette reports %j", async (answer, message) => {
     const { wrapper } = await mounted({ "POST /api/settings/palette": answer });
-    await click(wrapper, "Save Palette");
+    await click(wrapper, "Save palette");
     expect(wrapper.text()).toContain(message);
   });
 });

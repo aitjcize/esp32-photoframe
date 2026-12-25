@@ -20,7 +20,7 @@ test.describe("settings: Processing", () => {
   test("a preset is saved to the frame and survives the round trip", async ({ page, frame }) => {
     const before = await frame.get("/api/settings/processing");
     await openApp(page);
-    await openSettingsTab(page, "Processing");
+    await openSettingsTab(page, "Image processing");
 
     const [title, expected] =
       before.toneMode === "scurve" && Math.abs(before.saturation - 1.6) < 1e-3
@@ -36,7 +36,7 @@ test.describe("settings: Processing", () => {
       }
       // Read back after a reload (float32 on the frame), it is still that preset
       await openApp(page);
-      await openSettingsTab(page, "Processing");
+      await openSettingsTab(page, "Image processing");
       await expect(presetButton(page, title)).toHaveClass(/v-btn--active/);
     } finally {
       await page.request.post("/api/settings/processing", { data: before });
@@ -45,7 +45,7 @@ test.describe("settings: Processing", () => {
 
   test("moving a slider makes the settings Custom @mock", async ({ page, mock }) => {
     await openApp(page);
-    await openSettingsTab(page, "Processing");
+    await openSettingsTab(page, "Image processing");
     await expect(presetButton(page, "Balanced (Default)")).toHaveClass(/v-btn--active/);
 
     const exposure = page.locator(".v-slider", { hasText: "Exposure" }).getByRole("slider");
@@ -62,12 +62,12 @@ test.describe("settings: Processing", () => {
     mock,
   }) => {
     await openApp(page);
-    await openSettingsTab(page, "Processing");
-    await expect(page.getByText("S-Curve Parameters")).toHaveCount(0);
-    await selectOption(page, "Tone Mapping", "S-Curve");
-    await expect(page.getByText("S-Curve Parameters")).toBeVisible();
-    await selectOption(page, "Scale Mode", "Fit (show entire photo)");
-    await selectOption(page, "Background Color", "Black");
+    await openSettingsTab(page, "Image processing");
+    await expect(page.getByText("S-curve parameters")).toHaveCount(0);
+    await selectOption(page, "Tone mapping", "S-curve");
+    await expect(page.getByText("S-curve parameters")).toBeVisible();
+    await selectOption(page, "Scale mode", "Fit (show entire photo)");
+    await selectOption(page, "Background", "Black");
     await saveSettings(page);
 
     await expect
@@ -81,7 +81,7 @@ test.describe("settings: Processing on a grayscale frame @mock", () => {
 
   test("hides saturation", async ({ page }) => {
     await openApp(page);
-    await openSettingsTab(page, "Processing");
+    await openSettingsTab(page, "Image processing");
     await expect(page.locator(".v-slider", { hasText: "Exposure" })).toBeVisible();
     await expect(page.locator(".v-slider", { hasText: "Saturation" })).toHaveCount(0);
   });
@@ -90,20 +90,20 @@ test.describe("settings: Processing on a grayscale frame @mock", () => {
   // preset as its defaults (processing_settings_get_defaults)
   test("a fresh frame starts on the Grayscale preset", async ({ page }) => {
     await openApp(page);
-    await openSettingsTab(page, "Processing");
+    await openSettingsTab(page, "Image processing");
     await expect(presetButton(page, "Grayscale")).toHaveClass(/v-btn--active/);
   });
 });
 
-test.describe("settings: AI Generation", () => {
+test.describe("settings: AI generation", () => {
   test("API keys round-trip", async ({ page, frame }) => {
     const before = await frame.config();
     await openApp(page);
-    await openSettingsTab(page, "AI Generation");
-    await expect(page.getByLabel("OpenAI API Key")).toHaveValue(before.openai_api_key);
+    await openSettingsTab(page, "AI generation");
+    await expect(page.getByLabel("OpenAI API key")).toHaveValue(before.openai_api_key);
 
-    await page.getByLabel("OpenAI API Key").fill("sk-e2e-test");
-    await page.getByLabel("Google Gemini API Key").fill("g-e2e-test");
+    await page.getByLabel("OpenAI API key").fill("sk-e2e-test");
+    await page.getByLabel("Google Gemini API key").fill("g-e2e-test");
     const patch = nextConfigPatch(page);
     try {
       await saveSettings(page);
@@ -125,8 +125,8 @@ test.describe("generating a picture with AI @mock", () => {
   test("without a key it sends the user to the AI tab", async ({ page }) => {
     await openApp(page);
     await page.getByRole("button", { name: "Generate with AI" }).click();
-    await expect(page.getByText("Please configure an API Key")).toBeVisible();
-    await expect(page.getByRole("tab", { name: "AI Generation" })).toHaveAttribute(
+    await expect(page.getByText("Please configure an API key")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "AI generation" })).toHaveAttribute(
       "aria-selected",
       "true"
     );

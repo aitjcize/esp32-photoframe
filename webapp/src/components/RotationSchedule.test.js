@@ -144,7 +144,7 @@ describe("RotationSchedule", () => {
   it("warns past the frame's seven rules and stops offering more", async () => {
     const eight = Array.from({ length: 8 }, (_, h) => `0 ${h} *`);
     const w = mounted(eight);
-    expect(w.text()).toContain("This uses 8 rules, but the device supports at most 7");
+    expect(w.text()).toContain("This uses 8 rules, but the frame supports at most 7");
     const add = w.findAll("button").find((b) => b.text() === "Add schedule");
     expect(add.attributes("disabled")).toBeDefined();
 
@@ -325,7 +325,7 @@ describe("RotationSchedule", () => {
       trust,
     });
     await w.find('[data-testid="schedule-row"]').trigger("click");
-    expect(dialogText()).toContain("Certificate Pinned");
+    expect(dialogText()).toContain("Certificate pinned");
     await click("Trust certificate");
     await vi.waitFor(() => expect(dialogText()).toContain("Certificate pinned."));
     expect(trust).toHaveBeenCalledWith("https://srv:8443/image");
@@ -333,12 +333,12 @@ describe("RotationSchedule", () => {
     // Another server: no pin, and an unsaved URL must be saved first
     state(w).draft.url = "https://other/image";
     await nextTick();
-    expect(dialogText()).not.toContain("Certificate Pinned");
+    expect(dialogText()).not.toContain("Certificate pinned");
     expect(dialogText()).toContain("Save the URL first.");
     expect(bodyButton("Trust certificate").disabled).toBe(true);
     state(w).draft.url = "https://nas.lan/other";
     await nextTick();
-    expect(dialogText()).toContain("Certificate Pinned");
+    expect(dialogText()).toContain("Certificate pinned");
   });
 
   it("says that a short name does not use Tailscale, on frames that have it", async () => {

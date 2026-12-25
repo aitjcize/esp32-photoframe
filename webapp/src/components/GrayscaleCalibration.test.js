@@ -68,7 +68,7 @@ describe("GrayscaleCalibration", () => {
       "POST /api/settings/palette": { success: true },
     });
     await gamma.setValue("1.23456");
-    await button(wrapper, "Save Calibration").trigger("click");
+    await button(wrapper, "Save calibration").trigger("click");
     await vi.advanceTimersByTimeAsync(0);
     expect(fetch.to("POST /api/settings/palette")[0].body).toMatchObject({
       black_y: 0.009,
@@ -79,8 +79,8 @@ describe("GrayscaleCalibration", () => {
   });
 
   it.each([
-    ["Save Calibration", "POST /api/settings/palette", "Failed to save calibration"],
-    ["Show Step Wedge", "POST /api/calibration/display", "Failed to display step wedge"],
+    ["Save calibration", "POST /api/settings/palette", "Failed to save calibration"],
+    ["Show step wedge", "POST /api/calibration/display", "Failed to display step wedge"],
   ])("%s reports a refusal", async (name, route, message) => {
     const { wrapper } = await mounted({ [route]: textResponse("", 500) });
     await button(wrapper, name).trigger("click");

@@ -75,7 +75,7 @@ describe("AlbumGallery", () => {
   it("keeps the new-album dialog open with a hint when the frame refuses", async () => {
     mounted({ "POST /api/albums": textResponse("Invalid album name", 400) });
     await flushPromises();
-    buttonNamed("New Album").click();
+    buttonNamed("New album").click();
     await flushPromises();
     const input = document.querySelector(".v-dialog input");
     input.value = "a/b";
@@ -92,7 +92,7 @@ describe("AlbumGallery", () => {
     await flushPromises();
     await wrapper.find(".image-card .cursor-pointer").trigger("click");
     await flushPromises();
-    buttonNamed("Display").click();
+    buttonNamed("Show now").click();
     await flushPromises();
     expect(document.body.textContent).toContain("Could not show the image on the display");
   });
@@ -198,7 +198,7 @@ describe("AlbumGallery", () => {
       await flushPromises();
       await wrapper.findComponent({ name: "VImg" }).trigger("click");
       expect(wrapper.text()).toContain("1 selected");
-      expect(document.body.textContent).not.toContain("Display Image?");
+      expect(document.body.textContent).not.toContain("Show this image now?");
       store.selectAlbum("Default");
       await flushPromises();
       expect(wrapper.text()).not.toContain("selected");

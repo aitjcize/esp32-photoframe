@@ -43,7 +43,7 @@ describe("WifiModeCard on a frame on WiFi", () => {
     expect(wrapper.text()).toContain("Home WiFi");
     expect(wrapper.text()).toContain("Dynosaur");
     expect(fetch.to("GET /api/wifi/scan")).toHaveLength(0);
-    expect(button(wrapper, "Switch to Hotspot")).toBeUndefined();
+    expect(button(wrapper, "Switch to hotspot")).toBeUndefined();
 
     await changeTo(wrapper, setup, "sta");
     await vi.advanceTimersByTimeAsync(0);
@@ -85,7 +85,7 @@ describe("WifiModeCard on a frame on WiFi", () => {
       },
     });
     await changeTo(wrapper, setup, "hotspot");
-    await button(wrapper, "Switch to Hotspot").trigger("click");
+    await button(wrapper, "Switch to hotspot").trigger("click");
     expect(setup.confirming).toBe(true);
     expect(fetch.to("POST /api/wifi/mode")).toHaveLength(0);
 
@@ -97,7 +97,7 @@ describe("WifiModeCard on a frame on WiFi", () => {
     expect(wrapper.text()).toContain("PhotoFrame - 15790");
     expect(wrapper.text()).toContain("3dv53jnpkpwx");
     expect(wrapper.find("img.hotspot-qr").attributes("src")).toMatch(/^data:image\/gif;/);
-    expect(button(wrapper, "Switch to Hotspot").attributes("disabled")).toBeDefined();
+    expect(button(wrapper, "Switch to hotspot").attributes("disabled")).toBeDefined();
     // Restarting into the hotspot: nothing more to change here
     expect(setup.restarting).toBe(true);
   });
@@ -126,11 +126,11 @@ describe("WifiModeCard on a hotspot frame", () => {
       "POST /api/wifi/mode": { status: "success", restart: true },
     });
     await changeTo(wrapper, setup, "sta");
-    expect(button(wrapper, "Switch to Home WiFi").attributes("disabled")).toBeDefined();
+    expect(button(wrapper, "Switch to home WiFi").attributes("disabled")).toBeDefined();
     setup.ssid = "Home";
     setup.password = "secret";
     await wrapper.vm.$nextTick();
-    await button(wrapper, "Switch to Home WiFi").trigger("click");
+    await button(wrapper, "Switch to home WiFi").trigger("click");
     await vi.advanceTimersByTimeAsync(0);
     expect(fetch.to("POST /api/wifi/mode")[0].body).toEqual({
       mode: "sta",
@@ -182,6 +182,6 @@ describe("WifiModeCard on a hotspot frame", () => {
     expect(wrapper.text()).toContain("Could not join that network.");
     expect(setup.state).toBe("error");
     // Another try is allowed
-    expect(button(wrapper, "Switch to Home WiFi").attributes("disabled")).toBeUndefined();
+    expect(button(wrapper, "Switch to home WiFi").attributes("disabled")).toBeUndefined();
   });
 });

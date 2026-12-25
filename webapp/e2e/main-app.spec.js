@@ -6,11 +6,11 @@ test.describe("main app", () => {
     await openApp(page);
 
     await expect(page.locator("footer")).toContainText(`${info.project_name} ${info.version}`);
-    await expect(page.getByText("Firmware Update (OTA)")).toBeVisible();
+    await expect(page.getByText("Firmware", { exact: true })).toBeVisible();
     // The OTA card replaces its placeholder with the running version
     await expect(page.getByText("Loading...", { exact: true })).toHaveCount(0);
     const hasStorage = info.sdcard_inserted || info.has_flash_storage;
-    await expect(page.getByText("Albums & Gallery")).toBeVisible({ visible: hasStorage });
+    await expect(page.getByText("Albums & gallery")).toBeVisible({ visible: hasStorage });
   });
 
   test("names the tab and header after the device @mock", async ({ page, frame }) => {
@@ -37,7 +37,7 @@ test.describe("main app", () => {
       {
         name: "no battery on USB power",
         battery: { battery_connected: false, battery_level: 0, charging: false },
-        text: /No Battery/,
+        text: /No battery/,
       },
     ];
     for (const { name, battery, text, absent } of cases) {
@@ -66,11 +66,11 @@ test.describe("main app", () => {
   test("sleep asks first and only sleeps when confirmed @mock", async ({ page, mock }) => {
     await openApp(page);
 
-    await page.getByTitle("Enter Deep Sleep").click();
+    await page.getByTitle("Enter deep sleep").click();
     await page.getByRole("button", { name: "Cancel" }).click();
     expect((await mock.state()).sleeps).toBe(0);
 
-    await page.getByTitle("Enter Deep Sleep").click();
+    await page.getByTitle("Enter deep sleep").click();
     await page.getByRole("button", { name: "Sleep", exact: true }).click();
     await expect.poll(async () => (await mock.state()).sleeps).toBe(1);
   });
@@ -78,18 +78,18 @@ test.describe("main app", () => {
   test("tells the user which button wakes a sleeping frame @mock", async ({ page, mock }) => {
     await page.clock.install();
     await openApp(page);
-    await expect(page.getByText("Device is asleep")).toHaveCount(0);
+    await expect(page.getByText("The frame is asleep")).toHaveCount(0);
 
     await mock.patch({ asleep: true });
     // The next keep-alive ping (every 30 s) goes unanswered
     await page.clock.fastForward(31_000);
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("Device is asleep");
+    await expect(dialog).toContainText("The frame is asleep");
     await expect(dialog).toContainText("Press the Green Button");
 
     await mock.patch({ asleep: false });
     await dialog.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByText("Device is asleep")).toHaveCount(0);
+    await expect(page.getByText("The frame is asleep")).toHaveCount(0);
   });
 
   test("keeps the frame awake while the page is open @mock", async ({ page, mock }) => {
@@ -107,8 +107,8 @@ test.describe("board without storage @mock", () => {
   test("asks for an SD card and offers display-only uploads", async ({ page, mock }) => {
     await openApp(page);
 
-    await expect(page.getByText("SD Card Not Detected")).toBeVisible();
-    await expect(page.getByText("Albums & Gallery")).toHaveCount(0);
+    await expect(page.getByText("SD card not detected")).toBeVisible();
+    await expect(page.getByText("Albums & gallery")).toHaveCount(0);
     // Without storage the frame is never asked for albums
     expect(await mock.requests({ path: "/api/albums" })).toEqual([]);
   });
@@ -120,8 +120,8 @@ test.describe("board with flash storage @mock", () => {
   test("shows the gallery and how full the storage is", async ({ page }) => {
     await openApp(page);
 
-    await expect(page.getByText("Albums & Gallery")).toBeVisible();
-    await expect(page.getByText("SD Card Not Detected")).toHaveCount(0);
+    await expect(page.getByText("Albums & gallery")).toBeVisible();
+    await expect(page.getByText("SD card not detected")).toHaveCount(0);
     await expect(page.getByText("512.0 MB / 4096.0 MB")).toBeVisible();
     await expect(page.getByText("13%", { exact: true })).toBeVisible();
   });

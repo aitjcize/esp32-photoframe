@@ -48,7 +48,7 @@ test.describe("upload to an album @mock", () => {
   }) => {
     await choosePhoto(page);
     // Choosing a photo opens the processing controls
-    await expect(page.getByRole("tab", { name: "Processing" })).toHaveAttribute(
+    await expect(page.getByRole("tab", { name: "Image processing" })).toHaveAttribute(
       "aria-selected",
       "true"
     );
@@ -99,7 +99,7 @@ test.describe("upload to an album @mock", () => {
     mock,
   }) => {
     await choosePhoto(page);
-    await page.getByRole("button", { name: "Display", exact: true }).click();
+    await page.getByRole("button", { name: "Show now", exact: true }).click();
 
     await expect.poll(async () => (await mock.state()).displayed?.source).toBe("direct");
     const state = await mock.state();
@@ -162,8 +162,8 @@ test.describe("upload to an album @mock", () => {
     await page.setViewportSize({ width: 1500, height: 900 });
     await choosePhoto(page);
     await page.getByTitle("Wide edit — controls beside the preview").click();
-    await expect(page.locator(".edit-controls")).toContainText("Processing Preset");
-    await openSettingsTab(page, "Processing");
+    await expect(page.locator(".edit-controls")).toContainText("Processing preset");
+    await openSettingsTab(page, "Image processing");
     await expect(page.getByText("Processing controls are shown next to the preview")).toBeVisible();
 
     // remembered by this browser
@@ -184,7 +184,7 @@ test.describe("upload to an album @mock", () => {
 
     // wide again: the remembered choice applies
     await page.setViewportSize({ width: 1500, height: 900 });
-    await expect(page.locator(".edit-controls")).toContainText("Processing Preset");
+    await expect(page.locator(".edit-controls")).toContainText("Processing preset");
   });
 });
 
@@ -217,7 +217,7 @@ test.describe("display-only board @mock", () => {
     await openApp(page);
     await choosePhoto(page);
     await expect(page.getByRole("combobox", { name: "Album" })).toHaveCount(0);
-    await page.getByRole("button", { name: "Display", exact: true }).click();
+    await page.getByRole("button", { name: "Show now", exact: true }).click();
 
     await expect(page.getByText("Click or drag image to upload")).toBeVisible();
     expect((await mock.state()).displayed.source).toBe("direct");

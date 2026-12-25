@@ -15,7 +15,7 @@ function toggleWideEdit() {
 }
 
 // In wide-edit mode the processing controls render next to the preview (as well
-// as in Settings > Processing); both bind the same store, so these mirror the
+// as in Settings > Image processing); both bind the same store, so these mirror the
 // handlers there.
 function onParamsUpdate(newParams) {
   Object.assign(settingsStore.params, newParams);
@@ -354,7 +354,7 @@ function openAiDialog() {
   const googleKey = settingsStore.deviceSettings.aiCredentials.googleApiKey;
 
   if (!openaiKey && !googleKey) {
-    showMessage("Please configure an API Key in Settings > AI Generation first.", "error");
+    showMessage("Please configure an API key in Settings > AI generation first.", "error");
     settingsStore.activeSettingsTab = "ai";
     return;
   }
@@ -401,7 +401,7 @@ async function generateAiImage() {
 
       if (!response.ok) {
         const errorText = await response.text();
-        throw new Error(`API Error: ${response.status} - ${errorText}`);
+        throw new Error(`API error: ${response.status} - ${errorText}`);
       }
 
       const data = await response.json();
@@ -458,7 +458,7 @@ async function generateAiImage() {
 
       if (!response.ok) {
         const errorText = await response.text();
-        throw new Error(`API Error: ${response.status} - ${errorText}`);
+        throw new Error(`API error: ${response.status} - ${errorText}`);
       }
 
       const data = await response.json();
@@ -492,7 +492,7 @@ async function generateAiImage() {
   <v-card class="mt-4" :class="{ 'wide-edit-card': wideEditOn && showPreview }">
     <v-card-title class="d-flex align-center">
       <v-icon icon="mdi-upload" class="mr-2" />
-      Upload Image
+      Upload image
       <v-spacer />
       <v-btn
         v-if="showPreview && wideEditFits"
@@ -612,11 +612,11 @@ async function generateAiImage() {
         @click="uploadImage('display')"
       >
         <v-icon icon="mdi-monitor" start />
-        Display
+        Show now
       </v-btn>
       <v-btn color="primary" :loading="uploading" @click="uploadImage('upload')">
         <v-icon :icon="canSaveToAlbum ? 'mdi-upload' : 'mdi-monitor'" start />
-        {{ canSaveToAlbum ? "Upload" : "Display" }}
+        {{ canSaveToAlbum ? "Upload" : "Show now" }}
       </v-btn>
     </v-card-actions>
 
@@ -626,7 +626,7 @@ async function generateAiImage() {
     <!-- AI Input Dialog -->
     <v-dialog v-model="showAiDialog" max-width="500">
       <v-card>
-        <v-card-title>Generate Image</v-card-title>
+        <v-card-title>Generate image</v-card-title>
         <v-card-text>
           <v-select
             v-model="aiProvider"
@@ -666,7 +666,7 @@ async function generateAiImage() {
     <!-- Format Storage Confirmation Dialog -->
     <v-dialog v-model="showFormatConfirm" max-width="400">
       <v-card>
-        <v-card-title>Format Storage</v-card-title>
+        <v-card-title>Format storage</v-card-title>
         <v-card-text>
           This will erase all images
           {{ appStore.systemInfo.sdcard_inserted ? "on the SD card" : "on internal storage" }}. This

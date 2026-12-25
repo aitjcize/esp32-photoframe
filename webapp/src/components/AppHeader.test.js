@@ -27,7 +27,7 @@ describe("AppHeader", () => {
     [{ connected: true, level: 15 }, "15%", "bg-error"],
     [{ connected: true, level: 35 }, "35%", "bg-warning"],
     [{ connected: true, level: 80 }, "80%", "bg-success"],
-    [{ connected: false, level: 0 }, "No Battery", "bg-grey-darken-1"],
+    [{ connected: false, level: 0 }, "No battery", "bg-grey-darken-1"],
   ])("battery %j reads %s in %s", async (battery, text, color) => {
     const { wrapper } = mounted(battery);
     await flushPromises();

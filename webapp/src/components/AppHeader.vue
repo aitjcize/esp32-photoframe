@@ -58,7 +58,7 @@ function getBatteryColor(level) {
       </v-btn>
 
       <!-- Sleep Button -->
-      <v-btn icon class="mr-2" title="Enter Deep Sleep" @click="sleepDialog = true">
+      <v-btn icon class="mr-2" title="Enter deep sleep" @click="sleepDialog = true">
         <v-icon>mdi-sleep</v-icon>
       </v-btn>
 
@@ -75,7 +75,7 @@ function getBatteryColor(level) {
       </v-chip>
       <v-chip v-else variant="flat" color="grey-darken-1" class="mr-2 text-white">
         <v-icon icon="mdi-power-plug-off" start />
-        No Battery
+        No battery
       </v-chip>
     </template>
   </v-app-bar>
@@ -83,9 +83,9 @@ function getBatteryColor(level) {
   <!-- Sleep Confirmation Dialog -->
   <v-dialog v-model="sleepDialog" max-width="400">
     <v-card>
-      <v-card-title>Enter Deep Sleep?</v-card-title>
+      <v-card-title>Enter deep sleep?</v-card-title>
       <v-card-text>
-        The device will enter deep sleep mode and stop responding until woken up.
+        The frame will enter deep sleep and stop responding until woken up.
       </v-card-text>
       <v-card-actions>
         <v-spacer />

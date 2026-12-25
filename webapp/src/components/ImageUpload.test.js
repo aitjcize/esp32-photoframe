@@ -175,7 +175,7 @@ describe("uploading", () => {
   it("Display sends it to the panel and keeps the editor open", async () => {
     const { wrapper, fetch } = await mounted();
     await choosePhoto(wrapper);
-    await button(wrapper, "Display").trigger("click");
+    await button(wrapper, "Show now").trigger("click");
     await vi.advanceTimersByTimeAsync(0);
     expect(fetch.to("POST /api/display-image")).toHaveLength(1);
     expect(fetch.to("POST /api/upload")).toHaveLength(0);
@@ -186,7 +186,7 @@ describe("uploading", () => {
     const { wrapper, fetch } = await mounted({}, { ...STORAGE, sdcard_inserted: false });
     await choosePhoto(wrapper);
     expect(button(wrapper, "Upload")).toBeUndefined();
-    await button(wrapper, "Display").trigger("click");
+    await button(wrapper, "Show now").trigger("click");
     await vi.advanceTimersByTimeAsync(0);
     expect(fetch.to("POST /api/display-image")).toHaveLength(1);
     expect(wrapper.find(".image-processing").exists()).toBe(false);
@@ -261,7 +261,7 @@ describe("AI generation", () => {
   it("sends a user without keys to the AI tab", async () => {
     const { wrapper, settings } = await mounted();
     await button(wrapper, "Generate with AI").trigger("click");
-    expect(snackbar()).toContain("Please configure an API Key");
+    expect(snackbar()).toContain("Please configure an API key");
     expect(settings.activeSettingsTab).toBe("ai");
   });
 
@@ -292,7 +292,7 @@ describe("AI generation", () => {
 
   it.each([
     [{ data: [{}] }, "Invalid response from AI API: missing image data"],
-    [jsonResponse({ error: "quota" }, 429), 'API Error: 429 - {"error":"quota"}'],
+    [jsonResponse({ error: "quota" }, 429), 'API error: 429 - {"error":"quota"}'],
   ])("explains an OpenAI answer it cannot use", async (answer, message) => {
     await generate({ "POST /v1/images/generations": answer }, { openaiApiKey: "sk" });
     expect(snackbar()).toContain(`Generation failed: ${message}`);

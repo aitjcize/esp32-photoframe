@@ -106,7 +106,7 @@ async function displayCalibration() {
     <p class="text-body-2 mb-4">
       Keeping <strong>black luminance at 0</strong> renders shadows as pure black for a punchier,
       higher-contrast result. Raising it toward your panel's real black makes the on-screen preview
-      match what the panel actually shows (WYSIWYG). Use <strong>Show Step Wedge</strong> to display
+      match what the panel actually shows (WYSIWYG). Use <strong>Show step wedge</strong> to display
       all {{ appStore.grayLevels }} raw gray levels on the panel, then adjust
       <strong>gamma</strong> until the panel's mid-tones match the preview (the ends won't move;
       gamma only reshapes the middle).
@@ -157,11 +157,11 @@ async function displayCalibration() {
     <div class="d-flex mt-4" style="gap: 8px">
       <v-btn color="primary" :loading="saving" @click="save">
         <v-icon icon="mdi-content-save" start />
-        Save Calibration
+        Save calibration
       </v-btn>
       <v-btn variant="outlined" :loading="displaying" @click="displayCalibration">
         <v-icon icon="mdi-gradient-horizontal" start />
-        Show Step Wedge
+        Show step wedge
       </v-btn>
     </div>
 

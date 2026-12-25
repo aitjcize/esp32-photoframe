@@ -1,6 +1,6 @@
 import { expect, nextConfigPatch, openApp, test } from "./support/fixtures.js";
 
-const otaCard = (page) => page.locator(".v-card", { hasText: "Firmware Update (OTA)" });
+const otaCard = (page) => page.locator(".v-card", { hasText: "Firmware" });
 const version = (card, label) =>
   card.locator(".v-list-item", { hasText: label }).locator(".v-list-item-subtitle");
 
@@ -9,8 +9,8 @@ test.describe("firmware update card", () => {
     const status = await frame.get("/api/ota/status");
     expect(status.device_id).toBe((await frame.get("/api/system-info")).device_id);
     await openApp(page);
-    await expect(version(otaCard(page), "Current Version")).toHaveText(status.current_version);
-    await expect(version(otaCard(page), "Latest Version")).toHaveText(status.latest_version || "-");
+    await expect(version(otaCard(page), "Current version")).toHaveText(status.current_version);
+    await expect(version(otaCard(page), "Latest version")).toHaveText(status.latest_version || "-");
   });
 
   test("a check that finds nothing says so and offers no install @mock", async ({ page, mock }) => {
@@ -18,7 +18,7 @@ test.describe("firmware update card", () => {
     const card = otaCard(page);
     await card.getByRole("button", { name: "Check" }).click();
 
-    await expect(version(card, "Latest Version")).toHaveText("2.21.0");
+    await expect(version(card, "Latest version")).toHaveText("2.21.0");
     await expect(card.getByText("You're running the latest version.")).toBeVisible();
     await expect(card.getByRole("button", { name: "Install" })).toHaveCount(0);
     expect(await mock.requests({ method: "POST", path: "/api/ota/check" })).toHaveLength(1);
@@ -33,17 +33,17 @@ test.describe("firmware update card", () => {
     const card = otaCard(page);
     const check = card.getByRole("button", { name: "Check" });
     await check.click();
-    await expect(version(card, "Latest Version")).toHaveText("2.22.0");
+    await expect(version(card, "Latest version")).toHaveText("2.22.0");
     await card.getByText("Dev", { exact: true }).click();
     await expect(card.getByRole("button", { name: "Install" })).toHaveCount(0);
     await page.reload();
     await expect(card.getByRole("radio", { name: "Dev" })).toBeChecked();
     await check.click();
-    await expect(version(card, "Latest Version")).toHaveText("dev-012abcd");
+    await expect(version(card, "Latest version")).toHaveText("dev-012abcd");
     await card.getByText("Stable", { exact: true }).click();
-    await expect(version(card, "Latest Version")).toHaveText("-");
+    await expect(version(card, "Latest version")).toHaveText("-");
     await check.click();
-    await expect(version(card, "Latest Version")).toHaveText("2.22.0");
+    await expect(version(card, "Latest version")).toHaveText("2.22.0");
     expect((await mock.state()).otaInstalls).toBe(0);
   });
 
@@ -73,12 +73,12 @@ test.describe("firmware update card", () => {
     const card = otaCard(page);
     await card.getByRole("button", { name: "Check" }).click();
     await expect(card.getByText("Update available: 2.22.0")).toBeVisible();
-    await expect(version(card, "Latest Version")).toHaveText("2.22.0");
+    await expect(version(card, "Latest version")).toHaveText("2.22.0");
 
     await card.getByRole("button", { name: "Install" }).click();
     await expect(card.getByText("Downloading firmware...")).toBeVisible();
     await expect(card.getByText("50%")).toBeVisible();
-    await expect(card.getByText("Update successful! Device will reboot...")).toBeVisible({
+    await expect(card.getByText("Update successful! The frame will restart...")).toBeVisible({
       timeout: 10_000,
     });
     expect((await mock.state()).otaInstalls).toBe(1);
@@ -111,7 +111,7 @@ test.describe("firmware update card", () => {
       buffer: image,
     });
     await card.getByRole("button", { name: "Install file" }).click();
-    await expect(card.getByText("Update successful! Device will reboot...")).toBeVisible();
+    await expect(card.getByText("Update successful! The frame will restart...")).toBeVisible();
     expect((await mock.state()).otaUploads).toBe(1);
   });
 
@@ -127,7 +127,7 @@ test.describe("firmware update card", () => {
     });
     await openApp(page);
     const card = otaCard(page);
-    await expect(version(card, "Current Version")).toHaveText("2.21.0");
+    await expect(version(card, "Current version")).toHaveText("2.21.0");
     for (const failed of ["2.22.0", "dev-abcdef0"]) {
       await expect(card).toContainText(
         "Firmware " + failed + " didn't start properly. The frame won't install it automatically."

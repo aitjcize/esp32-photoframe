@@ -64,7 +64,7 @@ async function clearCrash() {
 
 <template>
   <div v-if="crash">
-    <div class="text-subtitle-1 mb-4">Last Crash</div>
+    <div class="text-subtitle-1 mb-4">Last crash</div>
     <div class="text-body-2 mb-1"><strong>Detected:</strong> {{ detected }}</div>
     <div class="text-body-2 mb-1"><strong>Firmware:</strong> {{ firmware }}</div>
     <div class="text-body-2 mb-3"><strong>Reason:</strong> {{ crash.reason }}</div>
@@ -74,7 +74,7 @@ async function clearCrash() {
     </div>
     <v-btn variant="outlined" class="mr-2" @click="copyReport">
       <v-icon start>{{ copyState === "copied" ? "mdi-check" : "mdi-content-copy" }}</v-icon>
-      {{ copyState === "copied" ? "Copied" : "Copy Report" }}
+      {{ copyState === "copied" ? "Copied" : "Copy report" }}
     </v-btn>
     <v-btn variant="outlined" :loading="clearing" @click="clearCrash">
       <v-icon start>mdi-delete</v-icon>

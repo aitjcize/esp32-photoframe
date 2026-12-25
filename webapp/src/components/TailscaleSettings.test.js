@@ -61,7 +61,7 @@ it("only links to the Tailscale login host", async () => {
 
 it.each([
   ["Disable Tailscale", "disable"],
-  ["Forget identity", "forget"],
+  ["Forget this tailnet", "forget"],
 ])("confirms %s before restarting", async (label, action) => {
   const request = await mount({ state: "connected", can_forget: true });
   await button(label).trigger("click");
@@ -80,7 +80,7 @@ it("can retry a failed erase and reports storage errors", async () => {
     jsonResponse({ error: "Storage full" }, 500)
   );
   expect(button("Enable Tailscale")).toBeUndefined();
-  await button("Forget identity").trigger("click");
+  await button("Forget this tailnet").trigger("click");
   await button("Confirm and restart").trigger("click");
   await vi.advanceTimersByTimeAsync(0);
   expect(wrapper.text()).toContain("Storage full");

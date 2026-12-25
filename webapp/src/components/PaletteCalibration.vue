@@ -58,7 +58,7 @@ function cancelCalibration() {
 
 async function displayCalibrationPattern() {
   loading.value = true;
-  statusMessage.value = "Displaying calibration pattern on device...";
+  statusMessage.value = "Displaying calibration pattern on the frame...";
   statusType.value = "info";
 
   try {
@@ -67,7 +67,7 @@ async function displayCalibrationPattern() {
     });
 
     if (response.ok) {
-      statusMessage.value = "Calibration pattern displayed on device";
+      statusMessage.value = "Calibration pattern displayed on the frame";
       statusType.value = "success";
       setTimeout(() => {
         calibrationStep.value = 2;
@@ -80,7 +80,7 @@ async function displayCalibrationPattern() {
   } catch (error) {
     if (error.message.includes("Failed to fetch") || error.message.includes("NetworkError")) {
       statusMessage.value =
-        "Device not connected. Use 'Skip' if pattern is already displayed, or connect to your device.";
+        "Frame not connected. Use 'Skip' if pattern is already displayed, or connect to your frame.";
     } else {
       statusMessage.value = `Error: ${error.message}`;
     }
@@ -261,7 +261,7 @@ async function savePalette() {
   <div>
     <v-dialog v-model="showResetDialog" max-width="400">
       <v-card>
-        <v-card-title>Reset Palette?</v-card-title>
+        <v-card-title>Reset palette?</v-card-title>
         <v-card-text> Reset color palette to default values? </v-card-text>
         <v-card-actions>
           <v-spacer />
@@ -278,7 +278,7 @@ async function savePalette() {
 
     <!-- Current Palette Display -->
     <div v-if="calibrationStep === 0">
-      <h3 class="text-subtitle-1 mb-4">Current Palette</h3>
+      <h3 class="text-subtitle-1 mb-4">Current palette</h3>
 
       <v-row>
         <v-col v-for="name in colorNames" :key="name" cols="6" md="4" lg="2">
@@ -334,14 +334,14 @@ async function savePalette() {
       <div class="d-flex mt-4" style="gap: 8px">
         <v-btn color="primary" :loading="loading" @click="startCalibration">
           <v-icon icon="mdi-camera" start />
-          Start Calibration
+          Start calibration
         </v-btn>
         <v-btn variant="outlined" :loading="loading" @click="savePalette">
           <v-icon icon="mdi-content-save" start />
-          Save Palette
+          Save palette
         </v-btn>
         <v-btn variant="text" color="error" :loading="loading" @click="resetPalette">
-          Reset to Defaults
+          Reset to defaults
         </v-btn>
       </div>
     </div>
@@ -351,9 +351,9 @@ async function savePalette() {
       <v-card-text>
         <!-- Step 1: Display Pattern -->
         <div v-if="calibrationStep === 1">
-          <h3 class="text-h6 mb-4">Step 1: Display Calibration Image</h3>
+          <h3 class="text-h6 mb-4">Step 1: Display calibration image</h3>
           <p class="mb-4">
-            Click the button below to display the calibration pattern on your device. The pattern
+            Click the button below to display the calibration pattern on your frame. The pattern
             shows 6 color boxes.
           </p>
 
@@ -363,16 +363,16 @@ async function savePalette() {
 
           <div class="d-flex" style="gap: 8px">
             <v-btn color="primary" :loading="loading" @click="displayCalibrationPattern">
-              Display Calibration Pattern
+              Display calibration pattern
             </v-btn>
-            <v-btn variant="outlined" @click="skipToPhotoStep"> Skip (Already Displayed) </v-btn>
+            <v-btn variant="outlined" @click="skipToPhotoStep"> Skip (already displayed) </v-btn>
             <v-btn variant="text" @click="cancelCalibration"> Cancel </v-btn>
           </div>
         </div>
 
         <!-- Step 2: Take Photo -->
         <div v-if="calibrationStep === 2">
-          <h3 class="text-h6 mb-4">Step 2: Take Photo</h3>
+          <h3 class="text-h6 mb-4">Step 2: Take photo</h3>
           <p class="mb-4">Take a photo of your display showing the calibration pattern.</p>
 
           <v-alert type="warning" variant="tonal" class="mb-4">
@@ -386,7 +386,7 @@ async function savePalette() {
           </v-alert>
 
           <v-card variant="outlined" class="mb-4 pa-3">
-            <p class="text-subtitle-2 mb-2">Example Photo:</p>
+            <p class="text-subtitle-2 mb-2">Example photo:</p>
             <img
               :src="'/measurement_sample.jpg'"
               alt="Sample calibration photo"
@@ -399,14 +399,14 @@ async function savePalette() {
           </v-card>
 
           <div class="d-flex" style="gap: 8px">
-            <v-btn color="primary" @click="proceedToUpload"> Continue to Upload </v-btn>
+            <v-btn color="primary" @click="proceedToUpload"> Continue to upload </v-btn>
             <v-btn variant="text" @click="cancelCalibration"> Cancel </v-btn>
           </div>
         </div>
 
         <!-- Step 3: Upload Photo -->
         <div v-if="calibrationStep === 3">
-          <h3 class="text-h6 mb-4">Step 3: Crop & Upload Photo</h3>
+          <h3 class="text-h6 mb-4">Step 3: Crop & upload photo</h3>
           <p class="mb-4">
             Crop the photo to show only the display area (remove bezels and surroundings), then
             upload it.
@@ -438,7 +438,7 @@ async function savePalette() {
 
         <!-- Step 4: Review & Save -->
         <div v-if="calibrationStep === 4">
-          <h3 class="text-h6 mb-4">Step 4: Review & Save</h3>
+          <h3 class="text-h6 mb-4">Step 4: Review & save</h3>
           <p class="mb-4">
             Review the extracted colors below. You can manually adjust values if needed.
           </p>
@@ -496,7 +496,7 @@ async function savePalette() {
 
           <div class="d-flex mt-4" style="gap: 8px">
             <v-btn color="primary" :loading="loading" @click="saveCalibration">
-              Save Calibration
+              Save calibration
             </v-btn>
             <v-btn variant="text" @click="cancelCalibration"> Cancel </v-btn>
           </div>

@@ -25,7 +25,7 @@ export const useSettingsStore = defineStore("settings", () => {
   // Processing parameters
   const params = ref(getDefaultParams());
 
-  // Device settings (UI representation)
+  // Frame settings (UI representation)
   const deviceSettings = ref({
     // General
     deviceName: "PhotoFrame",
@@ -316,10 +316,10 @@ export const useSettingsStore = defineStore("settings", () => {
       // is being switched on, and saving would silently leave it off.
       return httpAuthWasEnabled
         ? { value: undefined }
-        : { error: "Enter a password to require one for this device" };
+        : { error: "Enter a password to require one for this frame" };
     }
     if (new TextEncoder().encode(httpPassword).length > HTTP_PASSWORD_MAX_BYTES) {
-      return { error: `Device password is too long (max ${HTTP_PASSWORD_MAX_BYTES} bytes)` };
+      return { error: `Frame password is too long (max ${HTTP_PASSWORD_MAX_BYTES} bytes)` };
     }
     return { value: httpPassword };
   }
@@ -470,7 +470,7 @@ export const useSettingsStore = defineStore("settings", () => {
     if (wifiChanging && changedFields.http_password) {
       return {
         success: false,
-        message: "Change WiFi and the device password in separate saves",
+        message: "Change WiFi and the frame password in separate saves",
       };
     }
 
@@ -563,7 +563,7 @@ export const useSettingsStore = defineStore("settings", () => {
             return {
               success: false,
               message:
-                "Failed to connect to new WiFi network. Device reverted to previous network.",
+                "Failed to connect to new WiFi network. The frame went back to its previous network.",
             };
           }
         }
@@ -577,7 +577,7 @@ export const useSettingsStore = defineStore("settings", () => {
     // If we get here, device didn't come back online
     return {
       success: false,
-      message: "WiFi changed but device did not reconnect. Please check your network settings.",
+      message: "WiFi changed, but the frame did not reconnect. Please check your network settings.",
     };
   }
 
@@ -721,7 +721,7 @@ export const useSettingsStore = defineStore("settings", () => {
         return {
           success: true,
           message:
-            "Factory reset successful. Device is restarting... Connect to the 'PhotoFrame' WiFi network to reconfigure.",
+            "Factory reset successful. The frame is restarting... Connect to the 'PhotoFrame' WiFi network to reconfigure.",
         };
       } else {
         return { success: false, message: "Failed to perform factory reset" };
