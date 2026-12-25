@@ -103,6 +103,7 @@ Get device system information.
   "height": 480,
   "display_type": "spectra6",
   "image_accept": "application/x-epdgz, image/png;q=0.9, image/jpeg;q=0.8, image/bmp;q=0.5",
+  "tailscale_supported": true,
   "panel": "7in3_spectra6",
   "panels": [
     {
@@ -154,6 +155,11 @@ takes, as an `Accept` header would, EPDGZ first: a server pushing pictures to
 the frame picks one from it. It is the `Accept` the frame sends when it
 fetches a picture ([Request Headers](#request-headers)). Firmware before
 v2.26.0 omits it.
+
+`tailscale_supported` is `true` on a board that can join a tailnet by itself
+(ESP32-S3 boards and the Bloomin8 Gen 2), and says nothing about whether it is
+on: ask [`GET /api/tailscale`](#get-apitailscale). Other boards, and firmware
+before Tailscale support, omit it.
 
 `reset_reason` is why the chip last reset: `deepsleep` for a scheduled or
 button wake, `poweron`, `software` (a restart), `panic`, `task_wdt`,
