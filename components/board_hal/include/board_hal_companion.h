@@ -45,7 +45,8 @@ const char *board_hal_get_bt_wake_mac(void);
 void board_hal_set_bt_wake_name(const char *name);
 
 // Have the companion cut the power, and restore it after `wake_seconds`
-// (0: only a key does). Call after board_hal_prepare_for_sleep().
+// (0: only a key does). With a flat battery it stays off until it is charged or
+// a key is pressed. Call after board_hal_prepare_for_sleep().
 //
 // @return only if the power stayed on
 esp_err_t board_hal_power_off(uint32_t wake_seconds);

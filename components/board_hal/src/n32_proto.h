@@ -51,6 +51,19 @@ bool n32_line_push(n32_line_t *line, char c);
 // @return false while it has no reading yet
 bool eta9002_decode(const uint8_t regs[4], int *percent, int *millivolts);
 
+// Too little charge left for another scheduled wake. The N32 powers the frame
+// on again by itself once it is above this.
+//
+// @param percent -1 if unknown, which is not flat
+bool n32_battery_flat(int percent, bool external_power);
+
+// Write the vendor firmware's charging limits to the ETA69631. The N32 never
+// does, and a battery that ran out resets them.
+//
+// @return false if a transfer failed or another chip answered
+bool eta69631_setup(bool (*read)(uint8_t reg, uint8_t *value),
+                    bool (*write)(uint8_t reg, uint8_t value));
+
 // ETA69631 charger (BQ25601 register layout), status register 0x08
 bool eta69631_power_good(uint8_t status);
 bool eta69631_charging(uint8_t status);

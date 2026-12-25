@@ -2,6 +2,7 @@
 // charger registers
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -121,6 +122,94 @@ TEST(Eta9002, HasNoReadingWhileStartingUp)
     const uint8_t zero[4] = {}, ones[4] = {0xFF, 0xFF, 0xFF, 0xFF};
     EXPECT_FALSE(eta9002_decode(zero, &percent, &mv));
     EXPECT_FALSE(eta9002_decode(ones, &percent, &mv));
+}
+
+TEST(N32Proto, StaysOffOnlyWithAFlatUnpluggedBattery)
+{
+    EXPECT_TRUE(n32_battery_flat(5, false));
+    EXPECT_TRUE(n32_battery_flat(0, false));
+    EXPECT_FALSE(n32_battery_flat(6, false));
+    EXPECT_FALSE(n32_battery_flat(3, true));
+    EXPECT_FALSE(n32_battery_flat(-1, false));
+}
+
+namespace
+{
+uint8_t s_charger_regs[16];
+std::vector<int> s_charger_writes;
+int s_charger_dead_reg;
+
+bool charger_read(uint8_t reg, uint8_t *value)
+{
+    *value = s_charger_regs[reg];
+    return reg != s_charger_dead_reg;
+}
+
+bool charger_write(uint8_t reg, uint8_t value)
+{
+    s_charger_writes.push_back(reg);
+    s_charger_regs[reg] = value;
+    return true;
+}
+
+class Eta69631Setup : public testing::Test
+{
+   protected:
+    void SetUp() override
+    {
+        std::fill(std::begin(s_charger_regs), std::end(s_charger_regs), 0);
+        s_charger_regs[0x0B] = 0x3D;
+        s_charger_writes.clear();
+        s_charger_dead_reg = -1;
+    }
+};
+}  // namespace
+
+TEST_F(Eta69631Setup, WritesTheVendorsLimits)
+{
+    s_charger_regs[0x01] = 0x0A;
+    s_charger_regs[0x04] = 0x43;
+    s_charger_regs[0x05] = 0x9F;
+    s_charger_regs[0x0D] = 0x81;
+    ASSERT_TRUE(eta69631_setup(charger_read, charger_write));
+    EXPECT_EQ(s_charger_regs[0x01], 0x5A);
+    EXPECT_EQ(s_charger_regs[0x02], 0x64);  // 2000 mA
+    EXPECT_EQ(s_charger_regs[0x03], 0x04);  // 100 mA
+    EXPECT_EQ(s_charger_regs[0x04], 0x73);  // 4.35 V, the low bits kept
+    EXPECT_EQ(s_charger_regs[0x05], 0x8F);
+    EXPECT_EQ(s_charger_regs[0x0A], 0x03);
+    EXPECT_EQ(s_charger_regs[0x0D], 0x01);
+    // The watchdog goes first, or it could undo what follows
+    EXPECT_EQ(s_charger_writes[0], 0x01);
+    EXPECT_EQ(s_charger_writes[1], 0x05);
+}
+
+TEST_F(Eta69631Setup, LeavesWhatIsAlreadySetAlone)
+{
+    ASSERT_TRUE(eta69631_setup(charger_read, charger_write));
+    s_charger_regs[0x01] &= ~0x40;  // clears itself
+    s_charger_writes.clear();
+    ASSERT_TRUE(eta69631_setup(charger_read, charger_write));
+    EXPECT_EQ(s_charger_writes, std::vector<int>{0x01});
+}
+
+TEST_F(Eta69631Setup, NeverWritesToAnotherChip)
+{
+    for (int part : {0x00, 0x15, 0x39, 0x7D, 0xFF}) {
+        s_charger_regs[0x0B] = part;
+        EXPECT_FALSE(eta69631_setup(charger_read, charger_write)) << part;
+    }
+    s_charger_regs[0x0B] = 0x3D;
+    s_charger_dead_reg = 0x0B;
+    EXPECT_FALSE(eta69631_setup(charger_read, charger_write));
+    EXPECT_TRUE(s_charger_writes.empty());
+}
+
+TEST_F(Eta69631Setup, StopsAtAFailedTransfer)
+{
+    s_charger_dead_reg = 0x05;
+    EXPECT_FALSE(eta69631_setup(charger_read, charger_write));
+    EXPECT_EQ(s_charger_writes, std::vector<int>{0x01});
 }
 
 TEST(Eta69631, SeparatesChargingFromPowered)

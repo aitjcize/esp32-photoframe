@@ -132,6 +132,43 @@ bool eta9002_decode(const uint8_t regs[4], int *percent, int *millivolts)
     return true;
 }
 
+bool n32_battery_flat(int percent, bool external_power)
+{
+    return percent >= 0 && percent <= 5 && !external_power;
+}
+
+bool eta69631_setup(bool (*read)(uint8_t reg, uint8_t *value),
+                    bool (*write)(uint8_t reg, uint8_t value))
+{
+    static const struct {
+        uint8_t reg, mask, value;
+    } settings[] = {
+        {0x01, 0x40, 0x40},                       // restart the watchdog
+        {0x05, 0x30, 0x00},                       // then turn it off: it resets the rest
+        {0x04, 0xFC, ((4350 - 4070) / 10) << 2},  // full at 4.35 V: a high-voltage cell
+        {0x0D, 0x80, 0x00},                       // no extra step on that voltage
+        {0x02, 0xFF, 2000 / 20},                  // charge at 2 A
+        {0x03, 0x0F, (100 - 20) / 20},            // done below 100 mA
+        {0x01, 0x10, 0x10},                       // charging on
+        {0x0A, 0x03, 0x03},                       // no interrupts for input limits
+    };
+    uint8_t part;
+    if (!read(0x0B, &part) || (part & 0x7C) != 0x3C) {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(settings) / sizeof(settings[0]); i++) {
+        uint8_t old;
+        if (!read(settings[i].reg, &old)) {
+            return false;
+        }
+        uint8_t value = (old & ~settings[i].mask) | settings[i].value;
+        if (value != old && !write(settings[i].reg, value)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool eta69631_power_good(uint8_t status)
 {
     return status & 0x04;

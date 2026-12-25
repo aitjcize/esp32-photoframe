@@ -76,6 +76,12 @@ The I²C bus carries an ETA9002 fuel gauge (`0x24`) and an ETA69631 charger
 (`0x6B`, BQ25601 register layout). The N32 reads them while the C5 is off, so
 release both pins before powering off.
 
+The N32 never writes to the charger. The vendor's C5 app sets it at every
+start, and so does PhotoFrame: full at 4.35 V, 2 A, done below 100 mA, charging
+on, watchdog off. Without that, a charger that lost power with the battery
+would go back to its own defaults. `REG04` counts 10 mV steps from 4.07 V and
+`REG02` 20 mA steps, unlike the BQ25601.
+
 ### Panel sequence [from firmware]
 
 The init commands match Gen 1 except that `0xA5` goes to the left controller
@@ -94,6 +100,7 @@ omit the `#`.
 | `AT+SETCRON,<seconds>#` | `AT=SETCRON=OK` | alarm that many seconds from now, 0 clears it |
 | `AT+GETCRON?#` | `AT=GETCRON,<seconds>#` | seconds left, 0 once fired |
 | `AT+POWEROFF#` | `AT=POWEROFF=OK` | cuts the C5's power about 1.5 s later |
+| `AT+SHUTDOWN#` | `AT=POWEROFF=OK` | the same, then wakes it with `lowbatt_recover` once the battery is above 5% |
 
 - `AT+BTMAC?#` answers `AT=BTMAC,<12 hex digits>#`, the address of the N32's
   radio. While the C5 is off, writing `01` then `00` to characteristic `F001`
@@ -110,6 +117,13 @@ omit the `#`.
   WiFi is set up, so the app can offer and wake a frame that fell asleep
   during setup, then `Frame 1A2B3`.
 - `AT+SETTIME` is acknowledged but stores nothing. The N32 has no wall clock.
+- The N32 wakes the C5 once at 10% (`lowpower`) and once at 5% (`lowbatt`), and
+  not again until the battery is above 10% or on external power.
+- After `AT+SHUTDOWN#` the N32 ignores its alarm until something else wakes
+  the C5; the button and Bluetooth still do. At 5% on battery the vendor's app
+  clears the alarm and sends it, and so does PhotoFrame.
+- The vendor's app has nothing to switch off before `AT+POWEROFF#`: the N32
+  cuts the power of everything the C5 runs.
 - GETBOOT keeps its answer across a C5 software restart.
 - No timeout was found that powers off a C5 that stays silent.
 
@@ -277,5 +291,4 @@ own backup; the vendor's firmware is not ours to distribute.
   factory-flash sequence, to document the vendor's intended production path.
 - Test the `bloomin8_133_gen2` target on a frame: panel, power-off current,
   key and alarm wakes, and how far the N32's alarm drifts.
-- What the N32 expects after it wakes the C5 for `lowbatt` or `lowpower`. The
-  target goes straight back to sleep.
+- Check on a frame that it stays off at 5% and comes back once charged.

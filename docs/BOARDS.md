@@ -209,7 +209,8 @@ never feed this build to the vendor updater.
   of internal flash. Use a card of your own and keep the factory one with your
   backup: the frame adds its albums to the card, and can format it.
 - **Battery** — read from the gauge and charger, so any charger counts as
-  external power.
+  external power. At 5% the frame stops waking on schedule until it is charged,
+  as with the factory firmware. The power button and Bluetooth still wake it.
 - **Bluetooth** — setup works over the ESP32-C5's own radio. The N32's radio
   wakes the frame from ESP Frame, PhotoFrame Server and Home Assistant with no
   wiring or settings. It cannot be turned off.

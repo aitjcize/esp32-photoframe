@@ -35,6 +35,8 @@ static const char *TAG = "board_hal_bloomin8_133_gen2";
 // The gauge can take 200 ms to answer after power-up
 #define GAUGE_ATTEMPTS 8
 #define GAUGE_RETRY_MS 25
+// It can briefly read 0 % after power-up
+#define FLAT_CONFIRM_MS 1000
 #define SD_POWER_UP_MS 500
 
 static SemaphoreHandle_t s_i2c_mutex;
@@ -259,6 +261,26 @@ static bool read_gauge(int *percent, int *millivolts)
     return false;
 }
 
+static bool charger_read(uint8_t reg, uint8_t *value)
+{
+    return i2c_read(&s_charger, reg, value, 1);
+}
+
+static bool charger_write(uint8_t reg, uint8_t value)
+{
+    const uint8_t data[] = {reg, value};
+    xSemaphoreTake(s_i2c_mutex, portMAX_DELAY);
+    bool ok =
+        s_charger && i2c_master_transmit(s_charger, data, sizeof(data), I2C_TIMEOUT_MS) == ESP_OK;
+    xSemaphoreGive(s_i2c_mutex);
+    return ok;
+}
+
+static bool battery_flat(void)
+{
+    return n32_battery_flat(board_hal_get_battery_percent(), board_hal_is_usb_connected());
+}
+
 // CS low, or it would feed the unpowered card
 static void sdcard_power_off(void)
 {
@@ -322,6 +344,8 @@ esp_err_t board_hal_init(void)
 
     if (i2c_open() != ESP_OK) {
         ESP_LOGW(TAG, "Battery gauge and charger unavailable");
+    } else if (!eta69631_setup(charger_read, charger_write)) {
+        ESP_LOGW(TAG, "Charger not set up");
     }
     ESP_ERROR_CHECK(n32_init());
 
@@ -418,6 +442,17 @@ esp_err_t board_hal_power_off(uint32_t wake_seconds)
     // only what it sends can wake the chip
     esp_sleep_enable_ext1_wakeup_io(1ULL << BOARD_HAL_N32_RX_PIN, ESP_EXT1_WAKEUP_ANY_LOW);
 
+    // More scheduled wakes would drain a flat battery to its cut-off
+    bool flat = battery_flat();
+    if (flat) {
+        vTaskDelay(pdMS_TO_TICKS(FLAT_CONFIRM_MS));
+        flat = battery_flat();
+    }
+    if (flat) {
+        ESP_LOGW(TAG, "Battery flat: staying off until it is charged");
+        wake_seconds = 0;
+    }
+
     char command[32];
     snprintf(command, sizeof(command), "AT+SETCRON,%lu#", (unsigned long) wake_seconds);
     n32_msg_t reply;
@@ -428,7 +463,8 @@ esp_err_t board_hal_power_off(uint32_t wake_seconds)
     }
 
     i2c_release();
-    if (!n32_request("AT+POWEROFF#", N32_POWER_OFF, &reply)) {
+    // After SHUTDOWN the N32 ignores the alarm and waits for the charge to come back
+    if (!n32_request(flat ? "AT+SHUTDOWN#" : "AT+POWEROFF#", N32_POWER_OFF, &reply)) {
         ESP_LOGE(TAG, "N32 did not cut the power");
         return ESP_ERR_TIMEOUT;
     }
