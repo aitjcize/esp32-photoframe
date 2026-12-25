@@ -153,7 +153,7 @@ test.describe("settings: Maintenance", () => {
   test("saves the debug logging switch @mock", async ({ page, mock }) => {
     await openApp(page);
     await openSettingsTab(page, "Maintenance");
-    await page.getByLabel("Save console logs to storage").check();
+    await page.getByLabel("Keep a log").check();
     await expect(page.getByText("Serial console output is mirrored")).toBeVisible();
     await saveSettings(page);
     expect((await mock.state()).config.debug_log_enabled).toBe(true);

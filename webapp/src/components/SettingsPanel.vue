@@ -1309,7 +1309,7 @@ async function performFactoryReset() {
               <v-col cols="12">
                 <v-switch
                   v-model="settingsStore.deviceSettings.debugLogEnabled"
-                  label="Save console logs to storage"
+                  label="Keep a log"
                   color="primary"
                   hide-details
                   class="mb-2"
