@@ -197,8 +197,8 @@ test.describe("settings: General", () => {
 
   test("orientation and rotation are saved together @mock", async ({ page, mock }) => {
     await openApp(page);
-    await selectOption(page, "Display Orientation", "Portrait (480×800)");
-    await selectOption(page, "Display Rotation (deg)", "0°");
+    await selectOption(page, "Orientation", "Portrait (480×800)");
+    await page.getByLabel("Upside down").click();
     const patch = nextConfigPatch(page);
     await saveSettings(page);
 

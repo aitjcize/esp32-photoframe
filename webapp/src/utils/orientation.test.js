@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { IDENTITY, rotated, mirrored, isIdentity, orientedSize } from "./orientation.js";
+import {
+  IDENTITY,
+  rotated,
+  mirrored,
+  isIdentity,
+  orientedSize,
+  usualRotationOf,
+} from "./orientation.js";
 
 // A picture as rows of cells, with the two things the buttons promise to do
 // to it on screen, and what orientCanvas draws for a transform (a clockwise
@@ -74,4 +81,10 @@ describe("orientation", () => {
     expect(orientedSize(300, 200, 180)).toEqual({ width: 300, height: 200 });
     expect(orientedSize(300, 200, 270)).toEqual({ width: 200, height: 300 });
   });
+});
+
+it("knows the board whose picture is turned as it is meant to hang", () => {
+  expect(usualRotationOf("waveshare_photopainter_73")).toBe(180);
+  expect(usualRotationOf("seeedstudio_reterminal_e1002")).toBe(0);
+  expect(usualRotationOf(undefined)).toBe(0);
 });

@@ -11,6 +11,7 @@ import PanelSelect from "./PanelSelect.vue";
 import TailscaleSettings from "./TailscaleSettings.vue";
 import WifiModeCard from "./WifiModeCard.vue";
 import { isValidCron } from "../utils/cron";
+import { usualRotationOf } from "../utils/orientation";
 import { TIMEZONES } from "../data/timezones";
 import {
   APPROXIMATE_ZONES,
@@ -267,10 +268,16 @@ const orientationOptions = computed(() => {
 // 90/270 would swap the panel's logical dimensions, which the streaming
 // pipeline and dimensionless .epdgz payloads can't represent; portrait
 // mounting is handled by the orientation setting instead
-const rotationOptions = [
-  { title: "0°", value: 0 },
-  { title: "180°", value: 180 },
-];
+// How the board turns its picture when it hangs as it is meant to
+const usualRotation = computed(() => usualRotationOf(appStore.systemInfo.board_name));
+const upsideDown = computed({
+  get: () => settingsStore.deviceSettings.displayRotationDeg !== usualRotation.value,
+  set: (on) => {
+    settingsStore.deviceSettings.displayRotationDeg = on
+      ? 180 - usualRotation.value
+      : usualRotation.value;
+  },
+});
 
 const rotationModeOptions = computed(() => {
   // A standalone hotspot has no network to fetch an image from
@@ -663,14 +670,13 @@ async function performFactoryReset() {
                 />
               </v-col>
               <v-col cols="12" md="6">
-                <v-select
-                  v-model="settingsStore.deviceSettings.displayRotationDeg"
-                  :items="rotationOptions"
-                  item-title="title"
-                  item-value="value"
-                  label="Display Rotation (deg)"
-                  variant="outlined"
-                  hide-details
+                <v-switch
+                  v-model="upsideDown"
+                  label="Upside down"
+                  hint="For a frame hung the other way up"
+                  persistent-hint
+                  color="primary"
+                  density="compact"
                 />
               </v-col>
             </v-row>

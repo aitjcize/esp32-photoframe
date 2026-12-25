@@ -41,3 +41,7 @@ export function orientCanvas(source, transform) {
   ctx.drawImage(source, -source.width / 2, -source.height / 2);
   return canvas;
 }
+
+// How far a board turns its picture when it hangs as it is meant to:
+// BOARD_HAL_DISPLAY_ROTATION_DEG in its board_*.h
+export const usualRotationOf = (board) => (board === "waveshare_photopainter_73" ? 180 : 0);
