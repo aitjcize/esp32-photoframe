@@ -245,13 +245,14 @@ describe("format storage", () => {
 describe("AI generation", () => {
   const PNG = "iVBORw0KGgo=";
 
-  async function generate(routes, keys, systemInfo = STORAGE) {
+  async function generate(routes, keys, systemInfo = STORAGE, model) {
     const ctx = await mounted(routes, systemInfo);
     Object.assign(ctx.settings.deviceSettings.aiCredentials, keys);
     await button(ctx.wrapper, "Generate with AI").trigger("click");
     await vi.advanceTimersByTimeAsync(0);
     const setup = ctx.wrapper.vm.$.setupState;
     setup.aiPrompt = "a fox";
+    if (model) setup.aiModel = model;
     await setup.generateAiImage();
     await vi.advanceTimersByTimeAsync(0);
     return { ...ctx, setup };
@@ -270,7 +271,7 @@ describe("AI generation", () => {
     await button(wrapper, "Generate with AI").trigger("click");
     const setup = wrapper.vm.$.setupState;
     expect(setup.aiProviderOptions).toEqual([{ title: "Google Gemini", value: 1 }]);
-    expect(setup.aiModel).toBe("gemini-nano-banana-2.1");
+    expect(setup.aiModel).toBe("gemini-nano-banana-3");
 
     settings.deviceSettings.aiCredentials.openaiApiKey = "sk";
     expect(setup.aiProviderOptions.map((o) => o.title)).toEqual(["OpenAI", "Google Gemini"]);
@@ -304,7 +305,7 @@ describe("AI generation", () => {
   ])("asks Gemini for a size that fits a %i px panel", async (width, size) => {
     const { fetch } = await generate(
       {
-        "POST /v1beta/models/gemini-nano-banana-2.1:generateContent": {
+        "POST /v1beta/models/gemini-nano-banana-3:generateContent": {
           candidates: [{ content: { parts: [{ inlineData: { data: PNG } }] } }],
         },
       },
@@ -314,14 +315,34 @@ describe("AI generation", () => {
     const [request] = fetch.calls.filter((c) => c.path.includes("generateContent"));
     expect(request.body.generationConfig.imageConfig).toEqual({
       aspectRatio: "4:3",
+      background: "OPAQUE",
       imageSize: size,
     });
   });
 
+  // They answer an error to a field they don't know
+  it.each(["gemini-nano-banana-2.1", "gemini-3-pro-image"])(
+    "asks %s for no background",
+    async (model) => {
+      const path = `POST /v1beta/models/${model}:generateContent`;
+      const { fetch } = await generate(
+        { [path]: { candidates: [{ content: { parts: [{ inlineData: { data: PNG } }] } }] } },
+        { googleApiKey: "g" },
+        STORAGE,
+        model
+      );
+      const [request] = fetch.calls.filter((c) => c.path.includes("generateContent"));
+      expect(request.body.generationConfig.imageConfig).toEqual({
+        aspectRatio: "4:3",
+        imageSize: "1K",
+      });
+    }
+  );
+
   it("a Gemini answer without a picture is an error", async () => {
     await generate(
       {
-        "POST /v1beta/models/gemini-nano-banana-2.1:generateContent": {
+        "POST /v1beta/models/gemini-nano-banana-3:generateContent": {
           candidates: [{ content: { parts: [{ text: "I can't draw that" }] } }],
         },
       },

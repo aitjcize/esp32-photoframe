@@ -258,8 +258,10 @@ function resetUpload() {
 // AI Generation Logic
 const showAiDialog = ref(false);
 const aiPrompt = ref("");
+const NANO_BANANA_3 = "gemini-nano-banana-3";
 // Gemini models that take imageConfig.imageSize (1K/2K/4K)
 const GEMINI_IMAGE_SIZE_MODELS = new Set([
+  NANO_BANANA_3,
   "gemini-nano-banana-2.1",
   "gemini-3.1-flash-image",
   "gemini-3-pro-image",
@@ -276,8 +278,9 @@ const aiModelOptions = computed(() => {
     ];
   } else {
     return [
+      { title: "Nano Banana 3", value: NANO_BANANA_3 },
       { title: "Nano Banana 2.1", value: "gemini-nano-banana-2.1" },
-      { title: "Gemini 3.1 Flash Lite Image (budget)", value: "gemini-3.1-flash-lite-image" },
+      { title: "Gemini 3.1 Flash Lite Image", value: "gemini-3.1-flash-lite-image" },
       { title: "Gemini 3 Pro Image", value: "gemini-3-pro-image" },
     ];
   }
@@ -297,7 +300,7 @@ const aiProviderOptions = computed(() => {
 
 // Reset model to first option when provider changes
 watch(aiProvider, (newProvider) => {
-  aiModel.value = newProvider === 0 ? "gpt-image-2.6-flare" : "gemini-nano-banana-2.1";
+  aiModel.value = newProvider === 0 ? "gpt-image-2.6-flare" : NANO_BANANA_3;
 });
 
 const showFormatConfirm = ref(false);
@@ -359,7 +362,7 @@ function openAiDialog() {
   aiPrompt.value = "";
   // Default to OpenAI if key exists, otherwise Google
   aiProvider.value = openaiKey ? 0 : 1;
-  aiModel.value = aiProvider.value === 0 ? "gpt-image-2.6-flare" : "gemini-nano-banana-2.1";
+  aiModel.value = aiProvider.value === 0 ? "gpt-image-2.6-flare" : NANO_BANANA_3;
   showAiDialog.value = true;
 }
 
@@ -417,10 +420,12 @@ async function generateAiImage() {
       }
     } else {
       // Google Gemini
-      // Build imageConfig - imageSize only supported by Gemini 3 Pro
       const imageConfig = {
         aspectRatio: isPortrait ? "3:4" : "4:3",
       };
+
+      // It may leave parts transparent otherwise; others refuse the field
+      if (aiModel.value === NANO_BANANA_3) imageConfig.background = "OPAQUE";
 
       if (GEMINI_IMAGE_SIZE_MODELS.has(aiModel.value)) {
         // Select imageSize based on display resolution
@@ -444,7 +449,7 @@ async function generateAiImage() {
           body: JSON.stringify({
             contents: [{ parts: [{ text: aiPrompt.value }] }],
             generationConfig: {
-              responseModalities: ["Image"],
+              responseModalities: ["IMAGE"],
               imageConfig: imageConfig,
             },
           }),

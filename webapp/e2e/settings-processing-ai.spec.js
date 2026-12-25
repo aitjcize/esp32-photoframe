@@ -208,13 +208,14 @@ test.describe("generating a picture with AI @mock", () => {
 
       await expect(page.getByText("AI image generated successfully!")).toBeVisible();
       expect(sent.url).toBe(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-2.1:generateContent"
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent"
       );
       // never in the URL
       expect(sent.url).not.toContain("g-test");
       expect(sent.headers["x-goog-api-key"]).toBe("g-test");
       expect(sent.body.generationConfig.imageConfig).toEqual({
         aspectRatio: "3:4",
+        background: "OPAQUE",
         imageSize: "1K",
       });
     });
