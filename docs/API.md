@@ -1106,8 +1106,9 @@ warning for each of these and applies the rest:
 - `http_password`, so a server can't lock the owner out or quietly open the
   device;
 - `wifi_ssid`, `wifi_password`, `ip_mode`, `static_ip`, `static_netmask`,
-  `static_gateway`, `dns_server`, `ntp_server` and `ha_url`, so it can't move
-  the frame to another network, DNS server, clock source or Home Assistant.
+  `static_gateway`, `dns_server` and `ntp_server`, so it can't move the frame
+  to another network, DNS server or clock source. Firmware up to v2.26.0
+  refuses `ha_url` too.
 
 A firmware that sends `X-Config-Format: 2` also refuses, with the rest
 applied, a pushed `rotate_cron`, `rotate_interval`, `rotation_mode`,

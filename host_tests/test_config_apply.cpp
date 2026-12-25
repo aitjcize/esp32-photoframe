@@ -1265,8 +1265,9 @@ TEST_F(ConfigApplyTest, ServerPushCannotTouchOwnerOnlySettings)
     EXPECT_EQ(Apply(R"({
         "wifi_ssid":"Evil","wifi_password":"x","ip_mode":"static","static_ip":"6.6.6.6",
         "static_netmask":"255.0.0.0","static_gateway":"6.6.6.1","dns_server":"6.6.6.6",
-        "ntp_server":"evil.ntp","ha_url":"http://evil","http_password":"lockout",
-        "device_name":"Pushed","rotate_schedules":[{"cron":["0 6 *"]}]
+        "ntp_server":"evil.ntp","http_password":"lockout",
+        "device_name":"Pushed","ha_url":"http://ha:8123/",
+        "rotate_schedules":[{"cron":["0 6 *"]}]
     })",
                     true),
               ESP_OK);
@@ -1276,11 +1277,11 @@ TEST_F(ConfigApplyTest, ServerPushCannotTouchOwnerOnlySettings)
     EXPECT_STREQ(config_manager_get_static_ip(), "");
     EXPECT_STREQ(config_manager_get_dns_server(), "");
     EXPECT_STRNE(config_manager_get_ntp_server(), "evil.ntp");
-    EXPECT_STRNE(config_manager_get_ha_url(), "http://evil");
     EXPECT_STREQ(config_manager_get_http_password(), "");
     EXPECT_TRUE(g.forced_tasks.empty());
     // What the server manages still applies
     EXPECT_STREQ(config_manager_get_device_name(), "Pushed");
+    EXPECT_STREQ(config_manager_get_ha_url(), "http://ha:8123");
     EXPECT_EQ(CronRules(), std::vector<std::string>{"0 6 *"});
 }
 

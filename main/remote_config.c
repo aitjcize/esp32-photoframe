@@ -5,9 +5,9 @@
 #include <strings.h>
 
 static const char *const owner_only[] = {
-    "bt_wake_enabled", "bt_wake_gpio", "bt_wake_mode", "bt_wake_mac",    "wifi_ssid",
-    "wifi_password",   "ip_mode",      "static_ip",    "static_netmask", "static_gateway",
-    "dns_server",      "ntp_server",   "ha_url",
+    "bt_wake_enabled", "bt_wake_gpio",   "bt_wake_mode", "bt_wake_mac",
+    "wifi_ssid",       "wifi_password",  "ip_mode",      "static_ip",
+    "static_netmask",  "static_gateway", "dns_server",   "ntp_server",
 };
 
 bool remote_config_key_is_owner_only(const char *key)

@@ -12,16 +12,17 @@ extern "C" {
 }
 
 // The image server's config push must not move the frame to another network,
-// DNS server, clock source or Home Assistant.
+// DNS server or clock source.
 TEST(RemoteConfig, OwnerOnlyKeys)
 {
     for (const char *key : {"wifi_ssid", "wifi_password", "ip_mode", "static_ip", "static_netmask",
-                            "static_gateway", "dns_server", "ntp_server", "ha_url"}) {
+                            "static_gateway", "dns_server", "ntp_server"}) {
         EXPECT_TRUE(remote_config_key_is_owner_only(key)) << key;
     }
     // The config is read with case-insensitive lookups, so case doesn't help
     EXPECT_TRUE(remote_config_key_is_owner_only("DNS_SERVER"));
-    EXPECT_TRUE(remote_config_key_is_owner_only("Ha_Url"));
+    EXPECT_TRUE(remote_config_key_is_owner_only("Ntp_Server"));
+    EXPECT_FALSE(remote_config_key_is_owner_only("ha_url"));
     // What the server manages, the image URL included
     for (const char *key : {"image_url", "rotate_cron", "display_orientation", "device_name",
                             "access_token", "wifi", "ha_url_extra", ""}) {
