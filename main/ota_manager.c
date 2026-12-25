@@ -1032,15 +1032,14 @@ static esp_err_t ota_check_periodic_callback(void)
     if (ota_status.state == OTA_STATE_CHECKING || ota_status.state == OTA_STATE_DOWNLOADING ||
         ota_status.state == OTA_STATE_INSTALLING) {
         ESP_LOGI(TAG, "OTA check/update already in progress, skipping periodic check");
-        return ESP_OK;
+        return ESP_ERR_INVALID_STATE;
     }
 
     ESP_LOGI(TAG, "Periodic OTA check triggered");
 
-    // HA polls for the status
-    start_check(OTA_CHECK_AUTOMATIC);
-
-    return ESP_OK;
+    // HA polls for the status. A check that couldn't start is tried again on
+    // the next tick, not a day later
+    return start_check(OTA_CHECK_AUTOMATIC);
 }
 
 void ota_defer_to_wake(void)
