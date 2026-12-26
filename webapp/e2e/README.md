@@ -24,6 +24,9 @@ Playwright starts two servers:
 - `vite` on port 5199 with `FRAME_HOST=127.0.0.1:4810`, so the dev server's
   `/api` proxy points at the fake frame.
 
+`SCREENSHOTS=1 npx playwright test screenshots` takes the README's picture of
+the web interface again.
+
 Each test resets the fake frame (the `mock` fixture in `support/fixtures.js`).
 Locally Playwright reuses a dev server already listening on port 5199, so
 before the first test the `mockGuard` fixture checks that a request through it
