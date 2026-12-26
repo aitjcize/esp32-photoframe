@@ -25,7 +25,7 @@
 
 ---
 
-Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio, M5Stack and Bloomin8. It replaces the stock firmware with a web interface, a REST API and **significantly better image quality**.
+Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio, M5Stack and Bloomin8. It replaces the stock firmware with a web interface, a REST API and **significantly better image quality**. Use a frame on its own from its web interface, or add the [mobile app](https://github.com/aitjcize/esp32-photoframe-app) for iOS and Android, an [image server](https://github.com/aitjcize/esp32-photoframe-server) that brings in photos from Immich, Google Photos, Synology and more, and the [Home Assistant integration](https://github.com/aitjcize/ha-esp32-photoframe).
 
 **Is yours supported?** It runs on ready-made frames and on driver boards for building your own, with color and grayscale screens from 4.26" to 13.3". See [Supported Hardware](#supported-hardware).
 
