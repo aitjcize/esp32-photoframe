@@ -117,9 +117,10 @@ const ecosystem = [
   },
   {
     title: "Image Server",
-    blurb: "Self-hosted album server. Stores, schedules, and serves processed photos.",
+    blurb:
+      "Self-hosted. Shows Immich, Google Photos, Synology and more on all your frames, on a schedule.",
     href: "https://github.com/aitjcize/esp32-photoframe-server",
-    tag: "Python",
+    tag: "Go / Vue",
   },
   {
     title: "Home Assistant",
@@ -129,7 +130,7 @@ const ecosystem = [
   },
   {
     title: "Companion App",
-    blurb: "iOS and Android app for discovery, upload, AI generation, and settings.",
+    blurb: "iOS and Android app to set up frames, send photos and manage your server.",
     href: "https://github.com/aitjcize/esp32-photoframe-app",
     tag: "Flutter",
   },
@@ -158,15 +159,21 @@ const features = [
   },
 ];
 
+const appScreens = [
+  { file: "app_photos.jpg", alt: "The photos on the server, by source" },
+  { file: "app_frames.jpg", alt: "Four frames and the picture each one shows" },
+  { file: "app_edit.jpg", alt: "A photo as the frame will show it, before it is sent" },
+];
+
 const appFeatures = [
-  { icon: "mdi-access-point-network", text: "Auto discovery" },
-  { icon: "mdi-image-multiple", text: "Gallery management" },
-  { icon: "mdi-auto-fix", text: "AI generation" },
   { icon: "mdi-wifi", text: "WiFi setup" },
-  { icon: "mdi-cog", text: "Device settings" },
-  { icon: "mdi-update", text: "OTA updates" },
-  { icon: "mdi-camera", text: "Camera upload" },
-  { icon: "mdi-palette", text: "Image processing" },
+  { icon: "mdi-image-multiple", text: "Photos from your server" },
+  { icon: "mdi-sync", text: "Rotation schedules" },
+  { icon: "mdi-arrow-split-vertical", text: "Preview before you send" },
+  { icon: "mdi-palette", text: "Picture settings" },
+  { icon: "mdi-auto-fix", text: "AI pictures" },
+  { icon: "mdi-camera", text: "Photos you just took" },
+  { icon: "mdi-update", text: "Firmware updates" },
 ];
 
 // Image state
@@ -370,13 +377,14 @@ function scrollTo(id) {
             href="https://github.com/aitjcize/esp32-photoframe"
             target="_blank"
             rel="noopener"
-            aria-label="View on GitHub"
+            aria-label="Star on GitHub"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path
                 d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.36-3.88-1.36-.52-1.34-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.7 0-1.26.45-2.29 1.18-3.1-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.79 0c2.2-1.49 3.18-1.18 3.18-1.18.62 1.58.23 2.75.11 3.04.74.81 1.18 1.84 1.18 3.1 0 4.43-2.69 5.4-5.26 5.69.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56C20.21 21.39 23.5 17.08 23.5 12 23.5 5.65 18.35.5 12 .5Z"
               />
             </svg>
+            <span>Star<span class="nav-github-more"> on GitHub</span></span>
           </a>
         </div>
       </header>
@@ -398,10 +406,10 @@ function scrollTo(id) {
             <p class="dek">
               <strong>esp32-photoframe</strong> is an open-source replacement firmware for
               off-the-shelf ESP32 e-paper photo frames from <em>Waveshare</em>,
-              <em>Seeed Studio</em> and <em>M5Stack</em>. It ships with measured-palette dithering,
-              a proper REST API, AI image generation, Home Assistant integration, and weeks of
-              battery on deep sleep — for an always-on ambient display you'd actually want to look
-              at.
+              <em>Seeed Studio</em>, <em>Bloomin8</em> and <em>M5Stack</em>. Colors are matched to
+              what each panel can really show, and a charge lasts for weeks. Send it photos from
+              your phone, or let the server bring in Google Photos, Immich and Synology albums. It
+              works with Home Assistant, too.
             </p>
             <div class="cta-row">
               <button class="btn btn-primary" @click="scrollTo('hardware')">
@@ -782,11 +790,17 @@ function scrollTo(id) {
       <!-- ────────────────────────────────────────  COMPANION  ──────────────────────────────────── -->
       <section id="companion-app" class="section section-app">
         <div class="app-canvas">
-          <img
-            class="app-graphic"
-            :src="`${baseUrl}feature_graphic.png`"
-            alt="ESP Frame companion app"
-          />
+          <div class="app-screens">
+            <img
+              v-for="screen in appScreens"
+              :key="screen.file"
+              :src="`${baseUrl}${screen.file}`"
+              :alt="screen.alt"
+              width="640"
+              height="1391"
+              loading="lazy"
+            />
+          </div>
           <div class="app-text">
             <div class="section-head section-head-light">
               <span class="section-kicker">Companion app</span>
@@ -795,8 +809,9 @@ function scrollTo(id) {
               The frame, in <em class="wonk">your</em> pocket.
             </h2>
             <p class="section-lede section-lede-light">
-              Discover devices on your network, browse galleries, generate AI images, and manage
-              settings — all without opening a browser. In public testing now.
+              See what every frame is showing, send it a photo, and choose where the next ones come
+              from. ESP Frame sets up new frames, wakes sleeping ones that listen for Bluetooth, and
+              manages your server.
             </p>
             <div class="app-stores">
               <a
@@ -1058,13 +1073,36 @@ function scrollTo(id) {
   background: var(--paper-soft);
 }
 .nav-github {
-  color: var(--ink-2);
   display: inline-flex;
   align-items: center;
-  transition: color 0.2s;
+  gap: 0.5rem;
+  padding: 0.45rem 0.95rem 0.45rem 0.6rem;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.2s;
 }
 .nav-github:hover {
-  color: var(--ink);
+  background: var(--accent-deep);
+}
+.nav-github:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 1080px) {
+  .nav-github-more {
+    display: none;
+  }
+}
+/* The headline below has the version, too */
+@media (max-width: 560px) {
+  .version-chip {
+    display: none;
+  }
 }
 @media (max-width: 880px) {
   .nav-links {
@@ -1944,13 +1982,30 @@ em.wonk {
     padding: 2.4rem 1.5rem;
   }
 }
-.app-graphic {
-  width: 100%;
-  height: auto;
-  border-radius: 4px;
-  box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.5);
+.app-screens {
+  display: flex;
+  justify-content: center;
+  align-items: center;
   position: relative;
   z-index: 1;
+}
+.app-screens img {
+  width: 36%;
+  height: auto;
+  border: clamp(3px, 0.45vw, 6px) solid #0d0805;
+  border-radius: clamp(16px, 2.4vw, 34px);
+  box-shadow: 0 26px 44px -14px rgba(0, 0, 0, 0.6);
+}
+/* The frames in front, the others partly behind them */
+.app-screens img:nth-child(2) {
+  width: 41%;
+  z-index: 1;
+}
+.app-screens img:nth-child(1) {
+  margin-right: -6%;
+}
+.app-screens img:nth-child(3) {
+  margin-left: -6%;
 }
 .app-text {
   position: relative;

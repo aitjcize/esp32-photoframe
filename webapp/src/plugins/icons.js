@@ -7,7 +7,6 @@
 // icons.test.js fails when the table and the sources disagree. The names
 // are resolved by the icon set in plugins/vuetify.js.
 import {
-  mdiAccessPointNetwork,
   mdiAlert,
   mdiAlertCircle,
   mdiApple,
@@ -61,7 +60,6 @@ import {
 } from "@mdi/js";
 
 export const icons = {
-  "mdi-access-point-network": mdiAccessPointNetwork,
   "mdi-alert": mdiAlert,
   "mdi-alert-circle": mdiAlertCircle,
   "mdi-apple": mdiApple,

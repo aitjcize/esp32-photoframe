@@ -74,6 +74,15 @@ describe("LandingPage firmware versions", () => {
   });
 });
 
+describe("LandingPage header", () => {
+  it("asks for a star on GitHub", async () => {
+    const { wrapper } = await mounted({});
+    const link = wrapper.find(".nav-github");
+    expect(link.text()).toBe("Star on GitHub");
+    expect(link.attributes("href")).toBe("https://github.com/aitjcize/esp32-photoframe");
+  });
+});
+
 describe("LandingPage demo", () => {
   it("opens the sample photo when it is deployed", async () => {
     const { setup } = await mounted({ "GET /taipei101.jpg": new Response("jpeg") });

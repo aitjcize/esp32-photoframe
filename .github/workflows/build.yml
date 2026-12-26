@@ -353,7 +353,7 @@ jobs:
         cp .img/taipei101.jpg demo/
         cp .img/stock_algorithm.bmp demo/
         cp .img/our_algorithm.png demo/
-        cp .img/feature_graphic.png demo/
+        cp .img/app_*.jpg demo/
         cp webapp/public/icon.svg demo/
 
         # Generate the dithered hero preview from taipei101.jpg

@@ -250,7 +250,7 @@ def copy_required_files(demo_dir, project_root):
         (project_root / ".img" / "taipei101.jpg", "taipei101.jpg"),
         (project_root / ".img" / "stock_algorithm.bmp", "stock_algorithm.bmp"),
         (project_root / ".img" / "our_algorithm.png", "our_algorithm.png"),
-        (project_root / ".img" / "feature_graphic.png", "feature_graphic.png"),
+        *((f, f.name) for f in sorted((project_root / ".img").glob("app_*.jpg"))),
         (project_root / "webapp" / "public" / "icon.svg", "icon.svg"),
     ]
 
