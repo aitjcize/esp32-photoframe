@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted, watch } from "vue";
 import { useAppStore, useSettingsStore } from "../stores";
+import { refusalReason } from "../utils/refusal";
 
 const appStore = useAppStore();
 const settingsStore = useSettingsStore();
@@ -85,7 +86,7 @@ async function displayCalibration() {
     if (response.ok) {
       showSnackbar("Step wedge displayed on the panel", "success");
     } else {
-      showSnackbar("Failed to display step wedge", "error");
+      showSnackbar(`Failed to display step wedge: ${await refusalReason(response)}`, "error");
     }
   } catch (_error) {
     showSnackbar("Failed to display step wedge", "error");

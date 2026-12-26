@@ -4,14 +4,14 @@ import { defineComponent, h } from "vue";
 import { VApp } from "vuetify/components";
 import AppHeader from "./AppHeader.vue";
 import { useAppStore, useSettingsStore } from "../stores";
-import { fakeFetch } from "../test/fakeFetch.js";
+import { fakeFetch, jsonResponse } from "../test/fakeFetch.js";
 import { flushPromises, mountApp } from "../test/mount.js";
 
 // v-app-bar needs a v-app around it
 const InApp = defineComponent({ render: () => h(VApp, () => h(AppHeader)) });
 
-function mounted(battery) {
-  const fetch = fakeFetch({ "POST /api/rotate": { status: "success" } });
+function mounted(battery, rotated = { status: "success" }) {
+  const fetch = fakeFetch({ "POST /api/rotate": rotated });
   vi.stubGlobal("fetch", fetch);
   const wrapper = mountApp(InApp);
   if (battery) Object.assign(useAppStore().battery, battery);
@@ -58,5 +58,16 @@ describe("AppHeader", () => {
     await wrapper.find('button[title="Rotate to next image"]').trigger("click");
     await flushPromises();
     expect(fetch.to("POST /api/rotate")).toHaveLength(1);
+    expect(document.body.textContent).not.toContain("Could not show the next image");
+  });
+
+  it("says why the frame did not rotate", async () => {
+    const busy = { status: "busy", message: "Installing a firmware update" };
+    const { wrapper } = mounted(undefined, jsonResponse(busy, 503));
+    await wrapper.find('button[title="Rotate to next image"]').trigger("click");
+    await flushPromises();
+    expect(document.body.textContent).toContain(
+      "Could not show the next image: Installing a firmware update"
+    );
   });
 });

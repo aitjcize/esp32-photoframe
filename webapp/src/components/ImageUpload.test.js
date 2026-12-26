@@ -209,6 +209,21 @@ describe("uploading", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(wrapper.find(".image-processing").exists()).toBe(true);
     expect(fetch.to("GET /api/images")).toHaveLength(0);
+    expect(snackbar()).toContain("Could not upload the photo: Upload incomplete");
+  });
+
+  it("says why the frame would not show the photo", async () => {
+    const { wrapper } = await mounted({
+      "POST /api/display-image": jsonResponse(
+        { status: "busy", message: "Installing a firmware update" },
+        503
+      ),
+    });
+    await choosePhoto(wrapper);
+    await button(wrapper, "Show now").trigger("click");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(snackbar()).toContain("Could not show the photo: Installing a firmware update");
+    expect(wrapper.find(".image-processing").exists()).toBe(true);
   });
 
   it.each([

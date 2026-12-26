@@ -100,9 +100,9 @@ async function displayImage() {
   if (imageToDisplay.value) {
     displayDialog.value = false;
     displayLoading.value = true;
-    if (!(await appStore.displayImage(imageToDisplay.value.album, imageToDisplay.value.filename))) {
-      tellFailure("Could not show the image on the display");
-    }
+    const { album, filename } = imageToDisplay.value;
+    const why = await appStore.displayImage(album, filename);
+    if (why) tellFailure(`Could not show the image on the display: ${why}`);
     displayLoading.value = false;
     imageToDisplay.value = null;
   }

@@ -80,7 +80,11 @@ describe("GrayscaleCalibration", () => {
 
   it.each([
     ["Save calibration", "POST /api/settings/palette", "Failed to save calibration"],
-    ["Show step wedge", "POST /api/calibration/display", "Failed to display step wedge"],
+    [
+      "Show step wedge",
+      "POST /api/calibration/display",
+      "Failed to display step wedge: the frame refused",
+    ],
   ])("%s reports a refusal", async (name, route, message) => {
     const { wrapper } = await mounted({ [route]: textResponse("", 500) });
     await button(wrapper, name).trigger("click");

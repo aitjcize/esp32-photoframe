@@ -19,6 +19,9 @@ watch(
   { immediate: true }
 );
 
+const failure = ref("");
+const failureOpen = ref(false);
+
 async function handleSleep() {
   await appStore.enterSleep();
   sleepDialog.value = false;
@@ -26,8 +29,12 @@ async function handleSleep() {
 
 async function handleRotate() {
   rotating.value = true;
-  await appStore.rotateNow();
+  const why = await appStore.rotateNow();
   rotating.value = false;
+  if (why) {
+    failure.value = `Could not show the next image: ${why}`;
+    failureOpen.value = true;
+  }
 }
 
 function getBatteryColor(level) {
@@ -94,4 +101,6 @@ function getBatteryColor(level) {
       </v-card-actions>
     </v-card>
   </v-dialog>
+
+  <v-snackbar v-model="failureOpen" color="error" :timeout="6000">{{ failure }}</v-snackbar>
 </template>

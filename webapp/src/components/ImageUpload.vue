@@ -5,6 +5,7 @@ import ImageProcessing from "./ImageProcessing.vue";
 import { IDENTITY, orientCanvas } from "../utils/orientation";
 import ProcessingControls from "./ProcessingControls.vue";
 import { wideEdit, wideEditFits, wideEditOn } from "../utils/uiPrefs";
+import { refusalReason } from "../utils/refusal";
 import { uploadBaseName } from "../utils/uploadName";
 
 const appStore = useAppStore();
@@ -117,6 +118,10 @@ async function uploadImage(mode = "upload") {
   uploading.value = true;
   uploadProgress.value = 0;
 
+  // Direct display when asked for, or without storage to keep it on
+  const isDirectDisplay = mode === "display" || !canSaveToAlbum.value;
+  const failed = isDirectDisplay ? "Could not show the photo" : "Could not upload the photo";
+
   try {
     // Get processing parameters
     const params = {
@@ -209,10 +214,6 @@ async function uploadImage(mode = "upload") {
     formData.append("image", rawBlob, rawFilename);
     formData.append("thumbnail", thumbnailBlob, thumbFilename);
 
-    // Determine upload URL based on mode and capability
-    // If mode is 'display' or SD card not available, use display-image endpoint
-    const isDirectDisplay = mode === "display" || !canSaveToAlbum.value;
-
     const uploadUrl = isDirectDisplay
       ? "/api/display-image"
       : `/api/upload?album=${encodeURIComponent(appStore.selectedAlbum)}`;
@@ -235,9 +236,12 @@ async function uploadImage(mode = "upload") {
       if (!(canSaveToAlbum.value && mode === "display")) {
         resetUpload();
       }
+    } else {
+      showMessage(`${failed}: ${await refusalReason(response)}`, "error");
     }
   } catch (error) {
     console.error("Upload failed:", error);
+    showMessage(failed, "error");
   } finally {
     uploading.value = false;
   }

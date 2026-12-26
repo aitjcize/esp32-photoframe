@@ -94,7 +94,7 @@ describe("AlbumGallery", () => {
     await flushPromises();
     buttonNamed("Show now").click();
     await flushPromises();
-    expect(document.body.textContent).toContain("Could not show the image on the display");
+    expect(document.body.textContent).toContain("Could not show the image on the display: busy");
   });
 
   it("moves a picture to an album picked in the dialog", async () => {

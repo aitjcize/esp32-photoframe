@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { ref, computed } from "vue";
 import { grayLevelsOf, isGrayDisplayType } from "../utils/displayType";
+import { refusalReason } from "../utils/refusal";
 
 export const useAppStore = defineStore("app", () => {
   // State
@@ -220,6 +221,7 @@ export const useAppStore = defineStore("app", () => {
   const moveImages = (album, filenames, toAlbum, onProgress) =>
     changeImages("/api/move", album, filenames, { album: toAlbum }, onProgress);
 
+  // displayImage and rotateNow resolve to null, or to why the frame did not
   async function displayImage(album, filename) {
     try {
       const fullPath = `${album}/${filename}`;
@@ -228,10 +230,10 @@ export const useAppStore = defineStore("app", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filepath: fullPath }),
       });
-      return response.ok;
+      return response.ok ? null : await refusalReason(response);
     } catch (error) {
       console.error("Failed to display image:", error);
-      return false;
+      return "the frame did not answer";
     }
   }
 
@@ -248,10 +250,10 @@ export const useAppStore = defineStore("app", () => {
   async function rotateNow() {
     try {
       const response = await fetch(`${API_BASE}/api/rotate`, { method: "POST" });
-      return response.ok;
+      return response.ok ? null : await refusalReason(response);
     } catch (error) {
       console.error("Failed to rotate:", error);
-      return false;
+      return "the frame did not answer";
     }
   }
 

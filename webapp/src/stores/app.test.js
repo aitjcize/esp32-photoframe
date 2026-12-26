@@ -237,17 +237,21 @@ describe("pictures", () => {
     expect(fetch.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/delete"]);
   });
 
-  it.each([["displayImage", "POST /api/display", (s) => s.displayImage("A", "b.png")]])(
-    "%s is false when the frame is busy",
-    async (_name, route, act) => {
-      const busy = new Response(
-        JSON.stringify({ status: "busy", message: "Display is currently updating, please wait" }),
-        { status: 503 }
-      );
-      const { store } = storeWith({ [route]: busy });
-      expect(await act(store)).toBe(false);
+  it.each([
+    ["displayImage", "POST /api/display", (s) => s.displayImage("A", "b.png")],
+    ["rotateNow", "POST /api/rotate", (s) => s.rotateNow()],
+  ])("%s says why the frame did not", async (_name, route, act) => {
+    const message = "Display is currently updating, please wait";
+    const answers = [
+      [{ status: "success" }, null],
+      [new Response(JSON.stringify({ status: "busy", message }), { status: 503 }), message],
+      [new TypeError("Failed to fetch"), "the frame did not answer"],
+    ];
+    for (const [answer, why] of answers) {
+      setActivePinia(createPinia());
+      expect(await act(storeWith({ [route]: answer }).store)).toBe(why);
     }
-  );
+  });
 
   it("moves album/filename into another album and refreshes the selected album", async () => {
     const { store, fetch } = storeWith({
@@ -303,7 +307,7 @@ describe("pictures", () => {
 
   it("displays album/filename", async () => {
     const { store, fetch } = storeWith({ "POST /api/display": { status: "success" } });
-    expect(await store.displayImage("A", "b.png")).toBe(true);
+    expect(await store.displayImage("A", "b.png")).toBeNull();
     expect(fetch.calls[0].body).toEqual({ filepath: "A/b.png" });
   });
 });
@@ -311,7 +315,6 @@ describe("pictures", () => {
 describe("device actions", () => {
   it.each([
     ["enterSleep", "POST /api/sleep"],
-    ["rotateNow", "POST /api/rotate"],
     ["keepAlive", "POST /api/keep_alive"],
   ])("%s says whether the frame answered", async (action, route) => {
     const ok = storeWith({ [route]: { status: "success" } });
