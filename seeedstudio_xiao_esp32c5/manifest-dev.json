@@ -1,0 +1,30 @@
+{
+  "name": "ESP32 PhotoFrame Seeed Studio XIAO ESP32-C5 + Waveshare e-Paper HAT (7.3\" 6-color) (Development)",
+  "version": "dev-6005b18",
+  "home_assistant_domain": "esphome",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 15,
+  "builds": [
+    {
+      "chipFamily": "ESP32-C5",
+      "parts": [
+        {
+          "path": "photoframe-firmware-seeedstudio_xiao_esp32c5-dev-bootloader.bin",
+          "offset": 8192
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_xiao_esp32c5-dev-partition-table.bin",
+          "offset": 32768
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_xiao_esp32c5-dev-otadata.bin",
+          "offset": 61440
+        },
+        {
+          "path": "photoframe-firmware-seeedstudio_xiao_esp32c5-dev-app.bin",
+          "offset": 131072
+        }
+      ]
+    }
+  ]
+}

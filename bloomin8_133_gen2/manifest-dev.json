@@ -1,0 +1,30 @@
+{
+  "name": "ESP32 PhotoFrame Bloomin8 Canvas Gen 2 (13.3\" 6-color) (Development)",
+  "version": "dev-6005b18",
+  "home_assistant_domain": "esphome",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 15,
+  "builds": [
+    {
+      "chipFamily": "ESP32-C5",
+      "parts": [
+        {
+          "path": "photoframe-firmware-bloomin8_133_gen2-dev-bootloader.bin",
+          "offset": 8192
+        },
+        {
+          "path": "photoframe-firmware-bloomin8_133_gen2-dev-partition-table.bin",
+          "offset": 32768
+        },
+        {
+          "path": "photoframe-firmware-bloomin8_133_gen2-dev-otadata.bin",
+          "offset": 61440
+        },
+        {
+          "path": "photoframe-firmware-bloomin8_133_gen2-dev-app.bin",
+          "offset": 131072
+        }
+      ]
+    }
+  ]
+}
