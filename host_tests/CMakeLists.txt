@@ -283,6 +283,7 @@ gtest_discover_tests(rtc_clock_test)
 # On-device image pipeline characterization tests (host build of
 # main/image_processor.c against ESP-IDF stubs + system libpng)
 find_package(PNG REQUIRED)
+find_package(ZLIB REQUIRED)
 
 add_executable(
   image_pipeline_test
@@ -542,6 +543,24 @@ firmware_test(
   SOURCES test_album_manager.cpp ../main/album_manager.c ../main/album_name.c stubs/fake_nvs.cpp
           stubs/fake_storage.c
   DEFINES FS_MOUNT_POINT="album_root"
+)
+
+# Rotating from storage through the real display and album managers
+firmware_test(
+  display_rotation_test
+  SOURCES test_display_rotation.cpp ../main/display_manager.c ../main/album_manager.c
+          ../main/album_name.c ../main/random_rotation.c ../main/image_pick.c
+          ../main/shown_history.c ../main/image_routes.c ../main/http_upload.c
+          ../main/display_type.c ../components/epaper/src/epaper_panel.c
+          ../components/epaper_src/GUI_Paint.c ../components/epaper_src/GUI_RawBuffer.c
+          stubs/fake_nvs.cpp stubs/fake_storage.c stubs/fake_config_manager.c
+          stubs/fake_processing_settings.c
+  DEFINES FS_MOUNT_POINT="rotation_root"
+  LIBS ZLIB::ZLIB m
+)
+target_include_directories(
+  display_rotation_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../components/epaper_src
+  ${CMAKE_CURRENT_SOURCE_DIR}/../components/epaper_src/Fonts
 )
 
 # The SD card's power rail

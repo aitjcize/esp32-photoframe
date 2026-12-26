@@ -25,6 +25,7 @@
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "heap_log.h"
 #include "image_pick.h"
 #include "image_routes.h"
@@ -906,27 +907,8 @@ bool display_manager_rotate_from_storage(bool sequential)
         ESP_LOGD(TAG, "  Enabled album[%d]: %s", i, enabled_albums[i]);
     }
 
-    // Disable albums removed from the SD card
-    bool found_stale_albums = false;
-    for (int i = 0; i < album_count; i++) {
-        if (!album_manager_album_exists(enabled_albums[i])) {
-            ESP_LOGW(TAG, "Album '%s' no longer exists on SD card, disabling it",
-                     enabled_albums[i]);
-            album_manager_set_album_enabled(enabled_albums[i], false);
-            found_stale_albums = true;
-        }
-    }
-
-    if (found_stale_albums) {
-        album_manager_free_album_list(enabled_albums, album_count);
-        if (album_manager_get_enabled_albums(&enabled_albums, &album_count) != ESP_OK ||
-            album_count == 0) {
-            ESP_LOGW(TAG, "No enabled albums remaining after cleanup");
-            return false;
-        }
-        ESP_LOGI(TAG, "After cleanup: %d enabled album(s)", album_count);
-    }
-
+    // An album that can't be opened is skipped, never disabled: a card that
+    // didn't answer looks like a deleted album (#195)
     bool drawn = sequential ? rotate_sequential(enabled_albums, album_count)
                             : rotate_random(enabled_albums, album_count);
 

@@ -42,6 +42,12 @@ void board_hal_set_bt_power(bool enabled);
 typedef struct epaper_panel epaper_panel_t;
 const epaper_panel_t *const *board_hal_get_panels(size_t *count);
 
+// The battery; defined by the tests that need it
+bool board_hal_is_battery_connected(void);
+bool board_hal_is_usb_connected(void);
+bool board_hal_is_charging(void);
+int board_hal_get_battery_percent(void);
+
 #ifdef __cplusplus
 }
 #endif
