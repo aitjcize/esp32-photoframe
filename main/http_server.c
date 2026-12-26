@@ -350,6 +350,26 @@ static esp_err_t parse_multipart_upload(httpd_req_t *req, const char *base_dir,
     return ESP_OK;
 }
 
+// Answers a request that draws or stores a picture when it can't be taken now
+static bool refuse_while_busy(httpd_req_t *req, bool display_busy)
+{
+    const char *why = image_routes_busy_message(ota_installing(), display_busy);
+    if (!why) {
+        return false;
+    }
+    ESP_LOGW(TAG, "Rejecting %s: %s", req->uri, why);
+    cJSON *response = cJSON_CreateObject();
+    cJSON_AddStringToObject(response, "status", "busy");
+    cJSON_AddStringToObject(response, "message", why);
+    char *json_str = cJSON_Print(response);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_status(req, "503 Service Unavailable");
+    httpd_resp_sendstr(req, json_str);
+    free(json_str);
+    cJSON_Delete(response);
+    return true;
+}
+
 static esp_err_t send_display_success(httpd_req_t *req)
 {
     cJSON *response = cJSON_CreateObject();
@@ -481,19 +501,7 @@ static esp_err_t display_image_direct_handler(httpd_req_t *req)
 
     power_manager_reset_sleep_timer();
 
-    if (display_manager_is_busy()) {
-        ESP_LOGW(TAG, "Display is busy, rejecting request");
-        cJSON *response = cJSON_CreateObject();
-        cJSON_AddStringToObject(response, "status", "busy");
-        cJSON_AddStringToObject(response, "message", "Display is currently updating, please wait");
-
-        char *json_str = cJSON_Print(response);
-        httpd_resp_set_type(req, "application/json");
-        httpd_resp_set_status(req, "503 Service Unavailable");
-        httpd_resp_sendstr(req, json_str);
-
-        free(json_str);
-        cJSON_Delete(response);
+    if (refuse_while_busy(req, display_manager_is_busy())) {
         return ESP_OK;
     }
 
@@ -558,6 +566,10 @@ static esp_err_t upload_image_handler(httpd_req_t *req)
     }
 
     power_manager_reset_sleep_timer();
+
+    if (refuse_while_busy(req, false)) {
+        return ESP_OK;
+    }
 
     ESP_LOGI(TAG, "Upload started, content length: %d", req->content_len);
 
@@ -895,19 +907,7 @@ static esp_err_t display_image_handler(httpd_req_t *req)
 
     power_manager_reset_sleep_timer();
 
-    if (display_manager_is_busy()) {
-        ESP_LOGW(TAG, "Display is busy, rejecting request");
-        cJSON *response = cJSON_CreateObject();
-        cJSON_AddStringToObject(response, "status", "busy");
-        cJSON_AddStringToObject(response, "message", "Display is currently updating, please wait");
-
-        char *json_str = cJSON_Print(response);
-        httpd_resp_set_type(req, "application/json");
-        httpd_resp_set_status(req, "503 Service Unavailable");
-        httpd_resp_sendstr(req, json_str);
-
-        free(json_str);
-        cJSON_Delete(response);
+    if (refuse_while_busy(req, display_manager_is_busy())) {
         return ESP_OK;
     }
 
@@ -1111,6 +1111,11 @@ static esp_err_t rotate_handler(httpd_req_t *req)
     ESP_LOGI(TAG, "Manual rotation triggered via API");
 
     power_manager_reset_sleep_timer();
+
+    // A refresh under way is waited for, an update isn't
+    if (refuse_while_busy(req, false)) {
+        return ESP_OK;
+    }
 
     esp_err_t rotated = trigger_image_rotation(ROTATION_TRIGGER_API);
     if (rotated == ESP_OK) {
@@ -2336,6 +2341,10 @@ static esp_err_t factory_reset_handler(httpd_req_t *req)
 
 static esp_err_t display_calibration_handler(httpd_req_t *req)
 {
+    if (refuse_while_busy(req, false)) {
+        return ESP_OK;
+    }
+
     ESP_LOGI(TAG, "Displaying calibration pattern on e-paper");
 
     esp_err_t ret = display_manager_show_calibration();

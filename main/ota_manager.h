@@ -130,6 +130,9 @@ extern const char *const kOnTrialMessage;
 esp_err_t ota_install_upload(int (*recv)(void *, char *, size_t), void *ctx, size_t len,
                              const char **error);
 void ota_get_status(ota_status_t *status);
+
+// Whether an update is being installed, or is installed and about to restart
+bool ota_installing(void);
 const char *ota_get_current_version(void);
 bool ota_should_check_daily(void);
 void ota_update_last_check_time(void);

@@ -1010,6 +1010,17 @@ void ota_get_status(ota_status_t *status)
     }
 }
 
+bool ota_installing(void)
+{
+    bool installing = false;
+    if (ota_status_mutex && xSemaphoreTake(ota_status_mutex, portMAX_DELAY) == pdTRUE) {
+        installing = s_installed || ota_status.state == OTA_STATE_DOWNLOADING ||
+                     ota_status.state == OTA_STATE_INSTALLING;
+        xSemaphoreGive(ota_status_mutex);
+    }
+    return installing;
+}
+
 const char *ota_get_current_version(void)
 {
     return ota_status.current_version;

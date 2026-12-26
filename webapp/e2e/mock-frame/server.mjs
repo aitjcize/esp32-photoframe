@@ -608,6 +608,15 @@ export function createMockFrame({ profile = "e1002" } = {}) {
     return index < 0 ? null : { album, index, image: album.images[index] };
   }
 
+  // Requests that draw or store a picture, refused while an update installs
+  const PICTURE_REQUESTS = new Set([
+    "POST /api/display",
+    "POST /api/display-image",
+    "POST /api/rotate",
+    "POST /api/upload",
+    "POST /api/calibration/display",
+  ]);
+
   // A panel refresh: 503 while one is already running
   function refreshPanel(res, displayed) {
     if (state.displayBusy) {
@@ -1320,6 +1329,13 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       return known
         ? sendErr(res, 405, "Request method for this URI is not handled by server")
         : sendErr(res, 404, "This URI does not exist");
+    }
+    if (
+      PICTURE_REQUESTS.has(key) &&
+      ["downloading", "installing", "success"].includes(state.ota.state)
+    ) {
+      const message = "Installing a firmware update, try again in a minute";
+      return sendJson(res, { status: "busy", message }, 503);
     }
     return handler(req, res, url);
   }

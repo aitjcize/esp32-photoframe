@@ -64,6 +64,19 @@ test.describe("firmware update card", () => {
     expect((await mock.state()).otaInstalls).toBe(0);
   });
 
+  test("pictures are refused while an update installs @mock", async ({ page, mock }) => {
+    for (const state of ["downloading", "installing", "success"]) {
+      await mock.patch({ ota: { state } });
+      for (const path of ["display", "display-image", "rotate", "upload", "calibration/display"]) {
+        const res = await page.request.post(`/api/${path}`);
+        expect(res.status(), `${path} while ${state}`).toBe(503);
+        expect((await res.json()).message).toContain("Installing a firmware update");
+      }
+    }
+    await mock.patch({ ota: { state: "idle" } });
+    expect((await page.request.post("/api/rotate")).status()).toBe(200);
+  });
+
   test("installs a newer release and follows its progress @mock @destructive", async ({
     page,
     mock,

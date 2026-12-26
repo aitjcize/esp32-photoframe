@@ -16,6 +16,10 @@
 // the images folder ("Invalid filepath"); *error then holds the message.
 const char *image_routes_request_filepath(const cJSON *root, const char **error);
 
+// Why a request that draws or stores a picture can't be taken now, or NULL. An
+// update being installed leaves too little memory for it, and ends in a restart.
+const char *image_routes_busy_message(bool installing_update, bool display_busy);
+
 // Open image_dir/relpath for serving, with its content type by extension
 // (image/png, image/bmp, else image/jpeg). A missing .jpg thumbnail falls
 // back to the image itself, the .png and then the .bmp of the same name.

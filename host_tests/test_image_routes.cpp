@@ -354,6 +354,18 @@ TEST_F(ImageRoutesTest, MoveMatchesNamesByTheFilesystemsCaseRule)
               IMAGE_MOVE_OK);
 }
 
+TEST(ImageRoutesBusyTest, PicturesWaitForAnUpdateAndForTheDisplay)
+{
+    EXPECT_EQ(image_routes_busy_message(false, false), nullptr);
+    EXPECT_STREQ(image_routes_busy_message(false, true),
+                 "Display is currently updating, please wait");
+    // The update is what takes longer
+    for (bool display_busy : {false, true}) {
+        EXPECT_STREQ(image_routes_busy_message(true, display_busy),
+                     "Installing a firmware update, try again in a minute");
+    }
+}
+
 TEST(ImageRoutesRecordTest, ARecordFollowsTheImageItNames)
 {
     const char *from = "/sd/images/Album/Photo.png";

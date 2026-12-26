@@ -1154,7 +1154,11 @@ as plain text, and `/api/format-storage` is mixed (its unsupported-storage
 (`/api/display`, `/api/display-image`) report a panel refresh already in
 progress as `503` with JSON of their own,
 `{"status":"busy","message":"Display is currently updating, please wait"}`,
-and other failures as plain text.
+and other failures as plain text. While a firmware update is being installed,
+every request that draws or stores a picture (those two, `/api/rotate`,
+`/api/upload` and `/api/calibration/display`) gets the same `503`, with the
+message `Installing a firmware update, try again in a minute`. The frame
+restarts when the update is done.
 
 The authentication gate (see [Authentication](#authentication)) answers before
 any endpoint runs and uses a different shape:
@@ -1173,4 +1177,4 @@ Common HTTP status codes:
 - `429 Too Many Requests`: Too many wrong passwords from this client; `Retry-After` says how many seconds to wait
 - `500 Internal Server Error`: Server error
 - `502 Bad Gateway`: `POST /api/rotate` in URL mode could not fetch the image (the panel is left unchanged)
-- `503 Service Unavailable`: Device busy (display updating)
+- `503 Service Unavailable`: Device busy (display updating, or installing a firmware update)

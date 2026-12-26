@@ -30,6 +30,14 @@ const char *image_routes_request_filepath(const cJSON *root, const char **error)
     return filepath_str;
 }
 
+const char *image_routes_busy_message(bool installing_update, bool display_busy)
+{
+    if (installing_update) {
+        return "Installing a firmware update, try again in a minute";
+    }
+    return display_busy ? "Display is currently updating, please wait" : NULL;
+}
+
 FILE *image_routes_open(const char *image_dir, const char *decoded_filename,
                         const char **content_type_out)
 {
