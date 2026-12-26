@@ -354,6 +354,7 @@ jobs:
         cp .img/stock_algorithm.bmp demo/
         cp .img/our_algorithm.png demo/
         cp .img/app_*.jpg demo/
+        cp .img/social_preview.png demo/
         cp webapp/public/icon.svg demo/
 
         # Generate the dithered hero preview from taipei101.jpg
