@@ -103,16 +103,8 @@ esp_err_t board_hal_init(void)
     epaper_init(&ep_cfg);
 
 #ifdef CONFIG_HAS_SDCARD
-    gpio_config_t sd_pwr_cfg = {
-        .pin_bit_mask = (1ULL << BOARD_HAL_SD_PWR_PIN),
-        .mode = GPIO_MODE_OUTPUT,
-    };
-    gpio_config(&sd_pwr_cfg);
-    gpio_set_level(BOARD_HAL_SD_PWR_PIN, 1);
     ESP_LOGI(TAG, "SD Card Power ON");
-
-    // Let the SD card power up and stabilize
-    vTaskDelay(pdMS_TO_TICKS(500));
+    sd_power_on(BOARD_HAL_SD_PWR_PIN, BOARD_HAL_SD_CS_PIN);
 
     ESP_LOGI(TAG, "Initializing SD card (SPI)...");
     sdcard_config_t sd_cfg = {

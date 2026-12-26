@@ -17,6 +17,10 @@ extern "C" {
 // answer on MOSI while the panel is being driven.
 void sd_power_discharge(gpio_num_t pwr_pin, gpio_num_t cs_pin);
 
+// Then power the rail and keep it on: automatic light sleep floats every pin, and
+// a card that loses power there answers no reads until the next boot (#185).
+void sd_power_on(gpio_num_t pwr_pin, gpio_num_t cs_pin);
+
 #ifdef __cplusplus
 }
 #endif

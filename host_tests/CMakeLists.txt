@@ -544,6 +544,12 @@ firmware_test(
   DEFINES FS_MOUNT_POINT="album_root"
 )
 
+# The SD card's power rail
+firmware_test(sd_power_test SOURCES test_sd_power.cpp ../components/board_hal/src/sd_power.c)
+target_include_directories(
+  sd_power_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../components/board_hal/include
+)
+
 # Applying a config object (device API and image-server push) against the
 # real config_manager, with the modules it drives faked in the test
 firmware_test(
