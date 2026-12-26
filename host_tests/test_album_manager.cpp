@@ -161,12 +161,15 @@ TEST_F(AlbumManagerTest, BootFailsWithoutAMutex)
     test_semaphore_create_fails = 0;
 }
 
-TEST_F(AlbumManagerTest, BootReportsAnUncreatableDefaultAlbum)
+// app_main restarts on an error here, so a card that mounts but can't be used
+// must not be one; the saved list waits for a card that works
+TEST_F(AlbumManagerTest, BootContinuesWithUnusableStorage)
 {
     // A file where the images directory should be: nothing can go under it
     std::ofstream(IMAGE_DIRECTORY) << "not a directory";
-    fake_nvs_put_str(NS, NVS_ENABLED_ALBUMS_KEY, "Default");
-    EXPECT_EQ(album_manager_init(), ESP_FAIL);
+    fake_nvs_put_str(NS, NVS_ENABLED_ALBUMS_KEY, "Default,Holiday");
+    EXPECT_EQ(album_manager_init(), ESP_OK);
+    EXPECT_EQ(StoredList(), "Default,Holiday");
 }
 
 TEST_F(AlbumManagerTest, CreateAlbumMakesADirectoryOnce)

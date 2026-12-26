@@ -52,11 +52,14 @@ esp_err_t album_manager_init(void)
         mkdir(IMAGE_DIRECTORY, 0775);
     }
 
-    esp_err_t ret = album_manager_ensure_default_album();
-    if (ret == ESP_OK && strlen(enabled_albums_str) == 0) {
+    // Not an error to the caller, which restarts on one: a card that mounts but
+    // can't be read or written would restart the frame forever
+    if (album_manager_ensure_default_album() != ESP_OK) {
+        ESP_LOGE(TAG, "Storage can't be used; starting without albums");
+    } else if (strlen(enabled_albums_str) == 0) {
         album_manager_set_album_enabled(DEFAULT_ALBUM_NAME, true);
     }
-    return ret;
+    return ESP_OK;
 }
 
 esp_err_t album_manager_ensure_default_album(void)
