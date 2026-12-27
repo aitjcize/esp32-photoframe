@@ -25,6 +25,7 @@
 #include "heap_watch.h"
 #include "network_backoff.h"
 #include "periodic_tasks.h"
+#include "status_report.h"
 #include "storage.h"
 #include "utils.h"
 #include "wake_policy.h"
@@ -91,6 +92,7 @@ static void rotation_timer_task(void *arg)
 {
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(1000));
+        status_report_tick();
 
         // Rotate actively only while the device stays awake
         bool should_use_active_rotation =
@@ -445,6 +447,10 @@ esp_err_t power_manager_init(void)
         xTaskCreate(sleep_timer_task, "sleep_timer", POWER_MANAGER_SLEEP_TASK_STACK, NULL, 5,
                     &sleep_timer_task_handle);
     }
+    esp_err_t report_err = status_report_init();
+    if (report_err != ESP_OK) {
+        return report_err;
+    }
     xTaskCreate(rotation_timer_task, "rotation_timer", 8192, NULL, 5, &rotation_timer_task_handle);
 
     power_manager_enable_auto_light_sleep();
@@ -483,6 +489,7 @@ void power_manager_enter_sleep(void)
     // would crash (#105); wifi_manager_is_connected() is safe before init.
     if (wifi_manager_is_connected()) {
         ha_notify_offline();
+        status_report_offline();
     }
 
     // Measured after the HTTPS notify, usually the deepest call (#121, #179)

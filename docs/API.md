@@ -328,6 +328,7 @@ Get current device configuration.
   "ntp_server": "pool.ntp.org",
   "http_auth_enabled": false,
   "ha_url": "",
+  "status_url": "http://server:9607/api/frame-status",
   "auto_rotate": true,
   "rotate_cron": ["0 */12 *"],
   "rotate_schedules": [
@@ -384,6 +385,9 @@ Get current device configuration.
   [Authentication](#authentication)). Read-only; the password itself is never
   returned — set or clear it with `http_password` on `PATCH /api/config`
 - `ha_url`: Home Assistant URL for integration
+- `status_url`: where the frame reports that it is online or goes to sleep, see
+  [Status Reports](#status-reports). An `http://` or `https://` URL of at most
+  255 characters, or empty for no reports. Absent on firmware without them
 - `auto_rotate`: Enable automatic image rotation
 - `rotate_cron`: Array of 1 to 7 simplified 3-field cron expressions
   (`minute hour day-of-week`), evaluated in the device's `timezone`. The next
@@ -889,9 +893,11 @@ an active check or install returns 409, and storage errors return 500.
 
 ### Home Assistant wake notifications
 
-The frame includes `ota_channel` in its online notification to
-`/api/esp32_photoframe/notify`. A queued install can be handed over when
-that channel matches the one the user chose. For example, HA can reply with
+The frame sends the message described under [Status Reports](#status-reports)
+to `/api/esp32_photoframe/notify`, with `ota_channel` in the online one, and
+also with the `state` `update` when it shows a new picture. A queued install
+can be handed over when that channel matches the one the user chose. For
+example, HA can reply with
 
 ```json
 {"rotate":true,"install_update":true,"install_channel":"dev","install_version":"dev-012abcd"}
@@ -1092,6 +1098,33 @@ If the server responds `304 Not Modified`, the device:
 - Reports success to the rotation scheduler
 
 A `304` response body is ignored. The server should still honor the conditional semantics from RFC 7232 — in particular, do not send `304` when no `If-None-Match` was received.
+
+### Status Reports
+
+With a `status_url` in its [config](#get-apiconfig), the frame tells that address when it is up and when it goes to sleep. Any server can take the reports; it doesn't have to serve images. The PhotoFrame server fills in its own address when a schedule uses it.
+
+The frame sends `POST <status_url>`:
+
+```json
+{
+  "state": "online",
+  "device_id": "aabbccddeeff",
+  "device_name": "Living Room",
+  "firmware_version": "v2.28.0",
+  "battery_level": 85
+}
+```
+
+| `state` | Sent |
+|---------|------|
+| `online` | When the frame starts for its owner (not for a scheduled rotation, whose image request tells an image server as much), and every 5 minutes while it stays up |
+| `offline` | Right before deep sleep, also after a scheduled rotation, and after an update installed during one, with the new `firmware_version`. Not after a wake that didn't need WiFi |
+
+`battery_level` is left out when unknown. A frame that loses its power or WiFi can't say so: take it as offline when nothing has come for two intervals. Answer `200`; the body is ignored. After any other answer the frame tries again a minute later while it is up.
+
+If a schedule fetches from the same server (scheme, host and port), the report carries that schedule's `Authorization` and custom header, and redirects aren't followed. Any other server gets neither; to recognize the frame it can use `device_id`, or a secret in the URL. An `https` server needs a certificate the frame trusts, as for an image request.
+
+Home Assistant gets the same message through `ha_url`, see [Home Assistant wake notifications](#home-assistant-wake-notifications).
 
 ### Config Payload Structure
 

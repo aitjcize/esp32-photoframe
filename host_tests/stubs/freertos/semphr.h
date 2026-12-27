@@ -13,6 +13,8 @@ typedef void *SemaphoreHandle_t;
 
 extern int test_semaphore_create_fails;
 extern int test_semaphore_take_fails;
+// What another task does while a take waits
+extern void (*test_semaphore_during_take)(void);
 
 SemaphoreHandle_t xSemaphoreCreateMutex(void);
 BaseType_t xSemaphoreTake(SemaphoreHandle_t sem, TickType_t ticks);

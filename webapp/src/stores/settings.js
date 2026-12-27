@@ -54,6 +54,8 @@ export const useSettingsStore = defineStore("settings", () => {
     httpAuthWasEnabled: false,
     // Home Assistant
     haUrl: "",
+    // Not on firmware before v2.28.0
+    statusUrl: null,
     // Auto Rotate
     autoRotate: true,
     // Each schedule (#180): { id, cron: [rules], ...SCHEDULE_SETTINGS }; a
@@ -252,6 +254,7 @@ export const useSettingsStore = defineStore("settings", () => {
       deviceSettings.value.lowBatteryThreshold = data.low_battery_threshold ?? 10;
       deviceSettings.value.debugLogEnabled = data.debug_log_enabled === true;
       deviceSettings.value.haUrl = data.ha_url || "";
+      deviceSettings.value.statusUrl = data.status_url ?? null;
       deviceSettings.value.saveDownloadedImages = data.save_downloaded_images !== false;
       deviceSettings.value.accessToken = data.access_token || "";
       // The HTTP API password is never echoed back; keep the input blank and
@@ -371,6 +374,7 @@ export const useSettingsStore = defineStore("settings", () => {
       dns_server: deviceSettings.value.dnsServer,
       ntp_server: deviceSettings.value.ntpServer,
       ha_url: deviceSettings.value.haUrl,
+      status_url: deviceSettings.value.statusUrl?.trim(),
       auto_rotate: deviceSettings.value.autoRotate,
       rotate_schedules: deviceSettings.value.rotateSchedules,
       rotation_mode: deviceSettings.value.rotationMode,

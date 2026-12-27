@@ -668,6 +668,17 @@ esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
     if (item && cJSON_IsString(item)) {
         config_manager_set_ha_url(cJSON_GetStringValue(item));
     }
+    item = cJSON_GetObjectItem(root, "status_url");
+    if (item && cJSON_IsString(item)) {
+        esp_err_t url_err = config_manager_set_status_url(cJSON_GetStringValue(item));
+        if (url_err != ESP_OK) {
+            utils_set_config_error(url_err == ESP_ERR_INVALID_ARG
+                                       ? "Status update URL must start with http:// or https:// "
+                                         "and have at most 255 characters"
+                                       : "Failed to save the status update URL");
+            had_error = true;
+        }
+    }
 
     // Auto Rotate
     item = cJSON_GetObjectItem(root, "auto_rotate");

@@ -40,6 +40,7 @@ typedef enum { SD_ROTATION_RANDOM = 0, SD_ROTATION_SEQUENTIAL = 1 } sd_rotation_
 // Home Assistant
 #define HA_URL_MAX_LEN 256
 #define DEFAULT_HA_URL ""
+#define STATUS_URL_MAX_LEN 256
 
 // Auto Rotate
 #define ROTATION_MODE_MAX_LEN 16
@@ -191,6 +192,7 @@ typedef enum { SD_ROTATION_RANDOM = 0, SD_ROTATION_SEQUENTIAL = 1 } sd_rotation_
 
 // Home Assistant
 #define NVS_HA_URL_KEY "ha_url"
+#define NVS_STATUS_URL_KEY "status_url"
 
 // Auto Rotate
 #define NVS_AUTO_ROTATE_KEY "auto_rotate"

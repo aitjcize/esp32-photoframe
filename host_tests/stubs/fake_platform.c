@@ -14,6 +14,7 @@ const char *esp_err_to_name(esp_err_t code)
 
 int test_semaphore_create_fails = 0;
 int test_semaphore_take_fails = 0;
+void (*test_semaphore_during_take)(void) = NULL;
 static int s_mutex;
 
 SemaphoreHandle_t xSemaphoreCreateMutex(void)
@@ -25,6 +26,11 @@ BaseType_t xSemaphoreTake(SemaphoreHandle_t sem, TickType_t ticks)
 {
     (void) sem;
     (void) ticks;
+    if (test_semaphore_during_take) {
+        void (*other)(void) = test_semaphore_during_take;
+        test_semaphore_during_take = NULL;
+        other();
+    }
     return test_semaphore_take_fails ? pdFALSE : pdTRUE;
 }
 

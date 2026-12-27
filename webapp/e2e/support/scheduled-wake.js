@@ -82,7 +82,7 @@ export function scheduledWake({ secure, debug, cycles = 1 }) {
       source: "url",
       url: ha + path,
       manage_config: true,
-      access_token: "",
+      access_token: id,
       http_header_key: "",
       http_header_value: "",
       save_downloaded_images: false,
@@ -101,11 +101,17 @@ export function scheduledWake({ secure, debug, cycles = 1 }) {
       ha_url: ha,
       rotate_schedules: [schedule(paths[0])],
     };
+    // On the schedule's server, which gets its token with them
+    const statusPath = `/status/${id}`;
+    const reports = "status_url" in before;
+    if (reports) fields.status_url = ha + statusPath;
     const restore = Object.fromEntries(Object.keys(fields).map((k) => [k, before[k]]));
     let needsWake = false;
     try {
       await frame.patchConfig(fields);
       const report = resetFrame();
+      // Without what the frame reported before the reset
+      server.requests.length = 0;
       await waitForFrame(FRAME_URL);
       await checkIdentity();
       skipIf(isNativeUsb(report), "native USB cannot wake a sleeping frame");
@@ -114,16 +120,15 @@ export function scheduledWake({ secure, debug, cycles = 1 }) {
       expect(ready.debug_log_enabled).toBe(debug);
       expect(ready.rotate_schedules[0].url).toBe(ha + paths[0]);
       if (secure) expect(ready.ca_cert_set).toBe(true);
-      // Wait for the cold boot's online notification before counting wakes.
-      await expect
-        .poll(
-          () =>
-            server.requests.some(
-              (r) => r.method === "POST" && JSON.parse(r.body).state === "online"
-            ),
-          { timeout: 30_000 }
-        )
-        .toBe(true);
+      const events = () =>
+        server.requests.map((r) => {
+          if (r.method !== "POST") return r.path;
+          const { state } = JSON.parse(r.body);
+          return r.path === statusPath ? `status ${state}` : state;
+        });
+      // Wait for the cold boot's online notifications before counting wakes.
+      await expect.poll(events, { timeout: 30_000 }).toContain("online");
+      if (reports) await expect.poll(events, { timeout: 30_000 }).toContain("status online");
       // Leave time for the delayed sleep task before the next minute.
       const second = new Date().getSeconds();
       if (second >= 48) await delay((62 - second) * 1000);
@@ -131,15 +136,23 @@ export function scheduledWake({ secure, debug, cycles = 1 }) {
       await frame.patchConfig({ auto_rotate: true });
       needsWake = true;
       expect((await request.post("/api/sleep")).ok()).toBe(true);
-      const events = () =>
-        server.requests.map((r) => (r.method === "POST" ? JSON.parse(r.body).state : r.path));
-      const expected = ["offline"];
+      const asleep = reports ? ["offline", "status offline"] : ["offline"];
+      const expected = [...asleep];
       for (const path of paths) {
-        expected.push("online", path, "update", "offline");
+        const from = expected.length;
+        expected.push("online", path, "update", ...asleep);
         await expect.poll(events, { timeout: 240_000 }).toEqual(expected);
-        const notice = JSON.parse(server.requests[expected.length - 4].body);
-        expect(notice.ota_channel).toBe(channel);
-        const fetch = server.requests[expected.length - 3];
+        const [notice, fetch] = server.requests.slice(from);
+        expect(JSON.parse(notice.body).ota_channel).toBe(channel);
+        expect(notice.headers.authorization).toBeUndefined();
+        if (reports) {
+          const report = server.requests.at(-1);
+          expect(report.headers.authorization).toBe(`Bearer ${id}`);
+          expect(JSON.parse(report.body)).toMatchObject({
+            device_id: info.device_id,
+            firmware_version: info.version,
+          });
+        }
         expect(fetch.headers["x-ota-channel"]).toBe(channel);
         expect(fetch.headers["x-rotation-trigger"]).toBe("schedule");
         expect(fetch.headers["x-rotation-schedule"]).toBe(id);

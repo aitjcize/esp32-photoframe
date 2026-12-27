@@ -420,4 +420,27 @@ test.describe("settings: Home Assistant", () => {
       await frame.patchConfig({ ha_url: before.ha_url });
     }
   });
+
+  test("the status update URL round-trips, and must be a web address", async ({ page, frame }) => {
+    const before = await frame.config();
+    test.skip(!("status_url" in before), "firmware without status updates");
+    await openApp(page);
+    await openSettingsTab(page, "Network");
+    const field = page.getByLabel("Status update URL");
+    await expect(field).toHaveValue(before.status_url);
+
+    const target = "http://nas.lan:9607/api/frame-status?key=1";
+    try {
+      await field.fill(` ${target} `);
+      const patch = nextConfigPatch(page);
+      await saveSettings(page);
+      expect(await patch).toEqual({ status_url: target });
+      expect((await frame.config()).status_url).toBe(target);
+      const refused = await page.request.patch("/api/config", { data: { status_url: "nas/x" } });
+      expect(refused.ok()).toBe(false);
+      expect((await frame.config()).status_url).toBe(target);
+    } finally {
+      await frame.patchConfig({ status_url: before.status_url });
+    }
+  });
 });

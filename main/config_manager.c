@@ -98,6 +98,7 @@ static tailscale_mode_t tailscale_mode;
 
 // Home Assistant
 static char ha_url[HA_URL_MAX_LEN] = {0};
+static char status_url[STATUS_URL_MAX_LEN] = {0};
 
 // Auto Rotate
 static bool auto_rotate_enabled = false;
@@ -723,6 +724,10 @@ esp_err_t config_manager_init(void)
             strncpy(ha_url, DEFAULT_HA_URL, HA_URL_MAX_LEN - 1);
             ha_url[HA_URL_MAX_LEN - 1] = '\0';
             ESP_LOGI(TAG, "No HA URL in NVS, using default (empty)");
+        }
+        size_t status_url_len = sizeof(status_url);
+        if (nvs_get_str(nvs_handle, NVS_STATUS_URL_KEY, status_url, &status_url_len) != ESP_OK) {
+            status_url[0] = '\0';
         }
 
         // Auto Rotate
@@ -1421,6 +1426,63 @@ const char *config_manager_get_ha_url(void)
     return ha_url;
 }
 
+// The HTTP task replaces the status URL and the schedules while the rotation
+// and sleep tasks read them: both under this lock
+#define SCHEDS_LOCK() xSemaphoreTake(sched_lock, portMAX_DELAY)
+#define SCHEDS_UNLOCK() xSemaphoreGive(sched_lock)
+
+static bool http_url_valid(const char *url)
+{
+    const char *host = strncasecmp(url, "http://", 7) == 0    ? url + 7
+                       : strncasecmp(url, "https://", 8) == 0 ? url + 8
+                                                              : "";
+    if (strcspn(host, "/?#") == 0) {
+        return false;
+    }
+    for (const char *p = host; *p; p++) {
+        if (*p <= ' ' || *p > '~') {
+            return false;
+        }
+    }
+    return true;
+}
+
+esp_err_t config_manager_set_status_url(const char *url)
+{
+    size_t len = strlen(url);
+    if (len >= sizeof(status_url) || (len > 0 && !http_url_valid(url))) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    // Every push from the image server repeats it
+    if (strcmp(url, status_url) == 0) {
+        return ESP_OK;
+    }
+    nvs_handle_t nvs_handle;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs_handle);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nvs_set_str(nvs_handle, NVS_STATUS_URL_KEY, url);
+    if (err == ESP_OK) {
+        err = nvs_commit(nvs_handle);
+    }
+    nvs_close(nvs_handle);
+    if (err == ESP_OK) {
+        SCHEDS_LOCK();
+        memcpy(status_url, url, len + 1);
+        SCHEDS_UNLOCK();
+    }
+    return err;
+}
+
+bool config_manager_copy_status_url(char out[STATUS_URL_MAX_LEN])
+{
+    SCHEDS_LOCK();
+    memcpy(out, status_url, STATUS_URL_MAX_LEN);
+    SCHEDS_UNLOCK();
+    return out[0] != '\0';
+}
+
 // ============================================================================
 // Auto Rotate
 // ============================================================================
@@ -1443,11 +1505,6 @@ bool config_manager_get_auto_rotate(void)
 {
     return auto_rotate_enabled;
 }
-
-// The HTTP task replaces the schedules while the rotation and sleep tasks
-// read them: both under this lock
-#define SCHEDS_LOCK() xSemaphoreTake(sched_lock, portMAX_DELAY)
-#define SCHEDS_UNLOCK() xSemaphoreGive(sched_lock)
 
 int config_manager_get_cron_rule_count(void)
 {

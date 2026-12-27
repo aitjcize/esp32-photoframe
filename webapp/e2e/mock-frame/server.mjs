@@ -531,6 +531,15 @@ export function createMockFrame({ profile = "e1002" } = {}) {
     for (const key of ["ha_url", "openai_api_key", "google_api_key"]) {
       if (str(key)) c[key] = json[key];
     }
+    if (str("status_url")) {
+      if (/^(https?:\/\/[^\s/?#]\S{0,247})?$/i.test(json.status_url)) {
+        c.status_url = json.status_url;
+      } else {
+        fail(
+          "Status update URL must start with http:// or https:// and have at most 255 characters"
+        );
+      }
+    }
     if (str("http_password")) {
       if (Buffer.byteLength(json.http_password) > HTTP_PASSWORD_MAX_BYTES) {
         fail(`Device password is too long (max ${HTTP_PASSWORD_MAX_BYTES} bytes)`);

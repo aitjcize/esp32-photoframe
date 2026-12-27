@@ -63,6 +63,13 @@ struct Calls {
 
 Calls g;
 
+std::string StatusUrl()
+{
+    char url[STATUS_URL_MAX_LEN];
+    bool set = config_manager_copy_status_url(url);
+    EXPECT_EQ(set, url[0] != '\0');
+    return url;
+}
 }  // namespace
 
 extern "C" void *heap_caps_calloc_prefer(size_t n, size_t size, size_t num, ...)
@@ -1286,6 +1293,7 @@ TEST_F(ConfigApplyTest, ServerPushCannotTouchOwnerOnlySettings)
         "static_netmask":"255.0.0.0","static_gateway":"6.6.6.1","dns_server":"6.6.6.6",
         "ntp_server":"evil.ntp","http_password":"lockout",
         "device_name":"Pushed","ha_url":"http://ha:8123/",
+        "status_url":"http://nas:9607/api/frame-status",
         "rotate_schedules":[{"cron":["0 6 *"]}]
     })",
                     true),
@@ -1301,7 +1309,18 @@ TEST_F(ConfigApplyTest, ServerPushCannotTouchOwnerOnlySettings)
     // What the server manages still applies
     EXPECT_STREQ(config_manager_get_device_name(), "Pushed");
     EXPECT_STREQ(config_manager_get_ha_url(), "http://ha:8123");
+    EXPECT_EQ(StatusUrl(), "http://nas:9607/api/frame-status");
     EXPECT_EQ(CronRules(), std::vector<std::string>{"0 6 *"});
+}
+
+TEST_F(ConfigApplyTest, RefusesAStatusUrlItCannotReportTo)
+{
+    EXPECT_EQ(Apply(R"({"status_url":"http://nas/status"})"), ESP_OK);
+    EXPECT_NE(Apply(R"({"status_url":"nas/status","ntp_server":"ntp.lan"})"), ESP_OK);
+    EXPECT_EQ(StatusUrl(), "http://nas/status");
+    EXPECT_STREQ(config_manager_get_ntp_server(), "ntp.lan");
+    EXPECT_EQ(Apply(R"({"status_url":""})"), ESP_OK);
+    EXPECT_EQ(StatusUrl(), "");
 }
 
 // Key matching is case-insensitive, so case doesn't get around the filter

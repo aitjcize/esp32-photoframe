@@ -110,6 +110,11 @@ esp_err_t config_manager_set_tailscale(tailscale_mode_t mode);
 
 void config_manager_set_ha_url(const char *url);
 const char *config_manager_get_ha_url(void);
+// Where the frame reports its status (status_report.h), "" for nowhere.
+// ESP_ERR_INVALID_ARG unless it is an http(s) URL or empty.
+esp_err_t config_manager_set_status_url(const char *url);
+// Copies it whole, whoever changes it meanwhile. False when it is "".
+bool config_manager_copy_status_url(char out[STATUS_URL_MAX_LEN]);
 
 // ============================================================================
 // Auto Rotate

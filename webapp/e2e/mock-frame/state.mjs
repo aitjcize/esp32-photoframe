@@ -200,6 +200,7 @@ export function defaultConfig(hasStorage = true) {
     dns_server: "",
     ntp_server: "pool.ntp.org",
     ha_url: "",
+    status_url: "",
     auto_rotate: true,
     rotate_cron: ["0 */12 *"],
     // The built-in schedule's fixed id (config_manager.c); the keys below it

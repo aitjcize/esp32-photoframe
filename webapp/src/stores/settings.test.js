@@ -280,6 +280,20 @@ describe("schedules (#180)", () => {
     expect(store.savedScheduleUrls).toEqual(["https://images.example/photo"]);
   });
 
+  it("sends the status update URL, but not to firmware without it", async () => {
+    const old = await loadedStore();
+    expect(old.store.deviceSettings.statusUrl).toBeNull();
+    expect((await old.store.saveDeviceSettings()).message).toBe("No changes to save");
+
+    const { store, fetch } = await loadedStore(
+      { "PATCH /api/config": { status: "success" } },
+      { ...CONFIG, status_url: "" }
+    );
+    store.deviceSettings.statusUrl = " http://nas:9607/api/frame-status ";
+    await store.saveDeviceSettings();
+    expect(fetch.calls[0].body).toEqual({ status_url: "http://nas:9607/api/frame-status" });
+  });
+
   it("sends an older firmware rotate_cron too, and only when changed", async () => {
     const { store, fetch } = await loadedStore(
       { "PATCH /api/config": { status: "success" } },

@@ -44,6 +44,7 @@
 #include "psram.h"
 #include "remote_config.h"
 #include "server_request.h"
+#include "status_report.h"
 #include "storage.h"
 #include "tailscale.h"
 #include "tls_error.h"
@@ -478,6 +479,7 @@ static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigge
         bool stored = download_sink_close(&sink);
         esp_http_client_cleanup(client);
         free(pinned_cert);
+        status_report_fetched(url, err == ESP_OK);
 
         if (err == ESP_OK && pin_rejected) {
             if (config_manager_clear_ca_cert_der_if_unchanged(url, rejected_pin_generation)) {

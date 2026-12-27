@@ -49,6 +49,7 @@
 #include "psram.h"
 #include "rtc_clock.h"
 #include "splash_screen.h"
+#include "status_report.h"
 #include "storage.h"
 #include "utils.h"
 #include "wake_policy.h"
@@ -224,6 +225,29 @@ static void forget_wifi_and_reprovision(void)
     esp_restart();
 }
 
+// A scheduled wake's update restarted the frame, which sleeps again at once:
+// joins WiFi first, so that the status update URL gets the new version now (from
+// power_manager_enter_sleep) and not at the next rotation
+static void join_wifi_to_report_update(void)
+{
+    if (!wifi_mode_has_network(config_manager_get_wifi_op_mode()) ||
+        !wifi_provisioning_is_provisioned() || !status_report_wanted()) {
+        return;
+    }
+    if (wifi_manager_init() != ESP_OK) {
+        return;
+    }
+    if (connect_to_wifi() != ESP_OK) {
+        wifi_manager_stop_connecting();
+        return;
+    }
+    if (status_report_needs_tailscale()) {
+        tailscale_prepare();
+        tailscale_start(true);
+        status_report_wait_tailscale();
+    }
+}
+
 // Whether this is the first boot after setup (NVS_SETUP_COMPLETE_KEY); clears it
 static bool take_setup_complete(void)
 {
@@ -267,6 +291,7 @@ static void startup_online_work(void)
     // No rotation gate on this path; an install queued in HA is honored
     ESP_LOGI(TAG, "Sending online notification to Home Assistant");
     ota_request_t request = {0};
+    status_report_awake();
     ha_notify_online(NULL, &request);
 
     // Delay OTA check to avoid competing with boot-time network activity
@@ -845,6 +870,7 @@ void app_main(void)
     // wake by sleeping until the next scheduled one
     if (ota_take_sleep_after_update()) {
         ESP_LOGI(TAG, "Restarted after a firmware update during a scheduled wake, sleeping");
+        join_wifi_to_report_update();
         power_manager_enter_sleep();
     }
 

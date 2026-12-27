@@ -531,6 +531,14 @@ firmware_test(
   DEFINES TEST_TAILSCALE
 )
 
+# When the status update URL hears from the frame
+firmware_test(
+  status_report_test
+  SOURCES test_status_report.cpp ../main/status_report.c ../main/config_manager.c ../main/cron.c
+          ../main/rotation_source.c ../main/wifi_mode.c ../main/url_util.c ../main/pin_store.c
+          ../main/download_name.c stubs/fake_nvs.cpp stubs/fake_storage.c
+)
+
 # Saved WiFi setup changes across power loss (specs/wifi)
 firmware_test(
   wifi_store_test

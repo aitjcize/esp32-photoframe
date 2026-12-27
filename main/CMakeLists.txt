@@ -60,6 +60,7 @@ set(SOURCES
     "random_rotation.c"
     "remote_config.c"
     "server_request.c"
+    "status_report.c"
     "reset_reason.c"
     "tls_error.c"
     "url_util.c"

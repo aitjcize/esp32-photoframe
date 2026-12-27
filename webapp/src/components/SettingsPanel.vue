@@ -904,6 +904,19 @@ async function performFactoryReset() {
               :hint="haUrlHint"
               persistent-hint
             />
+
+            <template v-if="settingsStore.deviceSettings.statusUrl !== null">
+              <div class="text-subtitle-1 mt-6 mb-4">Status updates</div>
+              <v-text-field
+                v-model="settingsStore.deviceSettings.statusUrl"
+                label="Status update URL"
+                variant="outlined"
+                placeholder="http://server.local:9607/api/frame-status"
+                maxlength="255"
+                hint="Optional. The frame tells this address when it is online, when it goes to sleep, and its battery level and firmware version. The PhotoFrame server fills in its own."
+                persistent-hint
+              />
+            </template>
           </v-tabs-window-item>
 
           <!-- Auto Rotate Tab -->

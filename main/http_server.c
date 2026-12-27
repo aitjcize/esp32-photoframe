@@ -1399,6 +1399,9 @@ static esp_err_t config_handler(httpd_req_t *req)
         // Home Assistant
         const char *ha_url = config_manager_get_ha_url();
         cJSON_AddStringToObject(root, "ha_url", ha_url ? ha_url : "");
+        char status_url[STATUS_URL_MAX_LEN];
+        config_manager_copy_status_url(status_url);
+        cJSON_AddStringToObject(root, "status_url", status_url);
 
         // Auto Rotate
         cJSON_AddBoolToObject(root, "auto_rotate", config_manager_get_auto_rotate());

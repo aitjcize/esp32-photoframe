@@ -14,7 +14,7 @@
   2. Network (Wi-Fi, IP, DNS, then NTP)
   3. Device API password
   4. Tailscale
-  5. Home Assistant
+  5. Home Assistant, then the status update URL
   6. Auto Rotate
   7. Auto Rotate - storage
   8. Auto Rotate - URL

@@ -30,6 +30,14 @@ extern int test_semaphore_create_fails;
 namespace
 {
 
+std::string StatusUrl()
+{
+    char url[STATUS_URL_MAX_LEN];
+    bool set = config_manager_copy_status_url(url);
+    EXPECT_EQ(set, url[0] != '\0');
+    return url;
+}
+
 const std::string NS = NVS_NAMESPACE;
 
 class ConfigManagerTest : public ::testing::Test
@@ -1852,6 +1860,25 @@ TEST_F(ConfigManagerTest, HaUrlLosesTrailingSlashes)
     EXPECT_STREQ(config_manager_get_ha_url(), "");
 }
 
+TEST_F(ConfigManagerTest, StatusUrlIsAnHttpUrlOrEmpty)
+{
+    SeedNamespace();
+    Init();
+    EXPECT_EQ(StatusUrl(), "");
+    const char *url = "https://nas.local:9607/api/frame-status?key=1";
+    EXPECT_EQ(config_manager_set_status_url(url), ESP_OK);
+    std::string longest = "http://" + std::string(STATUS_URL_MAX_LEN - 7, 'a');
+    for (const char *bad : {"nas.local/x", "ftp://nas/x", "http://", "http:///x", "http://nas/a b",
+                            "http://nas/\r\nX: y", longest.c_str()}) {
+        EXPECT_EQ(config_manager_set_status_url(bad), ESP_ERR_INVALID_ARG) << bad;
+    }
+    EXPECT_EQ(StatusUrl(), url);
+    Init();
+    EXPECT_EQ(StatusUrl(), url);
+    EXPECT_EQ(config_manager_set_status_url(""), ESP_OK);
+    EXPECT_EQ(StoredStr(NVS_STATUS_URL_KEY), "");
+}
+
 // Setters still update the live value when NVS can't be opened; the
 // schedules don't, as they would be gone after a reboot
 TEST_F(ConfigManagerTest, SettersKeepWorkingWhenNvsIsUnavailable)
@@ -1869,5 +1896,4 @@ TEST_F(ConfigManagerTest, SettersKeepWorkingWhenNvsIsUnavailable)
     fake_nvs_fail_open(ESP_OK);
     EXPECT_EQ(StoredStr(NVS_DEVICE_NAME_KEY), "<missing>");
 }
-
 }  // namespace
