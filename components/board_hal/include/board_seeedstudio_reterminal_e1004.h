@@ -35,6 +35,9 @@
 #define BOARD_HAL_I2C_SDA_PIN GPIO_NUM_19
 #define BOARD_HAL_I2C_SCL_PIN GPIO_NUM_20
 
+// The console UART goes to a CH340 that only USB powers
+#define BOARD_HAL_CONSOLE_USB_BRIDGE 1
+
 // Power Management
 #define BOARD_HAL_BAT_ADC_PIN ADC_CHANNEL_0  // GPIO 1
 #define BOARD_HAL_BAT_EN_PIN GPIO_NUM_21

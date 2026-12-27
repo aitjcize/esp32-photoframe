@@ -3,3 +3,4 @@
 
 #define IRAM_ATTR
 #define __NOINIT_ATTR
+#define RTC_DATA_ATTR

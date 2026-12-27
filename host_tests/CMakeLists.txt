@@ -505,6 +505,16 @@ firmware_test(
 )
 target_include_directories(wake_scheduler_companion_test PRIVATE ../components/board_hal/include)
 
+# Sleeping on the chip's own RTC, with a USB-serial chip on the console UART
+firmware_test(
+  wake_scheduler_rtc_test
+  DEFINES TEST_GPIO_CONFIG BOARD_HAL_CONSOLE_USB_BRIDGE=1 CONFIG_SOC_USB_SERIAL_JTAG_SUPPORTED=1
+  SOURCES test_wake_scheduler_rtc.cpp ../main/wake_scheduler_rtc.c
+)
+target_include_directories(
+  wake_scheduler_rtc_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/stubs/deep_sleep
+)
+
 # Settings: what a boot loads from NVS, defaults, migrations, setters
 firmware_test(
   config_manager_test

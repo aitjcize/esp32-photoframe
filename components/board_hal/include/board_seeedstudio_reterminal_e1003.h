@@ -42,6 +42,9 @@
 // GT911 touch controller (J3), powered from the always-on SYS_3V3
 #define BOARD_HAL_TOUCH_INT_PIN GPIO_NUM_2
 
+// The console UART goes to a CH340 that only USB powers
+#define BOARD_HAL_CONSOLE_USB_BRIDGE 1
+
 // Power Management
 #define BOARD_HAL_BAT_ADC_PIN ADC_CHANNEL_0  // GPIO 1
 #define BOARD_HAL_BAT_EN_PIN GPIO_NUM_40

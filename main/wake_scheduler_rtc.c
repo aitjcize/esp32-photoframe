@@ -1,3 +1,4 @@
+#include "board_hal.h"
 #include "esp_attr.h"
 #include "esp_sleep.h"
 #include "sdkconfig.h"
@@ -5,6 +6,25 @@
 
 #if CONFIG_SOC_USB_SERIAL_JTAG_SUPPORTED
 #include "hal/usb_serial_jtag_ll.h"
+#endif
+
+#ifdef BOARD_HAL_CONSOLE_USB_BRIDGE
+#include "driver/gpio.h"
+#include "esp_rom_serial_output.h"
+#include "soc/uart_pins.h"
+
+// ESP-IDF isolates the loose pads for deep sleep except the console UART's.
+// TX would idle high all night, feeding the unpowered USB-serial chip through
+// its RXD pin.
+static void release_console_pins(void)
+{
+    esp_rom_output_tx_wait_idle(0);
+    gpio_config_t cfg = {
+        .mode = GPIO_MODE_DISABLE,
+        .pin_bit_mask = (1ULL << U0TXD_GPIO_NUM) | (1ULL << U0RXD_GPIO_NUM),
+    };
+    gpio_config(&cfg);
+}
 #endif
 
 RTC_DATA_ATTR static wake_state_t s_state;
@@ -41,6 +61,9 @@ static void rtc_sleep(void)
     // The USB-Serial-JTAG PHY draws ~250 µA in deep sleep. The console is dead
     // after this, which is fine since we never return.
     usb_serial_jtag_ll_phy_enable_pad(false);
+#endif
+#ifdef BOARD_HAL_CONSOLE_USB_BRIDGE
+    release_console_pins();
 #endif
     esp_deep_sleep_start();
 }
