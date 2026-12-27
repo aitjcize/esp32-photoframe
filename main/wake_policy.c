@@ -90,6 +90,15 @@ bool wake_policy_starts_sleep_timer(wakeup_source_t source)
              source == WAKEUP_SOURCE_TIMER);
 }
 
+// Less than a day, or a frame rotating once a day would try every other day
+#define CLOCK_SYNC_INTERVAL_SEC (20 * 60 * 60)
+
+bool wake_policy_clock_sync_due(int64_t last, int64_t now)
+{
+    // Later than now: the clock was lost
+    return last > now || now - last >= CLOCK_SYNC_INTERVAL_SEC;
+}
+
 bool wake_policy_drift_needs_sync(time_t expected, time_t now)
 {
     int drift = (int) (now - expected);

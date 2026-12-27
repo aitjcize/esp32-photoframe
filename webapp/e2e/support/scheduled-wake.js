@@ -236,3 +236,127 @@ export function scheduledWake({ secure, debug, cycles = 1 }) {
     }
   };
 }
+
+// Rotates the frame from its storage every minute, with neither Home Assistant
+// nor `fields` changing that, then puts its settings and picture back. `check`
+// gets a function that puts the frame to sleep and one that wakes it for good.
+async function rotateFromStorage({ frame, request }, fields, check) {
+  test.setTimeout(900_000);
+  skipIf(!FRAME_SERIAL, "needs a USB-to-UART bridge to wake the sleeping frame");
+  const info = await frame.get("/api/system-info");
+  const before = await frame.config();
+  skipIf(!("status_url" in before) || !before.rotate_schedules?.length, "no status reports");
+  skipIf(pinAtRisk(before), "changing the schedules could lose a certificate pin");
+  skipIf(!info.sdcard_inserted && !info.has_flash_storage, "logging needs persistent storage");
+  const preview = await request.get("/api/current_image");
+  const type = preview.headers()["content-type"];
+  skipIf(
+    !preview.ok() || !["image/jpeg", "image/png"].includes(type),
+    "need a picture to put back"
+  );
+  const original = await preview.body();
+  skipIf(!original.length || original.length > 5 * 1024 * 1024, "cannot re-upload this picture");
+  const all = {
+    auto_rotate: false,
+    auto_update: false,
+    deep_sleep_enabled: true,
+    debug_log_enabled: true,
+    ha_url: "",
+    status_url: "",
+    rotate_schedules: [
+      { id: randomBytes(4).toString("hex"), cron: ["* * *"], source: "storage", order: "random" },
+    ],
+    ...fields,
+  };
+  const restore = Object.fromEntries(Object.keys(all).map((k) => [k, before[k]]));
+  let asleep = false;
+  const wake = async () => {
+    const report = resetFrame();
+    await waitForFrame(FRAME_URL);
+    asleep = false;
+    return report;
+  };
+  const sleep = async () => {
+    // On USB the frame also rotates while awake: not across a minute
+    const second = new Date().getSeconds();
+    if (second >= 48) await delay((62 - second) * 1000);
+    await frame.patchConfig({ auto_rotate: true });
+    asleep = true;
+    expect((await request.post("/api/sleep")).ok()).toBe(true);
+  };
+  try {
+    await frame.patchConfig(all);
+    skipIf(isNativeUsb(await wake()), "native USB cannot wake a sleeping frame");
+    await check(sleep, wake);
+  } finally {
+    if (asleep) {
+      try {
+        resetFrame();
+      } catch {
+        // USB can fail while the frame is already reachable over HTTP.
+      }
+    }
+    await waitForFrame(FRAME_URL);
+    try {
+      await frame.patchConfig({ auto_rotate: false });
+      // Refused while a rotation begun before that is still drawn
+      await expect(async () => {
+        const back = await request.post("/api/display-image", {
+          headers: { "Content-Type": type },
+          data: original,
+          timeout: 120_000,
+        });
+        expect(back.ok(), "restoring previous picture").toBe(true);
+      }).toPass({ timeout: 180_000, intervals: [5000] });
+    } finally {
+      // A boot check still in flight could install an update on its own.
+      const checked = !restore.auto_update || (await bootUpdateCheckDone(request));
+      await frame.patchConfig(checked ? restore : { ...restore, auto_update: false });
+      expect(checked, "boot update check did not finish, auto_update left off").toBe(true);
+    }
+  }
+}
+
+// The status update URL alone is reason enough to join WiFi.
+export async function storageWakeReport({ frame, request }) {
+  const info = await frame.get("/api/system-info");
+  const ip = await localAddressFacing(new URL(FRAME_URL).hostname);
+  const server = await startServer({ image: photo });
+  try {
+    await rotateFromStorage({ frame, request }, {}, async (sleep) => {
+      const states = () => server.requests.map((r) => JSON.parse(r.body).state);
+      // A new address is told at once
+      await frame.patchConfig({ status_url: `http://${ip}:${server.port}/status` });
+      await expect.poll(states, { timeout: 30_000 }).toEqual(["online"]);
+      await sleep();
+      // Going to sleep, then after the first rotation
+      await expect.poll(states, { timeout: 240_000 }).toEqual(["online", "offline", "offline"]);
+      const report = server.requests.at(-1);
+      expect(report.headers.authorization).toBeUndefined();
+      expect(JSON.parse(report.body)).toMatchObject({
+        device_id: info.device_id,
+        firmware_version: info.version,
+      });
+    });
+  } finally {
+    await server.close();
+  }
+}
+
+// Without any address, WiFi stays off but for the clock, once a day. This
+// computer answers no NTP, so the clock is due and the try fails.
+export async function storageWakeClock({ frame, request }) {
+  const fields = { ntp_server: await localAddressFacing(new URL(FRAME_URL).hostname) };
+  await rotateFromStorage({ frame, request }, fields, async (sleep, wake) => {
+    await sleep();
+    await delay(240_000);
+    await wake();
+    const log = await (await request.get("/api/debug/log")).text();
+    // Between the resets before and after
+    const slept = log.split("Not a deep sleep wakeup").at(-2);
+    const wakes = slept.split("Wakeup caused by timer").slice(1);
+    const joined = wakes.map((w) => w.match(/Initializing WiFi for (.*)/)?.[1].trim() ?? "off");
+    expect(joined.length).toBeGreaterThanOrEqual(2);
+    expect(joined).toEqual(["the clock", ...joined.slice(1).map(() => "off")]);
+  });
+}

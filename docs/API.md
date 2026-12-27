@@ -380,7 +380,9 @@ Get current device configuration.
   picker fills this in from an IANA zone name. Must be 1–63 printable ASCII
   characters; the rule itself is not parsed, and one `tzset()` cannot read
   silently behaves as UTC.
-- `ntp_server`: NTP server address
+- `ntp_server`: NTP server address. The frame sets its clock at startup and about
+  once a day. A frame that rotates from its storage and needs WiFi for nothing
+  else joins it for this alone on one of its wakes that day
 - `http_auth_enabled`: Whether a device password is set (see
   [Authentication](#authentication)). Read-only; the password itself is never
   returned — set or clear it with `http_password` on `PATCH /api/config`
@@ -1118,11 +1120,11 @@ The frame sends `POST <status_url>`:
 | `state` | Sent |
 |---------|------|
 | `online` | When the frame starts for its owner (not for a scheduled rotation, whose image request tells an image server as much), and every 5 minutes while it stays up |
-| `offline` | Right before deep sleep, also after a scheduled rotation, and after an update installed during one, with the new `firmware_version`. Not after a wake that didn't need WiFi |
+| `offline` | Right before deep sleep, also after a scheduled rotation, and after an update installed during one, with the new `firmware_version`. A scheduled rotation from the frame's storage joins WiFi for this, as it does for Home Assistant |
 
 `battery_level` is left out when unknown. A frame that loses its power or WiFi can't say so: take it as offline when nothing has come for two intervals. Answer `200`; the body is ignored. After any other answer the frame tries again a minute later while it is up.
 
-If a schedule fetches from the same server (scheme, host and port), the report carries that schedule's `Authorization` and custom header, and redirects aren't followed. Any other server gets neither; to recognize the frame it can use `device_id`, or a secret in the URL. An `https` server needs a certificate the frame trusts, as for an image request.
+If a schedule fetches from the same server (scheme, host and port), the report carries that schedule's `Authorization` and custom header, and redirects aren't followed. Any other server gets neither; to recognize the frame it can use `device_id`, as the PhotoFrame server does, or a secret in the URL. An `https` server needs a certificate the frame trusts, as for an image request.
 
 Home Assistant gets the same message through `ha_url`, see [Home Assistant wake notifications](#home-assistant-wake-notifications).
 

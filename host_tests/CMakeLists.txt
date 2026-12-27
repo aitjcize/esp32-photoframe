@@ -554,6 +554,13 @@ firmware_test(
           ../main/periodic_tasks.c stubs/fake_nvs.cpp
 )
 
+# When a wake joins WiFi for the clock, with the stored times of the last sync
+firmware_test(
+  clock_sync_test
+  SOURCES test_clock_sync.cpp ../main/clock_sync.c ../main/periodic_tasks.c
+          ../main/wake_policy.c ../main/network_backoff.c ../main/cron.c stubs/fake_nvs.cpp
+)
+
 # Album directories and the enabled-album list; each test runs in its own
 # temporary directory, so the relative mount point never collides
 firmware_test(

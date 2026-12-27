@@ -31,10 +31,34 @@ bool wifi_mode_parse(const char *name, wifi_op_mode_t *out);
 // the frame goes back to STA.
 rotation_mode_t wifi_mode_rotation(rotation_mode_t stored, wifi_op_mode_t mode);
 
-// Whether a scheduled or ROTATE wake brings WiFi up: never in hotspot mode,
-// otherwise for URL rotation, a Home Assistant post or a due update check
-bool wifi_mode_wake_needs_wifi(wifi_op_mode_t mode, rotation_mode_t rotation, bool ha_configured,
-                               bool update_check_due);
+// What a scheduled or ROTATE wake may need the network for
+typedef struct {
+    bool url_rotation;    // the picture itself
+    bool home_assistant;  // may veto the rotation, and gets the battery level
+    bool status_report;   // the status update URL is set
+    bool update_check;    // automatic updates are on and the daily check is due
+    bool clock_sync;      // wake_policy_clock_sync_due()
+} wifi_wake_needs_t;
+
+typedef enum {
+    WIFI_WAKE_OFF,
+    WIFI_WAKE_URL_ROTATION,
+    WIFI_WAKE_HOME_ASSISTANT,
+    WIFI_WAKE_STATUS_REPORT,
+    WIFI_WAKE_UPDATE_CHECK,
+    WIFI_WAKE_CLOCK_SYNC,
+} wifi_wake_reason_t;
+
+// Why such a wake joins WiFi: the first of its needs, so WIFI_WAKE_CLOCK_SYNC
+// means the clock alone. WIFI_WAKE_OFF without any, and always for a frame that
+// has no network to join (its own hotspot, or never set up).
+wifi_wake_reason_t wifi_mode_wake_reason(wifi_op_mode_t mode, bool provisioned,
+                                         wifi_wake_needs_t needs);
+const char *wifi_mode_wake_reason_name(wifi_wake_reason_t reason);
+
+// Whether such a wake shows the "Wi-Fi password rejected" screen: once, and only
+// if the picture needs the network. A rotation from storage draws over it.
+bool wifi_mode_wake_shows_rejected(wifi_wake_reason_t reason, bool rejected, bool shown);
 
 // Shows a hotspot password as a join QR with show(): a new one, which no
 // phone knows, or a pending one (drawn when switching from the web UI or

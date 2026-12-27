@@ -28,13 +28,36 @@ rotation_mode_t wifi_mode_rotation(rotation_mode_t stored, wifi_op_mode_t mode)
     return mode == WIFI_OP_MODE_HOTSPOT ? ROTATION_MODE_STORAGE : stored;
 }
 
-bool wifi_mode_wake_needs_wifi(wifi_op_mode_t mode, rotation_mode_t rotation, bool ha_configured,
-                               bool update_check_due)
+wifi_wake_reason_t wifi_mode_wake_reason(wifi_op_mode_t mode, bool provisioned,
+                                         wifi_wake_needs_t needs)
 {
-    if (mode == WIFI_OP_MODE_HOTSPOT) {
-        return false;
+    if (!wifi_mode_has_network(mode) || !provisioned) {
+        return WIFI_WAKE_OFF;
     }
-    return rotation == ROTATION_MODE_URL || ha_configured || update_check_due;
+    return needs.url_rotation     ? WIFI_WAKE_URL_ROTATION
+           : needs.home_assistant ? WIFI_WAKE_HOME_ASSISTANT
+           : needs.status_report  ? WIFI_WAKE_STATUS_REPORT
+           : needs.update_check   ? WIFI_WAKE_UPDATE_CHECK
+           : needs.clock_sync     ? WIFI_WAKE_CLOCK_SYNC
+                                  : WIFI_WAKE_OFF;
+}
+
+const char *wifi_mode_wake_reason_name(wifi_wake_reason_t reason)
+{
+    static const char *const names[] = {
+        [WIFI_WAKE_OFF] = "nothing",
+        [WIFI_WAKE_URL_ROTATION] = "URL rotation",
+        [WIFI_WAKE_HOME_ASSISTANT] = "Home Assistant",
+        [WIFI_WAKE_STATUS_REPORT] = "the status report",
+        [WIFI_WAKE_UPDATE_CHECK] = "the firmware update check",
+        [WIFI_WAKE_CLOCK_SYNC] = "the clock",
+    };
+    return names[reason];
+}
+
+bool wifi_mode_wake_shows_rejected(wifi_wake_reason_t reason, bool rejected, bool shown)
+{
+    return rejected && !shown && reason == WIFI_WAKE_URL_ROTATION;
 }
 
 bool wifi_mode_show_hotspot_qr(bool new_password, bool pending, bool would_lose_picture,

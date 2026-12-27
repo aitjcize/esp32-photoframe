@@ -4,6 +4,7 @@
 
 #include "cJSON.h"
 #include "cert_pin.h"
+#include "clock_sync.h"
 #include "config.h"
 #include "config_manager.h"
 #include "cron.h"
@@ -638,6 +639,7 @@ esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
     item = cJSON_GetObjectItem(root, "ntp_server");
     if (item && cJSON_IsString(item)) {
         config_manager_set_ntp_server(cJSON_GetStringValue(item));
+        clock_sync_forget_try();
         periodic_tasks_force_run(SNTP_TASK_NAME);
         periodic_tasks_check_and_run();
     }

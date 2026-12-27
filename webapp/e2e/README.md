@@ -89,7 +89,7 @@ network credentials outside the checkout in a private file (mode 600)
 with the following JSON structure.
 
 ```json
-{"ssid":"Test network","password":"test passphrase"}
+{ "ssid": "Test network", "password": "test passphrase" }
 ```
 
 To run just this case, use the release command above with
@@ -190,7 +190,9 @@ For Wi-Fi, memory, TLS, scheduling or logging changes, also run the
 optional cases in `scheduled-wake-optional.spec.js` separately. They
 cover HTTP with logging on and three consecutive HTTPS wakes with no USB
 reset between rotations. Each response advances the next URL or disables
-rotation on the final wake.
+rotation on the final wake. Two more cases rotate from the frame's
+storage: one expects its report at the status update URL, the other expects
+WiFi to stay off except once for the clock.
 
 ```bash
 FRAME_HOST=192.168.0.125 FRAME_SERIAL=/dev/cu.wchusbserial210 \

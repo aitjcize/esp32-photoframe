@@ -2,6 +2,7 @@
 // its own process (ctest), as going to sleep is final.
 #include <gtest/gtest.h>
 
+#include <cstring>
 #include <functional>
 #include <string>
 #include <vector>
@@ -26,6 +27,7 @@ std::vector<Sent> sent;
 int http_status;
 bool connected;
 std::function<void()> during_post;
+std::string waited_for;
 
 const char *kUrl = "http://nas.local:9607/image";
 const char *kStatusUrl = "http://nas.local:9607/api/frame-status";
@@ -51,14 +53,15 @@ frame_route_t tailscale_notify_route(const char *, const char *)
     return ROUTE_NORMAL;
 }
 
-frame_route_t tailscale_route(const char *)
+frame_route_t tailscale_route(const char *url)
 {
+    waited_for = url;
     return ROUTE_NORMAL;
 }
 
-bool tailscale_needed(const char *)
+bool tailscale_needed(const char *url)
 {
-    return false;
+    return strstr(url, ".ts.net") != nullptr;
 }
 
 esp_err_t notify_post(const notify_target_t *to, const char *state, notify_result_t *result)
@@ -83,6 +86,7 @@ class StatusReportTest : public ::testing::Test
         http_status = 200;
         connected = true;
         during_post = nullptr;
+        waited_for.clear();
         test_esp_timer_now_us = kMinute;
         ASSERT_EQ(config_manager_init(), ESP_OK);
         ASSERT_EQ(status_report_init(), ESP_OK);
@@ -104,6 +108,21 @@ class StatusReportTest : public ::testing::Test
         ASSERT_EQ(config_manager_set_schedules(s.data(), (int) s.size()), ESP_OK);
     }
 };
+
+// A wake from storage starts Tailscale and waits for it only for such an address
+TEST_F(StatusReportTest, WaitsForTailscaleOnlyIfTheUrlNeedsIt)
+{
+    EXPECT_FALSE(status_report_needs_tailscale());
+    ASSERT_EQ(config_manager_set_status_url("http://nas.tail1234.ts.net/api/frame-status"), ESP_OK);
+    EXPECT_TRUE(status_report_needs_tailscale());
+    status_report_wait_tailscale();
+    EXPECT_EQ(waited_for, "http://nas.tail1234.ts.net/api/frame-status");
+    waited_for.clear();
+    ASSERT_EQ(config_manager_set_status_url(""), ESP_OK);
+    EXPECT_FALSE(status_report_needs_tailscale());
+    status_report_wait_tailscale();
+    EXPECT_EQ(waited_for, "");
+}
 
 TEST_F(StatusReportTest, TellsNobodyWithoutAUrl)
 {

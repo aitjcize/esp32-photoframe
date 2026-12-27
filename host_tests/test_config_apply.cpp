@@ -18,6 +18,7 @@
 extern "C" {
 #include "cJSON.h"
 #include "cert_pin.h"
+#include "clock_sync.h"
 #include "config.h"
 #include "config_manager.h"
 #include "debug_log.h"
@@ -51,6 +52,7 @@ struct Calls {
     std::deque<esp_err_t> wifi_results;
     std::vector<std::string> forced_tasks;
     int periodic_checks = 0;
+    int clock_tries_forgotten = 0;
     int paint_inits = 0;
     int rotate_timer_resets = 0;
     std::vector<std::string> pinned_urls;
@@ -130,6 +132,11 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
     esp_err_t r = g.wifi_results.front();
     g.wifi_results.pop_front();
     return r;
+}
+
+void clock_sync_forget_try(void)
+{
+    g.clock_tries_forgotten++;
 }
 
 esp_err_t periodic_tasks_force_run(const char *task_name)
@@ -477,6 +484,7 @@ TEST_F(ConfigApplyTest, NtpServerChangeForcesATimeSync)
     EXPECT_STREQ(config_manager_get_ntp_server(), "time.lan");
     EXPECT_EQ(g.forced_tasks, std::vector<std::string>{SNTP_TASK_NAME});
     EXPECT_EQ(g.periodic_checks, 1);
+    EXPECT_EQ(g.clock_tries_forgotten, 1);
 }
 
 // Static addresses arrive on their own or together; a switch to static mode

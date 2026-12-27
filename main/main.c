@@ -8,6 +8,7 @@
 #include "album_manager.h"
 #include "board_hal.h"
 #include "cJSON.h"
+#include "clock_sync.h"
 #include "color_palette.h"
 #include "config.h"
 #include "config_manager.h"
@@ -125,6 +126,7 @@ static esp_err_t sntp_sync_periodic_callback(void)
     time_t now = 0;
     time(&now);
     log_wall_clock("SNTP sync");
+    clock_sync_done();
 
     if (board_hal_rtc_is_available()) {
         esp_err_t ret = board_hal_rtc_set_time(now);
@@ -230,8 +232,9 @@ static void forget_wifi_and_reprovision(void)
 // power_manager_enter_sleep) and not at the next rotation
 static void join_wifi_to_report_update(void)
 {
-    if (!wifi_mode_has_network(config_manager_get_wifi_op_mode()) ||
-        !wifi_provisioning_is_provisioned() || !status_report_wanted()) {
+    wifi_wake_needs_t needs = {.status_report = status_report_wanted()};
+    if (wifi_mode_wake_reason(config_manager_get_wifi_op_mode(), wifi_provisioning_is_provisioned(),
+                              needs) == WIFI_WAKE_OFF) {
         return;
     }
     if (wifi_manager_init() != ESP_OK) {
@@ -582,12 +585,21 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
     // The daily update check needs the network even when nothing else does
     bool update_check_due = config_manager_get_auto_update() && ota_should_check_daily();
 
-    if (wifi_mode_wake_needs_wifi(config_manager_get_wifi_op_mode(), rotation_mode, ha_configured,
-                                  update_check_due)) {
-        ESP_LOGI(TAG, "Initializing WiFi for %s",
-                 rotation_mode == ROTATION_MODE_URL ? "URL rotation"
-                 : ha_configured                    ? "HA battery post"
-                                                    : "firmware update check");
+    wifi_wake_needs_t needs = {
+        .url_rotation = rotation_mode == ROTATION_MODE_URL,
+        .home_assistant = ha_configured,
+        .status_report = status_report_wanted(),
+        .update_check = update_check_due,
+        .clock_sync = clock_sync_due(),
+    };
+    wifi_wake_reason_t wifi_reason = wifi_mode_wake_reason(
+        config_manager_get_wifi_op_mode(), wifi_provisioning_is_provisioned(), needs);
+
+    if (wifi_reason != WIFI_WAKE_OFF) {
+        if (needs.clock_sync) {
+            clock_sync_begin();
+        }
+        ESP_LOGI(TAG, "Initializing WiFi for %s", wifi_mode_wake_reason_name(wifi_reason));
         ESP_ERROR_CHECK(wifi_manager_init());
 
         esp_err_t wifi_err = connect_to_wifi();
@@ -600,7 +612,8 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
             ESP_LOGW(TAG, "WiFi unavailable");
             // Shown once, so a frame that stopped updating explains why; later wakes
             // keep trying without redrawing it until WiFi connects again
-            if (wifi_err == ESP_FAIL && !wifi_rejected_screen_shown()) {
+            if (wifi_mode_wake_shows_rejected(wifi_reason, wifi_err == ESP_FAIL,
+                                              wifi_rejected_screen_shown())) {
                 ESP_LOGW(TAG, "WiFi password rejected; showing it on the panel");
                 display_wifi_rejected_screen();
             }
@@ -622,7 +635,9 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
         power_manager_enter_sleep();
     }
 
-    if (tailscale_wake_needed(wifi_connected, rotation_mode, wake_time, ha_configured)) {
+    bool status_by_tailscale = wifi_connected && status_report_needs_tailscale();
+    if (status_by_tailscale ||
+        tailscale_wake_needed(wifi_connected, rotation_mode, wake_time, ha_configured)) {
         tailscale_prepare();
         tailscale_start(true);
     }
@@ -676,6 +691,9 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
         ota_wake_start_pending_update(&request);
         ota_wait_for_install(OTA_WAKE_INSTALL_MAX_SEC);
         ota_restart_if_installed();
+        if (status_by_tailscale) {
+            status_report_wait_tailscale();
+        }
         power_manager_enter_sleep();
     }
 
@@ -695,6 +713,10 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
 
     if (wifi_connected && ha_configured) {
         ha_notify_update();
+    }
+    // Connected during the rotation, most likely; the report itself won't wait
+    if (status_by_tailscale) {
+        status_report_wait_tailscale();
     }
 
     // What HA queued, or with auto_update on, what the daily check found. Runs

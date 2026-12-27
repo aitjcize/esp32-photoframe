@@ -66,6 +66,7 @@ set(SOURCES
     "url_util.c"
     "version.c"
     "wake_policy.c"
+    "clock_sync.c"
     "wake_scheduler_companion.c"
     "wake_scheduler_rtc.c"
     "wifi_qr.c"

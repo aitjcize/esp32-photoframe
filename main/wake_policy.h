@@ -50,6 +50,10 @@ bool wake_policy_wifi_performance(bool deep_sleep_enabled, wakeup_source_t sourc
 // can take longer than the countdown).
 bool wake_policy_starts_sleep_timer(wakeup_source_t source);
 
+// Whether a wake that has no other use for the network should join WiFi to set
+// the clock, given when it was last set or that was last tried: about once a day
+bool wake_policy_clock_sync_due(int64_t last, int64_t now);
+
 // Whether a timer wake this far off its expected time should resync the
 // clock (more than 30 s either way)
 bool wake_policy_drift_needs_sync(time_t expected, time_t now);

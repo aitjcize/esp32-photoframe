@@ -200,6 +200,19 @@ TEST(WakeDrift, MoreThanThirtySecondsEitherWayResyncs)
     EXPECT_TRUE(wake_policy_drift_needs_sync(expected, expected - 31));
 }
 
+TEST(WakeClock, IsDueOnceADay)
+{
+    const int64_t now = 1700000000, hour = 3600;
+    EXPECT_FALSE(wake_policy_clock_sync_due(now, now));
+    EXPECT_FALSE(wake_policy_clock_sync_due(now - 20 * hour + 1, now));
+    EXPECT_TRUE(wake_policy_clock_sync_due(now - 20 * hour, now));
+    // A frame rotating once a day, a little early
+    EXPECT_TRUE(wake_policy_clock_sync_due(now - 24 * hour + 60, now));
+    // The clock was lost, which a failed try then stores
+    EXPECT_TRUE(wake_policy_clock_sync_due(now, 5));
+    EXPECT_FALSE(wake_policy_clock_sync_due(5, hour));
+}
+
 TEST(WakeTarget, OnlyAFutureBoundaryOfATimerWake)
 {
     const time_t now = 1700000000;

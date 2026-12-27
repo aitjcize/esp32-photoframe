@@ -44,23 +44,56 @@ TEST(WifiModeTest, HotspotRotatesFromStorage)
     EXPECT_EQ(wifi_mode_rotation(ROTATION_MODE_STORAGE, WIFI_OP_MODE_STA), ROTATION_MODE_STORAGE);
 }
 
-TEST(WifiModeTest, HotspotWakesNeverBringWifiUp)
+wifi_wake_needs_t Needs(int bits)
 {
-    for (rotation_mode_t rotation : {ROTATION_MODE_URL, ROTATION_MODE_STORAGE}) {
-        for (bool ha : {false, true}) {
-            for (bool update : {false, true}) {
-                EXPECT_FALSE(wifi_mode_wake_needs_wifi(WIFI_OP_MODE_HOTSPOT, rotation, ha, update));
-            }
-        }
+    return {
+        .url_rotation = (bits & 1) != 0,
+        .home_assistant = (bits & 2) != 0,
+        .status_report = (bits & 4) != 0,
+        .update_check = (bits & 8) != 0,
+        .clock_sync = (bits & 16) != 0,
+    };
+}
+
+// Only a rotation from storage that nothing else needs the network for leaves
+// WiFi off
+TEST(WifiModeTest, WakesJoinWifiForTheFirstOfTheirNeeds)
+{
+    const wifi_wake_reason_t reasons[] = {WIFI_WAKE_URL_ROTATION, WIFI_WAKE_HOME_ASSISTANT,
+                                          WIFI_WAKE_STATUS_REPORT, WIFI_WAKE_UPDATE_CHECK,
+                                          WIFI_WAKE_CLOCK_SYNC};
+    EXPECT_EQ(wifi_mode_wake_reason(WIFI_OP_MODE_STA, true, Needs(0)), WIFI_WAKE_OFF);
+    for (int bits = 1; bits < 32; bits++) {
+        EXPECT_EQ(wifi_mode_wake_reason(WIFI_OP_MODE_STA, true, Needs(bits)),
+                  reasons[__builtin_ctz(bits)])
+            << bits;
     }
 }
 
-TEST(WifiModeTest, StaWakesBringWifiUpForTheNetworkWork)
+TEST(WifiModeTest, WakesWithoutANetworkToJoinLeaveWifiOff)
 {
-    EXPECT_TRUE(wifi_mode_wake_needs_wifi(WIFI_OP_MODE_STA, ROTATION_MODE_URL, false, false));
-    EXPECT_TRUE(wifi_mode_wake_needs_wifi(WIFI_OP_MODE_STA, ROTATION_MODE_STORAGE, true, false));
-    EXPECT_TRUE(wifi_mode_wake_needs_wifi(WIFI_OP_MODE_STA, ROTATION_MODE_STORAGE, false, true));
-    EXPECT_FALSE(wifi_mode_wake_needs_wifi(WIFI_OP_MODE_STA, ROTATION_MODE_STORAGE, false, false));
+    for (int bits = 0; bits < 32; bits++) {
+        EXPECT_EQ(wifi_mode_wake_reason(WIFI_OP_MODE_HOTSPOT, true, Needs(bits)), WIFI_WAKE_OFF);
+        EXPECT_EQ(wifi_mode_wake_reason(WIFI_OP_MODE_STA, false, Needs(bits)), WIFI_WAKE_OFF);
+    }
+}
+
+TEST(WifiModeTest, ARejectedPasswordIsShownOnceWhereNoPictureFollows)
+{
+    EXPECT_TRUE(wifi_mode_wake_shows_rejected(WIFI_WAKE_URL_ROTATION, true, false));
+    EXPECT_FALSE(wifi_mode_wake_shows_rejected(WIFI_WAKE_URL_ROTATION, true, true));
+    EXPECT_FALSE(wifi_mode_wake_shows_rejected(WIFI_WAKE_URL_ROTATION, false, false));
+    for (auto reason : {WIFI_WAKE_OFF, WIFI_WAKE_HOME_ASSISTANT, WIFI_WAKE_STATUS_REPORT,
+                        WIFI_WAKE_UPDATE_CHECK, WIFI_WAKE_CLOCK_SYNC}) {
+        EXPECT_FALSE(wifi_mode_wake_shows_rejected(reason, true, false));
+    }
+}
+
+TEST(WifiModeTest, EveryWakeReasonHasAName)
+{
+    for (int reason = WIFI_WAKE_OFF; reason <= WIFI_WAKE_CLOCK_SYNC; reason++) {
+        EXPECT_STRNE(wifi_mode_wake_reason_name((wifi_wake_reason_t) reason), "");
+    }
 }
 
 // The saved Home Assistant is out of reach from the hotspot: no wake brings
