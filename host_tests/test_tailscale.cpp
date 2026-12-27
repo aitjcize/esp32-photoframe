@@ -233,16 +233,16 @@ TEST_F(TailscaleTest, OnlyOnlineNotificationsRequestAndWaitForAPeer)
     ml.ip = 0x64400022;
     ready = respond = true;
     for (auto state : {"update", "offline"}) {
-        EXPECT_EQ(tailscale_ha_route(server, state), ROUTE_UNAVAILABLE);
-        EXPECT_EQ(tailscale_ha_route("http://home.local", state), ROUTE_NORMAL);
+        EXPECT_EQ(tailscale_notify_route(server, state), ROUTE_UNAVAILABLE);
+        EXPECT_EQ(tailscale_notify_route("http://home.local", state), ROUTE_NORMAL);
         EXPECT_EQ(handshakes, 0);
         EXPECT_EQ(now, 0);
     }
-    ASSERT_EQ(tailscale_ha_route(server, "online"), ROUTE_TAILSCALE);
+    ASSERT_EQ(tailscale_notify_route(server, "online"), ROUTE_TAILSCALE);
     EXPECT_EQ(handshakes, 1);
     EXPECT_GT(now, 0);
     for (auto state : {"update", "offline"}) {
-        EXPECT_EQ(tailscale_ha_route("http://[100.64.1.2]/ha", state), ROUTE_TAILSCALE);
+        EXPECT_EQ(tailscale_notify_route("http://[100.64.1.2]/ha", state), ROUTE_TAILSCALE);
     }
     EXPECT_EQ(handshakes, 1);
 }

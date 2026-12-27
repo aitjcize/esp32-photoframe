@@ -402,7 +402,7 @@ frame_route_t tailscale_route(const char *url)
     return route_for(url, true);
 }
 
-frame_route_t tailscale_ha_route(const char *url, const char *state)
+frame_route_t tailscale_notify_route(const char *url, const char *state)
 {
     return route_for(url, state && strcmp(state, "online") == 0);
 }

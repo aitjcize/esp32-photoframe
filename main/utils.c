@@ -43,6 +43,7 @@
 #include "processing_settings.h"
 #include "psram.h"
 #include "remote_config.h"
+#include "server_request.h"
 #include "storage.h"
 #include "tailscale.h"
 #include "tls_error.h"
@@ -385,26 +386,7 @@ static esp_err_t fetch_perform_download(const schedule_t *sched, rotation_trigge
         esp_http_client_set_header(client, "Accept", FRAME_IMAGE_ACCEPT);
 
         // The schedule's own token and header, for its URL alone
-        const char *access_token = sched->access_token;
-        if (access_token[0] != '\0') {
-            char auth_header[ACCESS_TOKEN_MAX_LEN + 20];
-            snprintf(auth_header, sizeof(auth_header), "Bearer %s", access_token);
-            esp_http_client_set_header(client, "Authorization", auth_header);
-            ESP_LOGI(TAG, "Added Authorization Bearer header (token length: %zu)",
-                     strlen(access_token));
-        }
-
-        const char *header_key = sched->header_key;
-        const char *header_value = sched->header_value;
-        if (header_key[0] != '\0' && header_value[0] != '\0') {
-            if (strcasecmp(header_key, "Authorization") == 0 && access_token[0] != '\0') {
-                ESP_LOGW(TAG,
-                         "Skipping custom Authorization header - access token takes precedence");
-            } else {
-                esp_http_client_set_header(client, header_key, header_value);
-                ESP_LOGI(TAG, "Added custom HTTP header: %s", header_key);
-            }
-        }
+        server_request_login(client, sched);
 
         esp_http_client_set_header(client, "X-Rotation-Trigger", rotation_trigger_name(trigger));
         // The schedule in force, so a server can serve each its own (#180)
@@ -667,27 +649,11 @@ static bool fetch_download_thumbnail(const char *thumbnail_url, const schedule_t
         .max_redirection_count = 5,
         .user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
     };
-    // On the schedule's server it carries the same token, so it's verified like
-    // the image fetch: the pin if it is that server's, otherwise the CA bundle
     uint8_t *thumb_pin = NULL;
-    size_t pin_len = 0;
-    uint32_t pin_generation = 0;
-    bool same_server = url_same_server(thumbnail_url, sched->url);
-    if (strncasecmp(thumbnail_url, "https://", 8) == 0 &&
-        config_manager_ca_cert_covers(thumbnail_url)) {
-        thumb_pin = config_manager_copy_ca_cert_der(thumbnail_url, &pin_len, &pin_generation);
-        if (!thumb_pin && pin_len > 0) {
-            download_sink_close(&thumb_sink);
-            unlink(temp_jpg_path);
-            return false;
-        }
-    }
-    if (thumb_pin) {
-        thumb_config.cert_der = (const char *) thumb_pin;
-        thumb_config.cert_len = pin_len;
-    } else {
-        // Also for an http:// URL, in case it redirects to https
-        thumb_config.crt_bundle_attach = esp_crt_bundle_attach;
+    if (!server_request_trust(&thumb_config, thumbnail_url, &thumb_pin)) {
+        download_sink_close(&thumb_sink);
+        unlink(temp_jpg_path);
+        return false;
     }
 
     esp_http_client_handle_t thumb_client = esp_http_client_init(&thumb_config);
@@ -698,17 +664,8 @@ static bool fetch_download_thumbnail(const char *thumbnail_url, const schedule_t
         return false;
     }
 
-    const char *thumb_token = same_server ? sched->access_token : "";
-    if (thumb_token[0] != '\0') {
-        char thumb_auth[ACCESS_TOKEN_MAX_LEN + 20];
-        snprintf(thumb_auth, sizeof(thumb_auth), "Bearer %s", thumb_token);
-        esp_http_client_set_header(thumb_client, "Authorization", thumb_auth);
-    }
-    const char *thumb_hk = sched->header_key;
-    const char *thumb_hv = sched->header_value;
-    if (same_server && thumb_hk[0] != '\0' && thumb_hv[0] != '\0' &&
-        !(strcasecmp(thumb_hk, "Authorization") == 0 && thumb_token[0] != '\0')) {
-        esp_http_client_set_header(thumb_client, thumb_hk, thumb_hv);
+    if (url_same_server(thumbnail_url, sched->url)) {
+        server_request_login(thumb_client, sched);
     }
 
     esp_err_t thumb_err = esp_http_client_perform(thumb_client);
