@@ -121,11 +121,9 @@ int board_hal_get_battery_percent(void)
 
 bool board_hal_is_charging(void)
 {
-    // On EE04 <= v1.1 the BQ24070's STAT outputs only drive LEDs. USB
-    // presence is the proxy. Stays true after charging completes and reads
-    // false on data-less wall adapters.
-    // TODO: EE04 schematic v1.2 has an SY6974B on I2C that could report the real
-    // charge state, as on the reTerminal e1003/e1004.
+    // The chargers' status outputs only drive LEDs, and the I2C of the EE04
+    // v1.2's SY6974B isn't wired to the XIAO. USB presence is the proxy. Stays
+    // true after charging completes and reads false on data-less wall adapters.
     return usb_serial_jtag_is_connected();
 }
 
