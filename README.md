@@ -4,7 +4,8 @@
 </h1>
 
 <p align="center">
-  <strong>Open firmware that makes ESP32 e-paper photo frames look their best.</strong>
+  <strong>Beautiful e-paper photo frames, with full control of your data.</strong><br>
+  Open-source firmware for ESP32 frames. No account, no cloud, self-hosted if you want a server.
 </p>
 
 <p align="center">
@@ -25,7 +26,9 @@
 
 ---
 
-Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio, M5Stack and Bloomin8. It replaces the stock firmware with a web interface, a REST API and **significantly better image quality**. Use a frame on its own from its web interface, or add the [mobile app](https://github.com/aitjcize/esp32-photoframe-app) for iOS and Android, an [image server](https://github.com/aitjcize/esp32-photoframe-server) that brings in photos from Immich, Google Photos, Synology and more, and the [Home Assistant integration](https://github.com/aitjcize/ha-esp32-photoframe).
+Open-source firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio, M5Stack and Bloomin8. It replaces the stock firmware with a web interface, a REST API and **significantly better image quality**, and gives you **full control of your data**. Use a frame on its own from its web interface, or add the [mobile app](https://github.com/aitjcize/esp32-photoframe-app) for iOS and Android, a self-hosted [image server](https://github.com/aitjcize/esp32-photoframe-server) that brings in photos from Immich, Google Photos, Synology and more, and the [Home Assistant integration](https://github.com/aitjcize/ha-esp32-photoframe).
+
+**Your data stays yours.** There is nothing to sign up for and no cloud service of ours: your photos stay on your frame and your own network unless you choose otherwise. Every part is open source. See [Privacy](#privacy).
 
 **Is yours supported?** It runs on ready-made frames and on driver boards for building your own, with color and grayscale screens from 4.26" to 13.3". See [Supported Hardware](#supported-hardware).
 
@@ -33,15 +36,27 @@ Firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio, M5St
 
 ## Key Features
 
+- 🔒 **Private and Open Source**: no account, no cloud of ours, no tracking, and every part is under the MIT license
 - 🎨 **Superior Image Quality**: dithering with the panel's measured colors, calibrated for your own display, on color and grayscale panels
 - 🔋 **Smart Power Management**: deep sleep for months of battery life, or always-on for Home Assistant
 - 📁 **Flexible Image Sources**: rotate through photos stored on the frame, or fetch a new picture from a URL on a schedule
 - 🌐 **Web Interface**: drag-and-drop uploads, gallery, settings and battery status
 - 📱 **Mobile App**: [companion app](https://github.com/aitjcize/esp32-photoframe-app) for WiFi setup, image processing and AI generation
-- 🖼️ **Image Server**: [companion server](https://github.com/aitjcize/esp32-photoframe-server) with Google Photos, Immich, Synology Photos, Nextcloud, Unsplash, Pexels, Telegram and AI generation, plus the date, weather and calendar
+- 🖼️ **Image Server**: optional, self-hosted [companion server](https://github.com/aitjcize/esp32-photoframe-server) with Google Photos, Immich, Synology Photos, Nextcloud, Unsplash, Pexels, Telegram and AI generation, plus the date, weather and calendar
 - 🏠 **Home Assistant**: [companion integration](https://github.com/aitjcize/ha-esp32-photoframe)
 - ⬆️ **Firmware Updates**: over the air from GitHub releases, optionally automatic
 - 🔌 **REST API**: full programmatic control ([API docs](docs/API.md))
+
+## Privacy
+
+You have full control of your data: where your photos are kept, and what leaves your network.
+
+- **Your photos stay with you.** The frame, the app and the server talk to each other directly. Nothing passes through a server of ours, because we don't run one.
+- **No account and no tracking.** You sign up for nothing with us, and there are no analytics or ads in the firmware, the app or the server.
+- **The server is optional and self-hosted.** A frame works without it. If you want it, you run it on your own hardware, in Docker or as a Home Assistant add-on, and your photos, passwords and settings are kept there.
+- **Everything is open source.** The [firmware](https://github.com/aitjcize/esp32-photoframe), [app](https://github.com/aitjcize/esp32-photoframe-app), [server](https://github.com/aitjcize/esp32-photoframe-server), [Home Assistant integration](https://github.com/aitjcize/ha-esp32-photoframe) and [image converter](https://github.com/aitjcize/epaper-image-convert) are all under the MIT license, so you can read, change and build them yourself.
+
+**What does go online?** The frame gets the time from a public time server (`pool.ntp.org`, which you can change) and looks for firmware updates on GitHub. Everything else is a service you choose to turn on, such as Google Photos, the weather or Tailscale. AI generation sends your prompt to OpenAI or Google with your own API key.
 
 ## Mobile App
 
@@ -208,7 +223,7 @@ Storage, sensors and known issues are in [Board Notes](docs/BOARDS.md), and the 
 | Project | Description |
 |---------|-------------|
 | [**ha-esp32-photoframe**](https://github.com/aitjcize/ha-esp32-photoframe) | Home Assistant integration for control, monitoring, and automation |
-| [**esp32-photoframe-server**](https://github.com/aitjcize/esp32-photoframe-server) | Shows photos from Google Photos, Immich, Synology Photos, Nextcloud, Telegram, stock photo sites, web addresses and AI on your frames, with the date, weather and calendar if you like. Runs in Docker or as a Home Assistant add-on. |
+| [**esp32-photoframe-server**](https://github.com/aitjcize/esp32-photoframe-server) | The optional, self-hosted server. Shows photos from Google Photos, Immich, Synology Photos, Nextcloud, Telegram, stock photo sites, web addresses and AI on your frames, with the date, weather and calendar if you like. Runs on your own hardware, in Docker or as a Home Assistant add-on. |
 | [**esp32-photoframe-app**](https://github.com/aitjcize/esp32-photoframe-app) | The iPhone and Android app: set up frames, send them photos and choose what they show. iOS: [App Store](https://apps.apple.com/tw/app/esp-frame/id6762510995?l=en-GB) (USD 2.99, to offset Apple's USD 99/yr developer fee). Android: [Google Play](https://play.google.com/store/apps/details?id=com.aitjcize.espframe) (free); join the [beta testers Google Group](https://groups.google.com/g/esp32-photoframe-app-testers) for early access to new features. |
 | [**epaper-image-convert**](https://github.com/aitjcize/epaper-image-convert) | CLI tool & npm library for e-paper image conversion with advanced dithering |
 
