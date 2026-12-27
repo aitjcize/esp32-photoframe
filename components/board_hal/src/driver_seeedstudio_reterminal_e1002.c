@@ -99,6 +99,8 @@ esp_err_t board_hal_init(void)
         .pin_busy = BOARD_HAL_EPD_BUSY_PIN,
         .pin_cs1 = -1,
         .pin_enable = -1,
+        // RST also enables the panel's 3.3 V switch, so parking it low cuts it
+        .rail_cut_by_board = true,
     };
     epaper_init(&ep_cfg);
 
@@ -190,11 +192,15 @@ esp_err_t board_hal_prepare_for_sleep(void)
 
     board_hal_led_set(BOARD_HAL_LED_ACTIVITY, false);
 
-    epaper_enter_deepsleep();
-
-    // Unmount before cutting power so the card sees a clean shutdown
+    // Unmount before the panel's lines are parked (they share the SPI bus) and
+    // before cutting power, so the card sees a clean shutdown
 #ifdef CONFIG_HAS_SDCARD
     sdcard_deinit();
+#endif
+
+    epaper_enter_deepsleep();
+
+#ifdef CONFIG_HAS_SDCARD
     gpio_set_level(BOARD_HAL_SD_PWR_PIN, 0);
 #endif
 

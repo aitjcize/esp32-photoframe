@@ -451,15 +451,22 @@ static void uc8179_enter_deepsleep(void)
     wait_busy("deepsleep_power_off");
     cmd_data(0x07, (uint8_t[]){0xA5}, 1);  // DSLP
 
-    if (g_cfg.pin_enable >= 0) {
+    epaper_sleep_plan_t plan = epaper_sleep_plan(&g_cfg);
+    if (plan.park_lines) {
         // Ground the panel-facing pins before cutting its rail so they don't
         // back-feed it, then latch everything through deep sleep
         gpio_set_level(g_cfg.pin_cs, 0);
         gpio_set_level(g_cfg.pin_dc, 0);
         gpio_set_level(g_cfg.pin_rst, 0);
-        vTaskDelay(pdMS_TO_TICKS(100));
-        gpio_set_level(g_cfg.pin_enable, 0);
-        gpio_hold_en(g_cfg.pin_enable);
+        gpio_pullup_dis(g_cfg.pin_cs);
+        gpio_pullup_dis(g_cfg.pin_dc);
+        gpio_pullup_dis(g_cfg.pin_rst);
+        gpio_pullup_dis(g_cfg.pin_busy);
+        if (plan.cut_enable) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            gpio_set_level(g_cfg.pin_enable, 0);
+            gpio_hold_en(g_cfg.pin_enable);
+        }
         gpio_hold_en(g_cfg.pin_cs);
         gpio_hold_en(g_cfg.pin_dc);
         gpio_hold_en(g_cfg.pin_rst);

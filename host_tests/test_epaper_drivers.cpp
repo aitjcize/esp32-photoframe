@@ -47,7 +47,7 @@ void Reset()
     commands.clear();
 }
 
-void Init(const epaper_panel_t *panel)
+void Init(const epaper_panel_t *panel, bool rail_cut_by_board = false)
 {
     Reset();
     command = -1;
@@ -61,6 +61,7 @@ void Init(const epaper_panel_t *panel)
     pixels.clear();
     never_starts = false;
     cfg.pin_enable = ssd1677 ? ENABLE : -1;
+    cfg.rail_cut_by_board = rail_cut_by_board;
     epaper_select(panel);
     epaper_init(&cfg);
     commands.clear();
@@ -244,6 +245,20 @@ TEST(Ssd1677, SendsOneMirroredWhiteHighPlaneAndParksPins)
     epaper_enter_deepsleep();
     for (int pin : {CS, DC, RST, ENABLE}) {
         EXPECT_EQ(levels[pin], 0);
+    }
+}
+
+// The reTerminal E1001 and E1002: RST low also switches the panel off
+TEST(SleepParksLines, WhenTheBoardCutsThePanelsPower)
+{
+    for (const epaper_panel_t *panel : {&epaper_panel_7in3_spectra6, &epaper_panel_7in5_gray4}) {
+        for (bool cut : {true, false}) {
+            Init(panel, cut);
+            levels[CS] = levels[DC] = levels[RST] = 1;
+            epaper_enter_deepsleep();
+            EXPECT_EQ(levels[RST], cut ? 0 : 1);
+            EXPECT_TRUE(!cut || (levels[CS] == 0 && levels[DC] == 0));
+        }
     }
 }
 

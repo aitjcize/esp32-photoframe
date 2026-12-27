@@ -33,8 +33,9 @@ struct epaper_config {
     int pin_busy;
     int pin_cs1;     // For 13.3" Dual CS
     int pin_enable;  // Optional power enable
-    // The board cuts the panel's power itself after deep sleep (a PMIC rail),
-    // so the driver parks the panel lines as it does for pin_enable.
+    // The board cuts the panel's power itself after deep sleep (a PMIC rail,
+    // or a switch on the reset line), so the driver parks the panel lines as it
+    // does for pin_enable.
     bool rail_cut_by_board;
     // EL133UF1 on the Gen 1 Canvas uses command-first SPI with D/C held low.
     bool nca_bloomin8;
