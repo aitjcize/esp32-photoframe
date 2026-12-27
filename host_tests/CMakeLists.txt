@@ -682,6 +682,15 @@ target_include_directories(
   gt911_sleep_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../components/touch_driver_gt911/include
 )
 
+# The reTerminals' charge limits
+firmware_test(
+  sy6974b_setup_test
+  SOURCES test_sy6974b_setup.cpp ../components/charger_driver_sy6974b/src/sy6974b_setup.c
+)
+target_include_directories(
+  sy6974b_setup_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../components/charger_driver_sy6974b/include
+)
+
 # Panel color models
 firmware_test(display_type_test SOURCES test_display_type.cpp ../main/display_type.c)
 

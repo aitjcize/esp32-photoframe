@@ -12,7 +12,8 @@ extern "C" {
 
 // Initialize the SY6974B charger on the given I2C bus.
 //
-// Adds the device at 0x6B and probes its status register. If the chip does not
+// Adds the device at 0x6B, probes its status register and sets the charge
+// limits (sy6974b_setup.h). If the chip does not
 // ACK (e.g. a board revision that ships a different charger such as the
 // ETA6003), the driver records itself as unavailable and the query functions
 // below return safe defaults — callers don't need to special-case the board.

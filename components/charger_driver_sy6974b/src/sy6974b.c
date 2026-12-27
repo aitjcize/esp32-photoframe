@@ -1,7 +1,7 @@
 #include "sy6974b.h"
 
 #include "esp_log.h"
-#include "freertos/FreeRTOS.h"
+#include "sy6974b_setup.h"
 
 static const char *TAG = "sy6974b";
 
@@ -36,7 +36,18 @@ static esp_err_t sy6974b_read_reg(uint8_t reg, uint8_t *value)
 {
     if (!dev_handle)
         return ESP_ERR_INVALID_STATE;
-    return i2c_master_transmit_receive(dev_handle, &reg, 1, value, 1, pdMS_TO_TICKS(100));
+    return i2c_master_transmit_receive(dev_handle, &reg, 1, value, 1, 100);
+}
+
+static bool setup_read(void *ctx, uint8_t reg, uint8_t *value)
+{
+    return sy6974b_read_reg(reg, value) == ESP_OK;
+}
+
+static bool setup_write(void *ctx, uint8_t reg, uint8_t value)
+{
+    uint8_t buf[] = {reg, value};
+    return i2c_master_transmit(dev_handle, buf, sizeof(buf), 100) == ESP_OK;
 }
 
 // Returns the 2-bit CHRG_STAT field, or -1 if the read failed.
@@ -128,6 +139,15 @@ esp_err_t sy6974b_init(i2c_master_bus_handle_t i2c_bus)
     available = true;
     initialized = true;
     ESP_LOGI(TAG, "SY6974B detected (STAT0=0x%02x)", stat);
+
+    // Charging still works with the chip's own limits if this fails
+    const sy6974b_setup_ops_t ops = {.read = setup_read, .write = setup_write};
+    int old_charge_ma;
+    if (sy6974b_setup(&ops, &old_charge_ma)) {
+        ESP_LOGI(TAG, "Charge limits set (charge current was %d mA)", old_charge_ma);
+    } else {
+        ESP_LOGW(TAG, "Charge limits not set");
+    }
     return ESP_OK;
 }
 
