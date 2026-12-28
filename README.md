@@ -51,7 +51,7 @@ Open-source firmware for ESP32-based e-paper photo frames from Waveshare, Seeed 
 
 You have full control of your data: where your photos are kept, and what leaves your network.
 
-- **Your photos stay with you.** The frame, the app and the server talk to each other directly. Nothing passes through a server of ours, because we don't run one.
+- **Your photos stay with you.** The frame, the app and the server talk to each other directly. Your photos never pass through a server of ours.
 - **No account and no tracking.** You sign up for nothing with us, and there are no analytics or ads in the firmware, the app or the server.
 - **The server is optional and self-hosted.** A frame works without it. If you want it, you run it on your own hardware, in Docker or as a Home Assistant add-on, and your photos, passwords and settings are kept there.
 - **Everything is open source.** The [firmware](https://github.com/aitjcize/esp32-photoframe), [app](https://github.com/aitjcize/esp32-photoframe-app), [server](https://github.com/aitjcize/esp32-photoframe-server), [Home Assistant integration](https://github.com/aitjcize/ha-esp32-photoframe) and [image converter](https://github.com/aitjcize/epaper-image-convert) are all under the MIT license, so you can read, change and build them yourself.
