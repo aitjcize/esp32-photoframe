@@ -33,6 +33,7 @@ typedef enum {
     BOARD_TYPE_SEEEDSTUDIO_XIAO_EE05,
     BOARD_TYPE_BLOOMIN8_133_GEN1,
     BOARD_TYPE_BLOOMIN8_133_GEN2,
+    BOARD_TYPE_SEEEDSTUDIO_RETERMINAL_STICKY,
     BOARD_TYPE_UNKNOWN
 } board_type_t;
 
@@ -58,6 +59,8 @@ typedef enum {
 #include "board_seeedstudio_reterminal_e1003.h"
 #elif defined(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1004)
 #include "board_seeedstudio_reterminal_e1004.h"
+#elif defined(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_STICKY)
+#include "board_seeedstudio_reterminal_sticky.h"
 #elif defined(CONFIG_BOARD_DRIVER_M5STACK_M5PAPER_V11)
 #include "board_m5stack_m5paper_v11.h"
 #elif defined(CONFIG_BOARD_DRIVER_GENERIC_ESP32S3)

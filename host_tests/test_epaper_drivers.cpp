@@ -16,8 +16,12 @@ namespace
 {
 enum { CS = 1, DC = 2, RST = 3, BUSY = 4, ENABLE = 5 };
 int levels[8];
+uint64_t outputs, preloaded, retained, held;
 bool acquired;
 bool ssd1677, never_starts;
+bool sticky, ssd2677;
+int waveform, fail_command;
+uint8_t temperature;
 int busy_polls;
 std::vector<uint8_t> pixels;
 // The last command sent. BUSY stays asserted while it is stuck_on.
@@ -57,7 +61,13 @@ void Init(const epaper_panel_t *panel, bool rail_cut_by_board = false)
     cfg.pin_dc = DC;
     cfg.pin_rst = RST;
     cfg.pin_busy = BUSY;
-    ssd1677 = panel == &epaper_panel_4in26_bw;
+    std::fill_n(levels, 8, 0);
+    outputs = preloaded = retained = held = 0;
+    sticky = panel == &epaper_panel_3in97_gray4;
+    ssd2677 = false;
+    temperature = 21;
+    waveform = fail_command = -1;
+    ssd1677 = sticky || panel == &epaper_panel_4in26_bw;
     pixels.clear();
     never_starts = false;
     cfg.pin_enable = ssd1677 ? ENABLE : -1;
@@ -77,6 +87,33 @@ void Command(int cmd)
 std::vector<uint8_t> image(1872 * 1404 / 2);
 }  // namespace
 
+extern "C" esp_err_t gpio_config(const gpio_config_t *cfg)
+{
+    if (cfg->mode == GPIO_MODE_OUTPUT)
+        outputs |= cfg->pin_bit_mask;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t gpio_hold_dis(gpio_num_t pin)
+{
+    if (levels[pin])
+        preloaded |= outputs & (1ULL << pin);
+    return ESP_OK;
+}
+
+extern "C" esp_err_t gpio_hold_en(gpio_num_t pin)
+{
+    if (levels[pin])
+        held |= 1ULL << pin;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t gpio_sleep_sel_dis(gpio_num_t pin)
+{
+    retained |= 1ULL << pin;
+    return ESP_OK;
+}
+
 extern "C" esp_err_t gpio_set_level(gpio_num_t pin, int level)
 {
     levels[pin] = level;
@@ -87,6 +124,11 @@ extern "C" int gpio_get_level(gpio_num_t pin)
 {
     EXPECT_EQ(pin, BUSY);
     test_esp_timer_now_us += 1000;  // IT8951 times out by the clock
+    if (ssd2677) {
+        if (command == 0x12 && !never_starts && ++busy_polls < 5)
+            return 0;
+        return command != stuck_on;
+    }
     if (ssd1677 && command == 0x20 && !never_starts) {
         // BUSY rises after a delay, then drops when the panel is done.
         if (++busy_polls > 1 && busy_polls < 5) {
@@ -136,17 +178,29 @@ extern "C" esp_err_t spi_device_polling_transmit(spi_device_handle_t, spi_transa
     if (ssd1677) {
         EXPECT_EQ(levels[CS], 0);
         const auto *bytes = static_cast<const uint8_t *>(tx->tx_buffer);
-        if (!levels[DC]) {
+        if (tx->rx_buffer) {
+            EXPECT_TRUE(sticky);
+            EXPECT_EQ(tx->rxlength, 8u);
+            EXPECT_TRUE(command == 0x70 || command == 0x40);
+            *static_cast<uint8_t *>(tx->rx_buffer) =
+                command == 0x70 ? (ssd2677 ? 7 : 0) : temperature;
+        } else if (!levels[DC]) {
             EXPECT_EQ(tx->length, 8u);
             Command(*bytes);
-        } else if (command == 0x24) {
-            EXPECT_EQ(tx->length, 800u);
+            if (command == fail_command)
+                return ESP_FAIL;
+        } else if (command == 0x24 || command == 0x26 || (ssd2677 && command == 0x10)) {
+            EXPECT_EQ(tx->length, ssd2677 ? 1600u : 800u);
             if (fail_row && --fail_row == 0) {
                 return ESP_FAIL;
             }
             pixels.insert(pixels.end(), bytes, bytes + tx->length / 8);
+        } else if (command == 0x10) {
+            EXPECT_EQ(*bytes, sticky ? 0x03 : 0x01);
         } else if (command == 0x22) {
-            EXPECT_EQ(*bytes, 0xf7);
+            EXPECT_EQ(*bytes, sticky ? 0xd7 : 0xf7);
+        } else if (command == 0xe6) {
+            waveform = *bytes;
         }
         return ESP_OK;
     }
@@ -351,4 +405,127 @@ TEST_F(It8951, RefreshThatNeverEndsIsAFailure)
     EXPECT_FALSE(epaper_display(image.data()));
     lut_busy_until = 0;
     EXPECT_TRUE(epaper_display(image.data()));
+}
+
+TEST(Sticky, Ssd1677WritesInvertedHighThenLowPlanesBottomRowFirst)
+{
+    Init(&epaper_panel_3in97_gray4);
+    EXPECT_STREQ(epaper_get_display_type(), "gc4");
+    std::fill(image.begin(), image.end(), 0xff);
+    image[479 * 400] = 0x05;
+    image[479 * 400 + 1] = 0xaf;
+    ASSERT_TRUE(epaper_display(image.data()));
+    EXPECT_EQ(Count(0x70), 1);
+    EXPECT_EQ(Count(0x1a), 1);
+    ASSERT_EQ(pixels.size(), 96000u);
+    EXPECT_EQ(pixels[0], 0xc0);
+    EXPECT_EQ(pixels[48000], 0xa0);
+    epaper_enter_deepsleep();
+    EXPECT_EQ(levels[ENABLE], 1);
+}
+
+TEST(Sticky, Ssd2677StreamsPackedGraysBottomRowFirstWithTemperatureWaveform)
+{
+    for (int temp : {15, 16, 255}) {
+        Init(&epaper_panel_3in97_gray4);
+        ssd2677 = true;
+        temperature = temp;
+        std::fill(image.begin(), image.end(), 0xff);
+        image[479 * 400] = 0x05;
+        image[479 * 400 + 1] = 0xaf;
+        ASSERT_TRUE(epaper_display(image.data()));
+        EXPECT_EQ(Count(0x70), 1);
+        EXPECT_EQ(Count(0x24), 0);
+        ASSERT_EQ(pixels.size(), 96000u);
+        EXPECT_EQ(pixels[0], 0x1b);
+        EXPECT_EQ(waveform, temp == 16 ? 0xfa : 0xf1);
+        EXPECT_EQ(Count(0x02), 1);
+        EXPECT_EQ(Count(0x07), 1);
+    }
+}
+
+TEST(Sticky, BothControllersRejectIncompleteFramesAndMissingRefresh)
+{
+    for (bool newer : {false, true}) {
+        Init(&epaper_panel_3in97_gray4);
+        ssd2677 = newer;
+        fail_row = newer ? 480 : 960;
+        EXPECT_FALSE(epaper_display(image.data()));
+        EXPECT_EQ(Count(newer ? 0x12 : 0x20), 0);
+        never_starts = true;
+        EXPECT_FALSE(epaper_display(image.data()));
+        never_starts = false;
+        EXPECT_TRUE(epaper_display(image.data()));
+    }
+}
+
+TEST(Sticky, WaitsForPanelSettingsBeforeBooster)
+{
+    Init(&epaper_panel_3in97_gray4);
+    ssd2677 = true;
+    stuck_on = 0x00;
+    EXPECT_FALSE(epaper_display(image.data()));
+    EXPECT_EQ(Count(0x06), 0);
+}
+
+TEST(Sticky, PowerOffFailureDoesNotUndoTheRefresh)
+{
+    for (bool timeout : {false, true}) {
+        Init(&epaper_panel_3in97_gray4);
+        ssd2677 = true;
+        if (timeout)
+            stuck_on = 0x02;
+        else
+            fail_command = 0x02;
+        EXPECT_TRUE(epaper_display(image.data()));
+        EXPECT_EQ(Count(0x07), 0);
+        EXPECT_EQ(Count(0x02), timeout ? 1 : 2);
+        fail_command = stuck_on = -1;
+        commands.clear();
+        epaper_enter_deepsleep();
+        EXPECT_EQ(commands, (std::vector<int>{0x02, 0x07}));
+    }
+}
+
+TEST(Sticky, RetriesPowerOffBeforeResettingForTheNextFrame)
+{
+    Init(&epaper_panel_3in97_gray4);
+    ssd2677 = true;
+    fail_command = 0x02;
+    ASSERT_TRUE(epaper_display(image.data()));
+    commands.clear();
+    fail_command = -1;
+    ASSERT_TRUE(epaper_display(image.data()));
+    ASSERT_GE(commands.size(), 2u);
+    EXPECT_EQ(commands[0], 0x02);
+    EXPECT_EQ(commands[1], 0x70);
+    EXPECT_EQ(Count(0x07), 1);
+}
+
+TEST(Sticky, RetriesFailedSleepOnTheRetainedRail)
+{
+    for (bool newer : {false, true}) {
+        Init(&epaper_panel_3in97_gray4);
+        ssd2677 = newer;
+        int sleep = newer ? 0x07 : 0x10;
+        fail_command = sleep;
+        EXPECT_TRUE(epaper_display(image.data()));
+        EXPECT_EQ(Count(sleep), 1);
+        fail_command = -1;
+        epaper_enter_deepsleep();
+        EXPECT_EQ(Count(sleep), 2);
+        epaper_enter_deepsleep();
+        EXPECT_EQ(Count(sleep), 2);
+    }
+}
+
+TEST(Sticky, RetainsTheRailAndIdlePinsAcrossSleepWithoutAnotherRefresh)
+{
+    constexpr uint64_t pins = (1ULL << ENABLE) | (1ULL << CS) | (1ULL << RST);
+    Init(&epaper_panel_3in97_gray4);
+    EXPECT_EQ(preloaded & pins, pins);
+    EXPECT_EQ(retained & pins, pins);
+    epaper_enter_deepsleep();
+    EXPECT_EQ(held & pins, pins);
+    EXPECT_EQ(Count(0x10), 1);
 }

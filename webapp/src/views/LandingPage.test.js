@@ -135,6 +135,7 @@ describe("LandingPage demo", () => {
           "seeedstudio_reterminal_e1002",
           "seeedstudio_reterminal_e1003",
           "seeedstudio_reterminal_e1004",
+          "seeedstudio_reterminal_sticky",
           "m5stack_m5paper_v11",
         ],
       ],

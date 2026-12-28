@@ -588,6 +588,9 @@ target_include_directories(
   ${CMAKE_CURRENT_SOURCE_DIR}/../components/epaper_src/Fonts
 )
 
+firmware_test(sticky_test SOURCES test_sticky.cpp DEFINES TEST_STICKY)
+target_include_directories(sticky_test PRIVATE ../components/board_hal/src)
+
 # The SD card's power rail
 firmware_test(sd_power_test SOURCES test_sd_power.cpp ../components/board_hal/src/sd_power.c)
 target_include_directories(
@@ -655,6 +658,7 @@ firmware_test(
 # The other SPI panel drivers through fake SPI and BUSY pins
 firmware_test(
   epaper_drivers_test
+  DEFINES TEST_GPIO_CONFIG TEST_GPIO_HOLD
   SOURCES test_epaper_drivers.cpp ../components/epaper/src/epaper.c
           ../components/epaper/src/epaper_row.c
           ../components/epaper_driver_ed2208_gca/src/driver_ed2208_gca.c

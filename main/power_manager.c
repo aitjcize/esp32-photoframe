@@ -19,7 +19,7 @@
 #include "config.h"
 #include "config_manager.h"
 #include "debug_log.h"
-#include "display_manager.h"
+#include "display_guard.h"
 #include "ha_integration.h"
 #include "heap_log.h"
 #include "heap_watch.h"
@@ -466,6 +466,68 @@ void power_manager_set_before_sleep(void (*fn)(void))
     s_before_sleep = fn;
 }
 
+static void arm_wake_sources(void)
+{
+    if (config_manager_get_auto_rotate()) {
+        int wake_seconds = get_seconds_until_next_wakeup();
+        time_t now;
+        time(&now);
+        wake_state_t *state = scheduler->state();
+
+        // Network backoff (#121) only ever lengthens the wait, and only for the
+        // slots that fetch from the URL
+        cron_rule_t url_rules[MAX_CRON_RULES];
+        cron_rule_t storage_rules[MAX_CRON_RULES];
+        int n_url, n_storage;
+        config_manager_get_rules_by_source(url_rules, &n_url, storage_rules, &n_storage);
+        wake_seconds = wake_policy_sleep_seconds(now, wake_seconds, state->network_failures,
+                                                 &state->network_retry_after, url_rules, n_url,
+                                                 storage_rules, n_storage);
+
+        ESP_LOGI(TAG, "Auto-rotate enabled, setting timer wake-up for %d seconds (%s)",
+                 wake_seconds, "cron");
+        scheduler->arm(wake_seconds);
+
+        // For drift detection on the next wake
+        state->target = now + wake_seconds;
+    }
+
+    // See the button routing notes at the top of this file
+#if WAKEUP_KEY_ON_EXT0
+    if (BOARD_HAL_WAKEUP_KEY != GPIO_NUM_NC) {
+        esp_sleep_enable_ext0_wakeup(BOARD_HAL_WAKEUP_KEY, 0);
+    }
+#endif
+
+    uint64_t wakeup_mask = ext1_button_mask();
+#ifdef BOARD_HAL_BT_WAKE_PINS
+    arm_bt_wake(&wakeup_mask);
+#endif
+    if (wakeup_mask != 0) {
+        esp_sleep_enable_ext1_wakeup(wakeup_mask, EXT1_WAKEUP_MODE);
+    }
+}
+
+static void teardown_for_sleep(void)
+{
+    // A clean teardown rather than letting deep-sleep entry yank the modem; a
+    // no-op if WiFi never started
+    esp_wifi_stop();
+
+    // Must precede the board teardown, which cuts the SD card's power on
+    // SD-backed boards; later writes are silently lost. Nothing after this logs
+    // anything that must survive.
+    debug_log_flush();
+
+    ESP_LOGI(TAG, "Configuring Board HAL for deep sleep");
+    board_hal_prepare_for_sleep();
+
+    // So the flash power domain goes off; VDD_SPI otherwise drains ~1-2mA (#74)
+#ifdef CONFIG_USE_INTERNAL_FLASH_STORAGE
+    storage_unmount();
+#endif
+}
+
 void power_manager_enter_sleep(void)
 {
     // The power key, the countdown and the API can all ask; it never returns
@@ -506,67 +568,7 @@ void power_manager_enter_sleep(void)
     board_hal_led_set(BOARD_HAL_LED_POWER, false);
     board_hal_led_set(BOARD_HAL_LED_ACTIVITY, false);
 
-    if (config_manager_get_auto_rotate()) {
-        int wake_seconds = get_seconds_until_next_wakeup();
-        time_t now;
-        time(&now);
-        wake_state_t *state = scheduler->state();
-
-        // Network backoff (#121) only ever lengthens the wait, and only for the
-        // slots that fetch from the URL
-        cron_rule_t url_rules[MAX_CRON_RULES];
-        cron_rule_t storage_rules[MAX_CRON_RULES];
-        int n_url, n_storage;
-        config_manager_get_rules_by_source(url_rules, &n_url, storage_rules, &n_storage);
-        wake_seconds = wake_policy_sleep_seconds(now, wake_seconds, state->network_failures,
-                                                 &state->network_retry_after, url_rules, n_url,
-                                                 storage_rules, n_storage);
-
-        ESP_LOGI(TAG, "Auto-rotate enabled, setting timer wake-up for %d seconds (%s)",
-                 wake_seconds, "cron");
-        scheduler->arm(wake_seconds);
-
-        // For drift detection on the next wake
-        state->target = now + wake_seconds;
-    }
-
-    // See the button routing notes at the top of this file
-#if WAKEUP_KEY_ON_EXT0
-    if (BOARD_HAL_WAKEUP_KEY != GPIO_NUM_NC) {
-        esp_sleep_enable_ext0_wakeup(BOARD_HAL_WAKEUP_KEY, 0);
-    }
-#endif
-
-    uint64_t wakeup_mask = ext1_button_mask();
-#ifdef BOARD_HAL_BT_WAKE_PINS
-    arm_bt_wake(&wakeup_mask);
-#endif
-    if (wakeup_mask != 0) {
-        esp_sleep_enable_ext1_wakeup(wakeup_mask, EXT1_WAKEUP_MODE);
-    }
-
-    // A clean teardown rather than letting deep-sleep entry yank the modem; a
-    // no-op if WiFi never started
-    esp_wifi_stop();
-
-    // Must precede the board teardown, which cuts the SD card's power on
-    // SD-backed boards; later writes are silently lost. Nothing after this logs
-    // anything that must survive.
-    debug_log_flush();
-
-#ifdef BOARD_HAL_COMPANION_POWER
-    // The panel loses its power too: finish a refresh and let none start
-    while (display_manager_lock() == ESP_ERR_TIMEOUT) {
-    }
-#endif
-
-    ESP_LOGI(TAG, "Configuring Board HAL for deep sleep");
-    board_hal_prepare_for_sleep();
-
-    // So the flash power domain goes off; VDD_SPI otherwise drains ~1-2mA (#74)
-#ifdef CONFIG_USE_INTERNAL_FLASH_STORAGE
-    storage_unmount();
-#endif
+    display_prepare_for_sleep(arm_wake_sources, teardown_for_sleep);
 
     ESP_LOGI(TAG, "Entering deep sleep now");
     vTaskDelay(pdMS_TO_TICKS(100));

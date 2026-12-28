@@ -21,13 +21,19 @@ typedef struct {
 #ifndef TEST_GPIO_CONFIG
 #define gpio_config(cfg) ((void) (cfg), ESP_OK)
 #endif
+#ifndef TEST_GPIO_HOLD
 #define gpio_hold_dis(pin) ((void) (pin))
 #define gpio_hold_en(pin) ((void) (pin))
+#endif
 #define gpio_deep_sleep_hold_en() ((void) 0)
 #define gpio_pullup_dis(pin) ((void) (pin))
 
 #ifdef __cplusplus
 extern "C" {
+#endif
+#ifdef TEST_GPIO_HOLD
+esp_err_t gpio_hold_dis(gpio_num_t pin);
+esp_err_t gpio_hold_en(gpio_num_t pin);
 #endif
 int gpio_get_level(gpio_num_t pin);
 esp_err_t gpio_sleep_sel_dis(gpio_num_t pin);

@@ -135,6 +135,17 @@
     "url": "https://www.seeedstudio.com/reTerminal-E1004-p-6692.html"
   },
   {
+    "id": "seeedstudio_reterminal_sticky",
+    "group": "device",
+    "label": "Seeed Studio reTerminal Sticky (experimental)",
+    "wake_key": "AI / Power button",
+    "display": "3.97\" 4-level grayscale",
+    "resolution": [800, 480],
+    "display_type": "gc4",
+    "storage": "SD (SPI) + Internal flash",
+    "url": "https://www.seeedstudio.com/reTerminal-Sticky-p-6861.html"
+  },
+  {
     "id": "m5stack_m5paper_v11",
     "group": "device",
     "label": "M5Stack M5Paper v1.1",

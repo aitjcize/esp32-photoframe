@@ -15,6 +15,7 @@
 #include "crash_log.h"
 #include "debug_log.h"
 #include "display_flow.h"
+#include "display_guard.h"
 #include "display_manager.h"
 #include "driver/gpio.h"
 #include "esp_app_desc.h"
@@ -286,7 +287,7 @@ static void startup_online_work(void)
 
     if (take_setup_complete()) {
         ESP_LOGI(TAG, "First boot after provisioning — showing setup complete screen");
-        splash_screen_display_setup_complete(hostname);
+        display_setup_qr(hostname);
         // The photo is off the panel: a 304 for its ETag must not keep this up
         config_manager_clear_image_etag();
     }
@@ -751,6 +752,9 @@ void deep_sleep_wake_main(wakeup_source_t wakeup_src)
 
 void app_main(void)
 {
+#ifdef BOARD_HAL_NEEDS_EARLY_POWER_HOLD
+    board_hal_hold_power();
+#endif
     esp_reset_reason_t reset_reason = esp_reset_reason();
     heap_watch_start(reset_reason == ESP_RST_PANIC);
     const char *reset_reason_str = reset_reason_name(reset_reason);
@@ -985,7 +989,7 @@ void app_main(void)
             name_wake_radio(true);
 
             // After the AP is up, since the QR carries the password it draws
-            splash_screen_display();
+            display_setup_qr(NULL);
 
             while (!wifi_provisioning_is_provisioned()) {
                 vTaskDelay(pdMS_TO_TICKS(1000));

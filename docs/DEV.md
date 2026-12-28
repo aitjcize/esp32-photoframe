@@ -59,6 +59,9 @@ cd ..
 # Build for Seeed Studio reTerminal E1004 (13.3" 6-color e-paper)
 ./build.py --board seeedstudio_reterminal_e1004
 
+# Seeed Studio reTerminal Sticky (3.97" 4-level grayscale, experimental)
+./build.py --board seeedstudio_reterminal_sticky
+
 # M5Stack M5Paper v1.0/v1.1 (4.7" 16-level grayscale, ESP32 — not S3)
 ./build.py --board m5stack_m5paper_v11
 

@@ -18,7 +18,9 @@ extern const char *test_board_display_type;  // "spectra6", "gc16", "gc4" or "bw
 #define BOARD_HAL_DISPLAY_HEIGHT test_board_display_height
 #define BOARD_HAL_DISPLAY_TYPE test_board_display_type
 
-#ifdef TEST_BLOOMIN8
+#ifdef TEST_STICKY
+#include "../../components/board_hal/include/board_seeedstudio_reterminal_sticky.h"
+#elif defined(TEST_BLOOMIN8)
 #define GPIO_NUM_3 3
 #define GPIO_NUM_8 8
 #include "../../components/board_hal/include/board_bloomin8_133_gen1.h"

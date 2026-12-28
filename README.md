@@ -98,6 +98,7 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 | Waveshare PhotoPainter | BOOT button | KEY button | — |
 | Seeed Studio XIAO EE02 / EE03 / EE04 / EE05 | Button 3 | Button 1 | Button 2 |
 | Seeed Studio reTerminal E1001 / E1002 / E1003 | Green button | Left button | Right button |
+| Seeed Studio reTerminal Sticky | AI / Power button | Up | Down |
 | Seeed Studio reTerminal E1004 | Refresh button | Right button | Left button |
 | M5Stack M5Paper | Centre (push) button | Left button | Right button (awake only) |
 | Bloomin8 13.3" Gen 2 | Power button (press again to sleep) | — | — |
@@ -181,6 +182,7 @@ The measured palette accounts for the fact that e-paper displays show darker, mo
 | [Seeed Studio reTerminal E1001](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/) | 7.5" 4-level grayscale | Community |
 | [Seeed Studio reTerminal E1002](https://www.seeedstudio.com/reTerminal-E1002-p-6533.html) | 7.3" 6-color | Official |
 | [Seeed Studio reTerminal E1003](https://www.seeedstudio.com/reTerminal-E1003-p-6731.html) | 10.3" 16-level grayscale | Official |
+| [Seeed Studio reTerminal Sticky](docs/BOARDS.md#seeed-studio-reterminal-sticky) | 3.97" 4-level grayscale | Untested |
 | [Seeed Studio reTerminal E1004](https://www.seeedstudio.com/reTerminal-E1004-p-6692.html) | 13.3" 6-color | Official |
 | [M5Stack M5Paper v1.1](https://docs.m5stack.com/en/core/m5paper_v1.1) | 4.7" 16-level grayscale | Community |
 | [Bloomin8 Canvas 13.3" Gen 2](docs/BOARDS.md#bloomin8-canvas-133-gen-2) | 13.3" 6-color | Official |

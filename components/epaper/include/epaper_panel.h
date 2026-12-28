@@ -63,6 +63,7 @@ struct epaper_panel {
 extern const epaper_panel_t epaper_panel_7in3_spectra6;   // ED2208-GCA
 extern const epaper_panel_t epaper_panel_7in09_spectra6;  // GDEB0709E01
 extern const epaper_panel_t epaper_panel_13in3_spectra6;  // ED2208-NCA
+extern const epaper_panel_t epaper_panel_3in97_gray4;     // SSD1677 / SSD2677
 extern const epaper_panel_t epaper_panel_4in26_bw;        // SSD1677
 extern const epaper_panel_t epaper_panel_7in5_gray4;      // UC8179
 extern const epaper_panel_t epaper_panel_7in5_bw;         // UC8179

@@ -11,6 +11,7 @@ is in the [README](../README.md#supported-hardware).
 | Seeed Studio XIAO EE02 / EE04 / EE05 | — | — | ADC |
 | Seeed Studio XIAO EE03 | SHT40 | — | ADC |
 | Seeed Studio reTerminal E1001 / E1002 / E1003 / E1004 | SHT40 | PCF8563 | ADC, SY6974B charger |
+| Seeed Studio reTerminal Sticky | SHT40 | PCF8563 | BQ27220 fuel gauge |
 | M5Stack M5Paper v1.1 | SHT30 | BM8563 | ADC |
 | Generic ESP32-S3 + Waveshare HAT | — | — | — (always on external power) |
 | Seeed Studio XIAO ESP32-C5 + Waveshare HAT | — | — | ADC |
@@ -70,6 +71,24 @@ its internal flash. On the reTerminal and the Bloomin8 Gen 2 an inserted SD card
 internal flash as the fallback. The PhotoPainter and the M5Paper use their whole
 16 MB flash for the two firmware slots, so they store photos on their SD card.
 The XIAO ESP32-C5 has 8 MB of flash, which leaves about 2.9 MB for photos.
+
+## Seeed Studio reTerminal Sticky
+
+Experimental. The [Sticky](https://www.seeedstudio.com/sticky/docs/en/device-guide/hardware-overview/)
+uses its own ESP32-S3 firmware. The driver reads the display ID over MOSI
+and selects SSD1677 or SSD2677 for 800×480 four-level grayscale. The
+button marked AI / Power wakes the frame. Up rotates pictures and Down
+acts as Clear. Touch, microphone and motion shortcuts are unused.
+
+Before replacing the factory firmware, save a full flash backup.
+To verify a unit, check that all four gray bands appear in order and text
+reads correctly. Check a second refresh, SD and internal storage, battery
+and USB readings, then scheduled and button wakes on battery. Include the
+controller ID from the serial log in any report.
+
+The pin mapping, power sequence and display register settings follow
+[Seeed's ESP-IDF examples](https://github.com/Seeed-Projects/OSHW-reTerminal-Sticky/tree/7b47ebec7148d90cd5e2374e9a30e41ecc1e879d/examples/esp-idf)
+([MIT notice](Seeed-Sticky-LICENSE.txt)).
 
 ## M5Stack M5Paper
 

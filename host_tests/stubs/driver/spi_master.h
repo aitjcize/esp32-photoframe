@@ -26,6 +26,7 @@ typedef struct {
 
 #define SPI_DEVICE_HALFDUPLEX 1
 #define SPI_DEVICE_NO_DUMMY 2
+#define SPI_DEVICE_3WIRE 4
 #define SPI_TRANS_VARIABLE_CMD 1
 #define spi_bus_add_device(host, cfg, handle) \
     ((void) (cfg), *(handle) = (spi_device_handle_t) 1, ESP_OK)

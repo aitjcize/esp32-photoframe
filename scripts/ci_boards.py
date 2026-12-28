@@ -27,6 +27,7 @@ PR_SUBSET = {
     "seeedstudio_xiao_ee03",  # IT8951 on a XIAO
     "seeedstudio_xiao_ee05",  # SSD1677 and the shared EE04/EE05 HAL
     "seeedstudio_reterminal_e1001",  # UC8179
+    "seeedstudio_reterminal_sticky",  # SSD1677 / SSD2677, BQ27220
     "seeedstudio_reterminal_e1003",  # IT8951, SY6974B
     "m5stack_m5paper_v11",  # the ESP32 build
     "generic_esp32s3",  # RMT (the RGB LED)
