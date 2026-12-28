@@ -33,7 +33,8 @@ class Nca : public testing::Test
         init(false);
     }
 
-    void init(bool bloomin8, bool second = false)
+    void init(bool bloomin8, bool second = false,
+              const epaper_panel_t *panel = &epaper_panel_13in3_spectra6)
     {
         canvas = bloomin8 || second;
         gen2 = second;
@@ -56,7 +57,7 @@ class Nca : public testing::Test
         cfg.pin_enable = ENABLE;
         cfg.nca_bloomin8 = bloomin8;
         cfg.nca_bloomin8_gen2 = gen2;
-        epaper_select(&epaper_panel_13in3_spectra6);
+        epaper_select(panel);
         epaper_init(&cfg);
     }
 
@@ -345,4 +346,27 @@ TEST_F(CanvasGen2, CutsPowerWithoutADcPin)
     epaper_enter_deepsleep();
     EXPECT_TRUE(commands.empty());
     EXPECT_EQ(levels[ENABLE], 0);
+}
+
+TEST_F(Nca, EE02SmallPanelHasItsOwnAnalogSettings)
+{
+    init(false, false, &epaper_panel_7in09_spectra6);
+    ASSERT_TRUE(epaper_display(image.data()));
+    ASSERT_EQ(commands,
+              (std::vector<int>{0x74, 0xf0, 0x00, 0xa5, 0x50, 0x60, 0x86, 0xe3, 0x61, 0x01, 0xb6,
+                                0x06, 0xb7, 0x05, 0xb0, 0xb1, 0xe0, 0x10, 0x10, 0x04, 0x12, 0x02}));
+    EXPECT_EQ(payloads[0], (std::vector<uint8_t>{0, 12, 12, 0xd9, 0xdd, 0xdd, 0x15, 0x15, 0x55}));
+    EXPECT_EQ(payloads[3], (std::vector<uint8_t>{0x44, 0x54, 0}));
+    EXPECT_EQ(payloads[11], (std::vector<uint8_t>{0xe0, 0x20}));
+    EXPECT_EQ(payloads[13], payloads[11]);
+    EXPECT_EQ(rows[0], 1600);
+    EXPECT_EQ(rows[1], 1600);
+    epaper_enter_deepsleep();
+    ASSERT_EQ(commands.back(), 0x07);
+    EXPECT_EQ(payloads.back(), (std::vector<uint8_t>{0xa5}));
+    EXPECT_EQ(left_only.back(), 0x07);
+    init(false);
+    ASSERT_TRUE(epaper_display(image.data()));
+    EXPECT_EQ(payloads[0][0], 0xc0);
+    EXPECT_EQ(commands[3], 0x50);
 }

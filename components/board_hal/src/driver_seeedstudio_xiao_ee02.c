@@ -167,6 +167,7 @@ void board_hal_led_set(board_hal_led_t led, bool on)
 
 static const epaper_panel_t *const s_panels[] = {
     &epaper_panel_13in3_spectra6,
+    &epaper_panel_7in09_spectra6,
 };
 
 const epaper_panel_t *const *board_hal_get_panels(size_t *count)

@@ -409,3 +409,19 @@ describe("LandingPage panel choice", () => {
     expect(setup.selectedPanel).toBe("");
   });
 });
+
+describe("Seeed kits", () => {
+  it("keeps EE02 defaults and selects the 7.09 panel explicitly", async () => {
+    const id = "seeedstudio_xiao_ee02";
+    const { wrapper, setup } = await mounted({
+      [`GET /${BOARD}/manifest.json`]: { version: "v3" },
+      [`GET /${id}/manifest.json`]: { version: "v3" },
+      [`GET /${id}/manifest-13in3_spectra6.json`]: { version: "v3" },
+    });
+    await wrapper.get("#flash-board").setValue(id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setup.manifestUrl).toBe(`/${id}/manifest.json`);
+    await wrapper.get("#flash-panel").setValue("7in09_spectra6");
+    expect(setup.manifestUrl).toBe(`/${id}/manifest-7in09_spectra6.json`);
+  });
+});

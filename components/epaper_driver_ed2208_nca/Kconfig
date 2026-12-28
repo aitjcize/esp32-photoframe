@@ -3,3 +3,4 @@ config EP_DRIVER_ED2208_NCA
     help
         Driver for 13.3 inch Spectra 6 E-Paper displays (compatible with SeeedStudio T133A01,
         as used on the XIAO EE02 and reTerminal E1004). The panel is E Ink's EL133UF1.
+        Also supports the 7.09 inch GDEB0709E01 on the XIAO EE02.

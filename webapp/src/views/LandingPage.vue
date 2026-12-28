@@ -692,6 +692,18 @@ function scrollTo(id) {
               </select>
             </div>
 
+            <p
+              v-if="
+                selectedBoard === 'seeedstudio_xiao_ee02' &&
+                !panelChoicePending &&
+                !panelChoiceAvailable &&
+                !panelCheckFailed
+              "
+              class="flash-note"
+            >
+              This version supports only the 13.3″ panel. For the 7.09″ kit, choose a version with a
+              panel selector.
+            </p>
             <div class="flash-row flash-action">
               <p v-if="panelChoicePending" class="flash-note">Checking this version's panels…</p>
               <p v-else-if="panelCheckFailed" class="flash-note">

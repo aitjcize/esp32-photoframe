@@ -35,7 +35,7 @@ cd ..
 # Build for Waveshare PhotoPainter (7.3" 6-color e-paper)
 ./build.py --board waveshare_photopainter_73
 
-# Build for Seeed Studio XIAO EE02 (13.3" 6-color e-paper)
+# Build for Seeed Studio XIAO EE02 (13.3" or 7.09" 6-color e-paper)
 ./build.py --board seeedstudio_xiao_ee02
 
 # Build for Seeed Studio XIAO EE03 (10.3" 16-level grayscale e-paper)

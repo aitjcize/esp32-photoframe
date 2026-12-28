@@ -22,6 +22,13 @@ export const PANELS = {
     width: 1200,
     height: 1600,
   },
+  "7in09_spectra6": {
+    label: '7.09" Spectra 6 (GDEB0709E01, 1200x1600)',
+    display_type: "spectra6",
+    connector: null,
+    width: 1200,
+    height: 1600,
+  },
   "7in5_gray4": {
     label: '7.5" 4-level gray (800x480)',
     display_type: "gc4",
@@ -108,7 +115,7 @@ export const PROFILES = {
   },
   // Albums on internal flash, no SD slot
   "ee02-flash": {
-    panels: ["13in3_spectra6"],
+    panels: ["13in3_spectra6", "7in09_spectra6"],
     board_name: "seeedstudio_xiao_ee02",
     display_type: "spectra6",
     wakeup_key_name: "Button 3",

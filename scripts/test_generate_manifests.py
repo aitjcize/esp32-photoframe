@@ -76,16 +76,47 @@ class PanelManifests(unittest.TestCase):
         {"path": "fw-app.bin", "offset": 0x20000},
     ]
 
-    def manifests(self, board, table, is_dev=False):
+    def manifests(self, board, table, is_dev=False, app=b""):
         with tempfile.TemporaryDirectory() as d:
             demo = Path(d)
             (demo / "fw-partition-table.bin").write_bytes(table)
+            (demo / "fw-app.bin").write_bytes(app)
             written = gm.generate_panel_manifests(
                 demo, self.PARTS, "v9.9.9", board, is_dev
             )
             out = {p.name: json.loads(p.read_text()) for p in written}
             images = {p.name: p.read_bytes() for p in demo.glob("panel-*.bin")}
             return out, images
+
+    def test_ee02_only_offers_panels_with_a_matching_driver(self):
+        board = "seeedstudio_xiao_ee02"
+        old = b"13in3_spectra6\0"
+        self.assertEqual(self.manifests(board, NEW_TABLE, app=old), ({}, {}))
+        for dev in (False, True):
+            out, images = self.manifests(
+                board, NEW_TABLE, dev, old + b"7in09_spectra6\0"
+            )
+            suffix = "-dev" if dev else ""
+            for panel in ("13in3_spectra6", "7in09_spectra6"):
+                self.assertIn(f"manifest{suffix}-{panel}.json", out)
+                self.assertEqual(
+                    images[f"panel-{panel}.bin"], gm.panel_hint_image(panel)
+                )
+
+    def test_ee02_downgrade_removes_only_the_affected_manifests(self):
+        board = "seeedstudio_xiao_ee02"
+        with tempfile.TemporaryDirectory() as d:
+            demo = Path(d)
+            (demo / "fw-partition-table.bin").write_bytes(NEW_TABLE)
+            (demo / "fw-app.bin").write_bytes(b"7in09_spectra6\0")
+            stable = gm.generate_panel_manifests(demo, self.PARTS, "v3", board)
+            dev = gm.generate_panel_manifests(demo, self.PARTS, "dev", board, True)
+            (demo / "fw-app.bin").write_bytes(b"13in3_spectra6\0")
+            gm.generate_panel_manifests(demo, self.PARTS, "v2", board)
+            self.assertFalse(any(p.exists() for p in stable))
+            self.assertTrue(all(p.exists() for p in dev))
+            gm.generate_panel_manifests(demo, self.PARTS, "older-dev", board, True)
+            self.assertFalse(any(p.exists() for p in dev))
 
     def test_ee05_panel_hints(self):
         out, images = self.manifests("seeedstudio_xiao_ee05", NEW_TABLE)
@@ -235,6 +266,7 @@ class BoardPanelsMatchTheFirmware(unittest.TestCase):
             sorted(b["id"] for b in listed),
             [
                 "generic_esp32s3",
+                "seeedstudio_xiao_ee02",
                 "seeedstudio_xiao_ee03",
                 "seeedstudio_xiao_ee04",
                 "seeedstudio_xiao_ee05",

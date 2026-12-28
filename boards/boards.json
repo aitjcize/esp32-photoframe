@@ -37,8 +37,12 @@
     "group": "driver",
     "label": "Seeed Studio XIAO EE02",
     "wake_key": "Button 3",
-    "display": "13.3\" 6-color",
+    "display": "13.3\" or 7.09\" 6-color",
     "resolution": [1200, 1600],
+    "panels": [
+      { "id": "13in3_spectra6", "label": "13.3\" Spectra 6" },
+      { "id": "7in09_spectra6", "label": "7.09\" Spectra 6 (GDEB0709E01)" }
+    ],
     "storage": "Internal flash",
     "url": "https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-EE02-for-13-3-Spectratm-6-E-Ink.html"
   },

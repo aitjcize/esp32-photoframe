@@ -191,7 +191,8 @@ For a frame you build yourself. A board listed with several panels drives any on
 
 <table>
 <tr><th align="left">Board</th><th align="left">Panel</th><th align="left">Support</th></tr>
-<tr><td><a href="https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-EE02-for-13-3-Spectratm-6-E-Ink.html">Seeed Studio XIAO EE02</a></td><td>13.3" 6-color</td><td>Official</td></tr>
+<tr><td rowspan="2"><a href="https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-EE02-for-13-3-Spectratm-6-E-Ink.html">Seeed Studio XIAO EE02</a></td><td>13.3" 6-color (default)</td><td>Official</td></tr>
+<tr><td><a href="https://wiki.seeedstudio.com/7inch09_epaper_kit_with_esp_idf/">7.09" 6-color, GDEB0709E01</a></td><td>Untested</td></tr>
 <tr><td rowspan="2"><a href="https://wiki.seeedstudio.com/getting_started_with_ee03/">Seeed Studio XIAO EE03</a></td><td>10.3" 16-level grayscale, ED103TC2 (default)</td><td>Community</td></tr>
 <tr><td>10.3" 16-level grayscale, ES103TC1</td><td>Community</td></tr>
 <tr><td rowspan="3"><a href="https://www.seeedstudio.com/XIAO-ePaper-EE04-DIY-Bundle-Kit.html">Seeed Studio XIAO EE04</a></td><td>7.3" 6-color, 50-pin (default)</td><td>Community</td></tr>

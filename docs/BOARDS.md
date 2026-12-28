@@ -17,7 +17,7 @@ is in the [README](../README.md#supported-hardware).
 
 ## Choosing the panel
 
-The XIAO EE03, EE04, EE05 and generic ESP32-S3 each have a firmware image
+The XIAO EE02, EE03, EE04, EE05 and generic ESP32-S3 each have a firmware image
 that supports several panels. Choose the attached panel when you install the
 firmware or change it later.
 
@@ -32,11 +32,16 @@ A factory reset keeps the choice.
 
 | Board | Panels |
 |-------|--------|
+| XIAO EE02 | 13.3" Spectra 6 (the default), 7.09" Spectra 6 (GDEB0709E01) |
 | XIAO EE03 | 10.3" ED103TC2 (Seeed's, the default), 10.3" ES103TC1 |
 | XIAO EE04 | 7.3" Spectra 6 (50-pin, the default), 7.5" 4-level gray (24-pin), 7.5" black and white (24-pin) |
 | XIAO EE05 | 4.26" black and white (SSD1677, the default), 7.5" 4-level gray, 7.5" black and white |
 | Generic ESP32-S3 | 7.3" Spectra 6 (the default), 7.5" 4-level gray, 7.5" black and white |
 
+- **EE02** owners with the [7.09" kit](https://wiki.seeedstudio.com/7inch09_epaper_kit_with_esp_idf/)
+  should select **7.09"** before installing. It uses the same 1200×1600
+  image as the 13.3" panel with different panel timing and booster settings.
+  Older builds only drive the 13.3" panel.
 - **EE05** has a single 24-pin connector. Select the 4.26" SSD1677 or the
   7.5" UC8179 panel before flashing. Both are 800×480 and need different
   controller commands. Other panel sizes listed by [Seeed](https://wiki.seeedstudio.com/epaper_ee05/)

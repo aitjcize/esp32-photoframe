@@ -306,6 +306,20 @@ test.describe("settings: WiFi network @mock @destructive", () => {
   });
 });
 
+test.describe("settings: the panel of the EE02 @mock", () => {
+  test.use({ profile: "ee02-flash" });
+
+  test("switches to 7.09 inches without a jumper warning", async ({ page, mock }) => {
+    await openApp(page);
+    const label = '7.09" Spectra 6 (GDEB0709E01, 1200x1600)';
+    await selectOption(page, "Panel", label);
+    await expect(page.getByText("jumper")).toHaveCount(0);
+    await page.getByRole("button", { name: "Restart with this panel" }).click();
+    await expect(page.getByText(`Driving the ${label}.`)).toBeVisible({ timeout: 10_000 });
+    expect((await mock.state()).system.panel).toBe("7in09_spectra6");
+  });
+});
+
 test.describe("settings: the panel of the EE04 @mock", () => {
   test.use({ profile: "ee04" });
 

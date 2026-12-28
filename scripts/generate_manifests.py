@@ -169,13 +169,23 @@ def generate_panel_manifests(demo_path, parts, version, board, is_dev=False):
     panels = boards.BOARDS_BY_ID[board].get("panels", [])
     if len(panels) < 2:
         return []
+    # A local demo can reuse this directory after a downgrade. Never keep
+    # offering the previous build's panels on the replaced channel.
+    suffix = "-dev" if is_dev else ""
+    for panel in panels:
+        (demo_path / f"manifest{suffix}-{panel['id']}.json").unlink(missing_ok=True)
     table_part = next(p for p in parts if p["offset"] == PARTITION_TABLE_OFFSET)
     offset = panel_partition_offset((demo_path / table_part["path"]).read_bytes())
     if offset is None:
         print(f"  No panel partition in this {board} firmware: no per-panel manifests")
         return []
+    # Older EE02 releases have the partition but only the 13.3" driver.
+    # Check the panel id embedded in the app, including for hash-only builds.
+    if board == "seeedstudio_xiao_ee02":
+        app = next(p for p in parts if p["offset"] == APP_OFFSET)
+        if b"7in09_spectra6\0" not in (demo_path / app["path"]).read_bytes():
+            return []
     written = []
-    suffix = "-dev" if is_dev else ""
     for panel in panels:
         image = f"panel-{panel['id']}.bin"
         (demo_path / image).write_bytes(panel_hint_image(panel["id"]))

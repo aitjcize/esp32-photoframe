@@ -18,6 +18,7 @@ static const char *TAG = "epaper_ed2208_nca";
 
 static epaper_config_t g_cfg;
 static spi_device_handle_t spi;
+static bool is_709;
 static bool s_mirror = false;
 static bool s_display_succeeded;
 
@@ -132,8 +133,8 @@ static bool wait_busy(const char *label)
     int wait_count = 0;
     while (is_busy()) {
         vTaskDelay(pdMS_TO_TICKS(10));
-        if (++wait_count > 4000) {  // 40s timeout
-            ESP_LOGW(TAG, "[%s] BUSY timeout after 40s", label);
+        if (++wait_count > (is_709 ? 6000 : 4000)) {
+            ESP_LOGW(TAG, "[%s] BUSY timeout", label);
             return false;
         }
     }
@@ -153,7 +154,11 @@ static bool cmd_both_and_wait(uint8_t cmd, const uint8_t *data, size_t len, cons
     if (g_cfg.nca_bloomin8_gen2) {
         return send_command_window(cmd, data, len, true, label);
     }
-    return cmd_data_both(cmd, data, len) && wait_busy(label);
+    bool done = cmd_data_both(cmd, data, len) && wait_busy(label);
+    if (is_709) {
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+    return done;
 }
 
 static void gpio_init(void)
@@ -243,8 +248,12 @@ static void hw_reset(void)
 // Two driver ICs: CS selects the left half, CS1 the right (active low)
 static bool send_init_sequence(void)
 {
+    // Seeed's GDEB0709E01 profile uses different analog timing and booster settings.
+    static const uint8_t timing_709[] = {0x00, 0x0c, 0x0c, 0xd9, 0xdd, 0xdd, 0x15, 0x15, 0x55};
+    static const uint8_t booster_709[] = {0xe0, 0x20};
     // 0x74 goes to the left controller, with no delay before the next command
-    if (!wait_busy("init") || !send_command(0x74, r74DataBuf, sizeof(r74DataBuf), false)) {
+    if (!wait_busy("init") ||
+        !send_command(0x74, is_709 ? timing_709 : r74DataBuf, sizeof(r74DataBuf), false)) {
         return false;
     }
 
@@ -259,12 +268,19 @@ static bool send_init_sequence(void)
             !cmd_data_both(0x50, (uint8_t[]){0xF7}, 1)) {
             return false;
         }
-    } else if (!cmd_data_both(0x00, PSR_V, sizeof(PSR_V)) ||
-               !cmd_data_both(0x50, CDI_V, sizeof(CDI_V))) {
-        return false;
+    } else {
+        if (!cmd_data_both(0x00, PSR_V, sizeof(PSR_V)))
+            return false;
+        if (is_709) {
+            if (!send_command(0xA5, (uint8_t[]){0x44, 0x54, 0x00}, 3, false))
+                return false;
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+        if (!cmd_data_both(0x50, CDI_V, sizeof(CDI_V)))
+            return false;
     }
 
-    static const struct {
+    const struct {
         uint8_t cmd;
         const uint8_t *data;
         size_t len;
@@ -277,9 +293,9 @@ static bool send_init_sequence(void)
         // PWR through 0xB1 go to the left controller only
         {0x01, PWR_V, sizeof(PWR_V), false},
         {0xB6, rb6DataBuf, sizeof(rb6DataBuf), false},
-        {0x06, BTST_P_V, sizeof(BTST_P_V), false},
+        {0x06, is_709 ? booster_709 : BTST_P_V, sizeof(BTST_P_V), false},
         {0xB7, rb7DataBuf, sizeof(rb7DataBuf), false},
-        {0x05, BTST_N_V, sizeof(BTST_N_V), false},
+        {0x05, is_709 ? booster_709 : BTST_N_V, sizeof(BTST_N_V), false},
         {0xB0, rb0DataBuf, sizeof(rb0DataBuf), false},
         {0xB1, rb1DataBuf, sizeof(rb1DataBuf), false},
     };
@@ -345,8 +361,9 @@ static uint16_t nca_get_height(void)
 static void nca_init(const epaper_config_t *cfg, const epaper_panel_t *panel)
 {
     g_cfg = *cfg;
+    is_709 = panel == &epaper_panel_7in09_spectra6;
 
-    ESP_LOGI(TAG, "Initializing ED2208-NCA (Spectra 6, 13.3\") E-Paper Driver");
+    ESP_LOGI(TAG, "Initializing %s", panel->label);
 
     spi_add_device();
     gpio_init();
@@ -460,7 +477,7 @@ static void nca_display(uint8_t *image)
 
     // Power off even after a failed PON or refresh; a POF failure doesn't undo
     // a refresh that completed
-    if (g_cfg.nca_bloomin8_gen2) {
+    if (g_cfg.nca_bloomin8_gen2 || is_709) {
         if (!cmd_both_and_wait(0x02, POF_V, sizeof(POF_V), "power_off")) {
             ESP_LOGW(TAG, "Power-off failed");
         }
@@ -551,6 +568,13 @@ const epaper_driver_t epaper_driver_nca = {
 const epaper_panel_t epaper_panel_13in3_spectra6 = {
     .id = "13in3_spectra6",
     .label = "13.3\" Spectra 6 (1200x1600)",
+    .display_type = "spectra6",
+    .driver = &epaper_driver_nca,
+};
+
+const epaper_panel_t epaper_panel_7in09_spectra6 = {
+    .id = "7in09_spectra6",
+    .label = "7.09\" Spectra 6 (GDEB0709E01, 1200x1600)",
     .display_type = "spectra6",
     .driver = &epaper_driver_nca,
 };

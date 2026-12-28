@@ -61,6 +61,7 @@ struct epaper_panel {
 // The panels the drivers describe (each defined by its driver component, so
 // only those of the drivers a board builds in can be used)
 extern const epaper_panel_t epaper_panel_7in3_spectra6;   // ED2208-GCA
+extern const epaper_panel_t epaper_panel_7in09_spectra6;  // GDEB0709E01
 extern const epaper_panel_t epaper_panel_13in3_spectra6;  // ED2208-NCA
 extern const epaper_panel_t epaper_panel_4in26_bw;        // SSD1677
 extern const epaper_panel_t epaper_panel_7in5_gray4;      // UC8179
