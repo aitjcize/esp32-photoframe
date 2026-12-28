@@ -105,7 +105,7 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 | Seeed Studio XIAO ESP32-C5 | [D0 to GND](docs/WIFI_SETUP.md#changing-the-wifi-network) (optional button) | — | — |
 
 - **Wake**: wakes the frame and keeps it awake with the web interface running
-- **Rotate**: shows the next image (from deep sleep: wakes, rotates, sleeps again)
+- **Rotate**: shows the next image (from deep sleep: wakes, rotates, sleeps again). With Home Assistant set up, holding it for 1.5–5 seconds instead tells Home Assistant (the frame's KEY event entity fires a `long_press`, for your automations) without changing the picture: the green LED lights once the hold counts, blinks twice when Home Assistant has it, and the red LED blinks once if it couldn't be reached. Without Home Assistant a hold under 3 seconds rotates, as before
 - **Clear**: clears the display to white (from deep sleep: wakes, clears, sleeps again)
 
 On XIAO EE02/03/04/05 and generic ESP32-S3 boards you can add an external
