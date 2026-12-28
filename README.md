@@ -5,7 +5,7 @@
 
 <p align="center">
   <strong>Beautiful e-paper photo frames, with full control of your data.</strong><br>
-  Open-source firmware for ESP32 frames. No account, no cloud, self-hosted if you want a server.
+  Open-source firmware for ESP32 frames. No account, no cloud and no server needed.
 </p>
 
 <p align="center">
@@ -30,6 +30,8 @@ Open-source firmware for ESP32-based e-paper photo frames from Waveshare, Seeed 
 
 **Your data stays yours.** There is nothing to sign up for and no cloud service of ours: your photos stay on your frame and your own network unless you choose otherwise. Every part is open source. See [Privacy](#privacy).
 
+**No server needed.** A frame runs perfectly on its own: it keeps your photos, changes them on a schedule and can update itself. The [mobile app](#mobile-app) works without a server, too. It talks directly to the frame to set it up, send it photos and change its settings. Add the server only if you want more, such as photos from Immich or Google Photos.
+
 **Is yours supported?** It runs on ready-made frames and on driver boards for building your own, with color and grayscale screens from 4.26" to 13.3". See [Supported Hardware](#supported-hardware).
 
 ![An e-paper frame and the companion app](.img/social_preview.png)
@@ -37,6 +39,7 @@ Open-source firmware for ESP32-based e-paper photo frames from Waveshare, Seeed 
 ## Key Features
 
 - 🔒 **Private and Open Source**: no account, no cloud of ours, no tracking, and every part is under the MIT license
+- 🚀 **Works on Its Own**: the frame, its web interface and the mobile app need no server
 - 🎨 **Superior Image Quality**: dithering with the panel's measured colors, calibrated for your own display, on color and grayscale panels
 - 🔋 **Smart Power Management**: deep sleep for months of battery life, or always-on for Home Assistant
 - 📁 **Flexible Image Sources**: rotate through photos stored on the frame, or fetch a new picture from a URL on a schedule
@@ -62,7 +65,7 @@ You have full control of your data: where your photos are kept, and what leaves 
 
 <a href="https://aitjcize.github.io/esp32-photoframe/#companion-app"><img src="https://raw.githubusercontent.com/aitjcize/esp32-photoframe-app/main/docs/feature_graphic.png" alt="ESP Frame, the mobile app: all your frames, your photos, and a photo being edited for e-paper"></a>
 
-**ESP Frame** sets up your frames, sends them photos and chooses what they show next. [See what it does and get it](https://aitjcize.github.io/esp32-photoframe/#companion-app) for iPhone or Android.
+**ESP Frame** sets up your frames, sends them photos and chooses what they show next. It works directly with your frames, with or without a server. [See what it does and get it](https://aitjcize.github.io/esp32-photoframe/#companion-app) for iPhone or Android.
 
 ## Getting Started
 
