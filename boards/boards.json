@@ -71,7 +71,7 @@
     "panels": [
       { "id": "7in3_spectra6", "label": "7.3\" Spectra 6, 50-pin" },
       { "id": "7in5_gray4", "label": "7.5\" 4-level gray, 24-pin" },
-      { "id": "7in5_bw", "label": "7.5\" black and white, 24-pin" }
+      { "id": "7in5_bw", "label": "7.5\" black and white, 24-pin (TRMNL OG DIY Kit)", "kit": "TRMNL 7.5\" OG DIY Kit" }
     ],
     "storage": "Internal flash",
     "url": "https://www.seeedstudio.com/XIAO-ePaper-EE04-DIY-Bundle-Kit.html"

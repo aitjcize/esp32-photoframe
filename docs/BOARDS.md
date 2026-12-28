@@ -42,6 +42,11 @@ A factory reset keeps the choice.
   should select **7.09"** before installing. It uses the same 1200×1600
   image as the 13.3" panel with different panel timing and booster settings.
   Older builds only drive the 13.3" panel.
+- **TRMNL 7.5" OG DIY Kit** owners can select the kit directly in the
+  installer. It writes the EE04 firmware and selects 7.5" black and white.
+  Check the 24-pin jumper setting if fitted. This matches [Seeed's S3 Plus
+  kit](https://wiki.seeedstudio.com/ogdiy_kit_works_with_arduino/). The
+  integrated ESP32-C3 panel and black/white/red glass are unsupported.
 - **EE05** has a single 24-pin connector. Select the 4.26" SSD1677 or the
   7.5" UC8179 panel before flashing. Both are 800×480 and need different
   controller commands. Other panel sizes listed by [Seeed](https://wiki.seeedstudio.com/epaper_ee05/)
@@ -49,7 +54,7 @@ A factory reset keeps the choice.
 - **EE04**: set the board's jumper to the panel's connector (24-pin or 50-pin)
   before it restarts. The 7.5" panel (800x480, the one on the reTerminal
   E1001) shows 4 gray levels, or black and white with a faster, cleaner
-  refresh. Neither 7.5" mode has been tested on an EE04 yet: please
+  refresh. The 4-level gray mode still needs hardware testing. Please
   [open an issue](https://github.com/aitjcize/esp32-photoframe/issues) with
   what you see ([#169](https://github.com/aitjcize/esp32-photoframe/issues/169)).
 - **EE03**: some kits come with an ES103TC1, which scans its rows the other

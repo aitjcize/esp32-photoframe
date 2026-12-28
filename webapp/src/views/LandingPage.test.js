@@ -144,12 +144,13 @@ describe("LandingPage demo", () => {
           "seeedstudio_xiao_ee02",
           "seeedstudio_xiao_ee03",
           "seeedstudio_xiao_ee04",
+          "seeedstudio_xiao_ee04/7in5_bw",
           "seeedstudio_xiao_ee05",
         ],
       ],
       ["ESP32 boards with a HAT", ["generic_esp32s3", c5]],
     ]);
-    expect(select.element.options).toHaveLength(setup.supportedBoards.length);
+    expect(select.element.options).toHaveLength(setup.supportedBoards.length + 1);
     expect(wrapper.get(".hero-meta strong").text()).toBe(String(setup.supportedBoards.length));
     expect(select.element.value).toBe(BOARD);
     await select.setValue(c5);
@@ -312,7 +313,7 @@ describe("LandingPage panel choice", () => {
       'Keep the panel it has (a new frame: 7.3" Spectra 6, 50-pin)',
       '7.3" Spectra 6, 50-pin',
       '7.5" 4-level gray, 24-pin',
-      '7.5" black and white, 24-pin',
+      '7.5" black and white, 24-pin (TRMNL OG DIY Kit)',
     ]);
     expect(setup.manifestUrl).toBe(`/${EE04}/manifest.json`);
 
@@ -411,6 +412,28 @@ describe("LandingPage panel choice", () => {
 });
 
 describe("Seeed kits", () => {
+  it("pins the OG DIY kit to EE04 mono on both channels and clears it on leaving", async () => {
+    const id = "seeedstudio_xiao_ee04";
+    const { wrapper, setup } = await mounted({
+      [`GET /${BOARD}/manifest.json`]: { version: "v3" },
+      [`GET /${id}/manifest.json`]: { version: "v3" },
+      [`GET /${id}/manifest-7in5_bw.json`]: { version: "v3" },
+      [`GET /${id}/manifest-dev-7in5_bw.json`]: missing,
+      [`GET /${id}/manifest-dev-7in3_spectra6.json`]: { version: "dev-x" },
+    });
+    await wrapper.get("#flash-board").setValue(id + "/7in5_bw");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setup.manifestUrl).toBe(`/${id}/manifest-7in5_bw.json`);
+    expect(wrapper.find("#flash-panel").exists()).toBe(false);
+    setup.selectedVersion = "dev";
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setup.manifestUrl).toBe(`/${id}/manifest-dev-7in5_bw.json`);
+    expect(wrapper.find("esp-web-install-button").exists()).toBe(false);
+    await wrapper.get("#flash-board").setValue(id);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setup.manifestUrl).toBe(`/${id}/manifest-dev.json`);
+    expect(wrapper.find("#flash-panel").exists()).toBe(true);
+  });
   it("keeps EE02 defaults and selects the 7.09 panel explicitly", async () => {
     const id = "seeedstudio_xiao_ee02";
     const { wrapper, setup } = await mounted({

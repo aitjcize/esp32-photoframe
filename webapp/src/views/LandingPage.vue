@@ -37,17 +37,32 @@ const supportedBoards = boardsData
 
 const vendors = groupByVendor(boardsData);
 
+// A kit picks a specific board + panel manifest. It has no firmware of its own.
+const flashChoices = supportedBoards.flatMap((board) => [
+  board,
+  ...(board.panels || [])
+    .filter((panel) => panel.kit)
+    .map((panel) => ({
+      ...board,
+      value: board.id + "/" + panel.id,
+      label: panel.kit,
+      display: "XIAO ESP32-S3 Plus · black and white",
+      fixedPanel: panel.id,
+      panels: [],
+    })),
+]);
+
 const boardGroups = [
   { id: "device", label: "Ready-made devices" },
   { id: "driver", label: "E-paper driver boards" },
   { id: "hat", label: "ESP32 boards with a HAT" },
 ].map((group) => ({
   ...group,
-  boards: supportedBoards.filter((board) => board.group === group.id),
+  boards: flashChoices.filter((board) => board.group === group.id),
 }));
 
 const selectedBoardMeta = computed(
-  () => supportedBoards.find((b) => b.value === selectedBoard.value) || supportedBoards[0]
+  () => flashChoices.find((b) => b.value === selectedBoard.value) || supportedBoards[0]
 );
 
 // A driver board that takes more than one panel (the XIAO EE03, EE04): the
@@ -66,16 +81,22 @@ const panelCheckFailed = ref(false);
 const versionManifest = computed(
   () =>
     (baseUrl.endsWith("/") ? baseUrl : baseUrl + "/") +
-    selectedBoard.value +
+    selectedBoardMeta.value.id +
     "/" +
     (selectedVersion.value === "stable" ? "manifest" : "manifest-dev")
 );
-const manifestUrl = computed(
-  () => versionManifest.value + (selectedPanel.value ? "-" + selectedPanel.value : "") + ".json"
-);
+const fixedPanel = computed(() => selectedBoardMeta.value.fixedPanel);
+const manifestUrl = computed(() => {
+  const panel = fixedPanel.value || selectedPanel.value;
+  return versionManifest.value + (panel ? "-" + panel : "") + ".json";
+});
 
 const firstPanelManifest = () =>
-  boardPanels.value.length > 1 ? `${versionManifest.value}-${boardPanels.value[0].id}.json` : null;
+  fixedPanel.value
+    ? manifestUrl.value
+    : boardPanels.value.length > 1
+      ? `${versionManifest.value}-${boardPanels.value[0].id}.json`
+      : null;
 
 async function checkPanelChoice() {
   panelChoiceAvailable.value = false;
@@ -94,10 +115,10 @@ async function checkPanelChoice() {
   // only the latest choice counts
   if (url !== firstPanelManifest()) return;
   panelChoicePending.value = false;
-  if (status === 404) {
+  if (status === 404 && !fixedPanel.value) {
     selectedPanel.value = "";
   } else if (status >= 200 && status < 300) {
-    panelChoiceAvailable.value = true;
+    panelChoiceAvailable.value = !fixedPanel.value;
   } else {
     panelCheckFailed.value = true;
   }
@@ -106,7 +127,7 @@ async function checkPanelChoice() {
 watch(selectedBoard, () => {
   selectedPanel.value = "";
 });
-watch(versionManifest, () => checkPanelChoice(), { immediate: true });
+watch(firstPanelManifest, () => checkPanelChoice(), { immediate: true });
 
 const ecosystem = [
   {
@@ -260,7 +281,7 @@ async function loadVersionInfo() {
   // deployed for this board.
   let manifestVersion = null;
   try {
-    const stableManifest = await fetch(baseUrl + selectedBoard.value + "/manifest.json");
+    const stableManifest = await fetch(baseUrl + selectedBoardMeta.value.id + "/manifest.json");
     stableAvailable.value = stableManifest.ok;
     if (stableManifest.ok) {
       manifestVersion = (await stableManifest.json()).version || null;
@@ -287,7 +308,7 @@ async function loadVersionInfo() {
   }
 
   try {
-    let devResponse = await fetch(baseUrl + selectedBoard.value + "/manifest-dev.json");
+    let devResponse = await fetch(baseUrl + selectedBoardMeta.value.id + "/manifest-dev.json");
     if (!devResponse.ok) {
       devResponse = await fetch(baseUrl + "manifest-dev.json");
     }
@@ -692,6 +713,10 @@ function scrollTo(id) {
               </select>
             </div>
 
+            <p v-if="fixedPanel" class="flash-note">
+              For the S3 Plus OG DIY Kit only. Use the 24-pin connector setting. The integrated XIAO
+              ESP32-C3 panel needs different firmware.
+            </p>
             <p
               v-if="
                 selectedBoard === 'seeedstudio_xiao_ee02' &&

@@ -198,6 +198,7 @@ For a frame you build yourself. A board listed with several panels drives any on
 <tr><td rowspan="3"><a href="https://www.seeedstudio.com/XIAO-ePaper-EE04-DIY-Bundle-Kit.html">Seeed Studio XIAO EE04</a></td><td>7.3" 6-color, 50-pin (default)</td><td>Community</td></tr>
 <tr><td>7.5" 4-level grayscale, 24-pin</td><td>Untested</td></tr>
 <tr><td>7.5" black and white, 24-pin</td><td><a href="https://github.com/aitjcize/esp32-photoframe/issues/169#issuecomment-7438845361">Community</a></td></tr>
+<tr><td><a href="https://wiki.seeedstudio.com/ogdiy_kit_works_with_arduino/">TRMNL 7.5" OG DIY Kit (XIAO ESP32-S3 Plus)</a></td><td>7.5" black and white, EE04 firmware</td><td>Untested</td></tr>
 <tr><td rowspan="3"><a href="https://wiki.seeedstudio.com/epaper_ee05/">Seeed Studio XIAO EE05</a></td><td>4.26" black and white, 24-pin (default)</td><td>Untested</td></tr>
 <tr><td>7.5" 4-level grayscale, 24-pin</td><td>Untested</td></tr>
 <tr><td>7.5" black and white, 24-pin</td><td>Untested</td></tr>
