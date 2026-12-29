@@ -570,9 +570,16 @@ firmware_test(
   DEFINES FS_MOUNT_POINT="album_root"
 )
 
-# Rotating from storage through the real display and album managers
+# Rotating from storage through the real display and album managers, with a
+# frame buffer and, on a board without PSRAM, streaming to the panel
+foreach(variant "" "_stream")
+if(variant STREQUAL "")
+  set(psram CONFIG_SPIRAM=1)
+else()
+  set(psram "")
+endif()
 firmware_test(
-  display_rotation_test
+  display_rotation${variant}_test
   SOURCES test_display_rotation.cpp ../main/display_manager.c ../main/album_manager.c
           ../main/album_name.c ../main/random_rotation.c ../main/image_pick.c
           ../main/shown_history.c ../main/image_routes.c ../main/http_upload.c
@@ -580,13 +587,14 @@ firmware_test(
           ../components/epaper_src/GUI_Paint.c ../components/epaper_src/GUI_RawBuffer.c
           stubs/fake_nvs.cpp stubs/fake_storage.c stubs/fake_config_manager.c
           stubs/fake_processing_settings.c
-  DEFINES FS_MOUNT_POINT="rotation_root"
+  DEFINES FS_MOUNT_POINT="rotation_root" ${psram}
   LIBS ZLIB::ZLIB m
 )
 target_include_directories(
-  display_rotation_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../components/epaper_src
+  display_rotation${variant}_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../components/epaper_src
   ${CMAKE_CURRENT_SOURCE_DIR}/../components/epaper_src/Fonts
 )
+endforeach()
 
 firmware_test(sticky_test SOURCES test_sticky.cpp DEFINES TEST_STICKY)
 target_include_directories(sticky_test PRIVATE ../components/board_hal/src)

@@ -20,6 +20,10 @@ typedef enum {
 #define POWER_MANAGER_SLEEP_TASK_STACK 8192
 
 esp_err_t power_manager_init(void);
+
+// On a board with BOARD_HAL_BATTERY_CUTOFF_MV: go back to sleep, without
+// returning, if the battery is below it. Call right after board_hal_init().
+void power_manager_protect_battery(void);
 void power_manager_enter_sleep(void);
 void power_manager_enter_sleep_with_timer(uint32_t sleep_time_sec);
 void power_manager_reset_sleep_timer(void);

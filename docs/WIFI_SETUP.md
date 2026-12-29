@@ -26,7 +26,8 @@ Bluetooth setup is available only while the frame is in setup mode. It uses
 the onboard radio and needs no Bluetooth wake module. To use the setup
 hotspot instead, choose **Use WiFi hotspot instead** or skip Bluetooth
 access. Android lists setup hotspots. On iOS, scan the code with Camera,
-join the hotspot, then return to ESP Frame.
+join the hotspot, then return to ESP Frame. The OpenPaper 7 has no Bluetooth
+setup, so use its hotspot.
 
 ## Without the app
 
@@ -140,6 +141,9 @@ The C5's BOOT button cannot wake the frame.
 
 On the **Bloomin8 Canvas 13.3" Gen 2**, hold the power button for 10 seconds,
 twice.
+
+On the **OpenPaper 7**, hold the small button. If the frame is asleep, press the
+large button first.
 
 The frame forgets only its WiFi network and password and restarts into setup,
 as above. The app and the setup page fill in its current name and

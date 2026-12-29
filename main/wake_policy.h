@@ -65,6 +65,12 @@ bool wake_policy_drift_needs_sync(time_t expected, time_t now);
 // Whether a wake drops the network backoff: any wake but the timer's means
 // the owner is around and may have fixed the network, except a companion MCU's
 // low-battery one
+// Whether to sleep at once because the battery is nearly empty
+//
+// @param mv        battery voltage, or -1 if it can't be read
+// @param cutoff_mv the board's limit
+bool wake_policy_battery_empty(int mv, int cutoff_mv, bool usb_powered);
+
 bool wake_policy_clears_backoff(wakeup_source_t source, bool low_battery, uint32_t failures);
 
 // Record a scheduled wake's network outcome: a success clears the backoff,

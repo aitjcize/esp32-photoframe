@@ -27,13 +27,23 @@ TEST(BatteryPercent, InterpolatesBetweenPoints)
     EXPECT_EQ(battery_percent_from_mv(3285), 2);
 }
 
+TEST(BatteryPercent, FourNimhCells)
+{
+    EXPECT_EQ(battery_percent_from_mv_4x_nimh(5600), 100);
+    EXPECT_EQ(battery_percent_from_mv_4x_nimh(5000), 50);
+    EXPECT_EQ(battery_percent_from_mv_4x_nimh(4600), 10);
+    EXPECT_EQ(battery_percent_from_mv_4x_nimh(4200), 0);
+}
+
 TEST(BatteryPercent, NeverRisesAsVoltageFalls)
 {
-    int last = 100;
-    for (int mv = 4300; mv >= 3000; mv--) {
-        int pct = battery_percent_from_mv(mv);
-        EXPECT_LE(pct, last) << mv;
-        EXPECT_GE(pct, 0);
-        last = pct;
+    for (auto percent : {battery_percent_from_mv, battery_percent_from_mv_4x_nimh}) {
+        int last = 100;
+        for (int mv = 5600; mv >= 3000; mv--) {
+            int pct = percent(mv);
+            EXPECT_LE(pct, last) << mv;
+            EXPECT_GE(pct, 0);
+            last = pct;
+        }
     }
 }

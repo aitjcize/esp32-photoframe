@@ -66,6 +66,11 @@ esp_err_t image_processor_process_or_display_png(const char *path,
 
 esp_err_t image_processor_reload_palette(void);
 
+// Whether the frame has the memory (PSRAM) to convert a picture for its panel.
+// Without it only pictures already prepared for the panel are shown; others
+// fail with ESP_ERR_NOT_SUPPORTED.
+bool image_processor_can_convert(void);
+
 // Human-readable reason for the most recent processing failure
 //
 // Empty string when the last operation succeeded. Suitable for appending to

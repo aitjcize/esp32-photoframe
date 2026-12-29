@@ -9,6 +9,9 @@ extern "C" {
 // one discharge curve shared by every board.
 int battery_percent_from_mv(int mv);
 
+// The same for a pack of four NiMH cells in series
+int battery_percent_from_mv_4x_nimh(int mv);
+
 #ifdef __cplusplus
 }
 #endif

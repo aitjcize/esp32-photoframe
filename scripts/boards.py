@@ -16,6 +16,10 @@ BOARD_DIMENSIONS = {b["id"]: tuple(b["resolution"]) for b in BOARDS}
 # named on screens that tell the user to press or hold it.
 BOARD_WAKE_KEY = {b["id"]: b["wake_key"] for b in BOARDS}
 
+# The key held to set up WiFi again (BOARD_HAL_WIFI_SETUP_KEY_NAME), the wake key
+# on most boards
+BOARD_WIFI_SETUP_KEY = {b["id"]: b.get("wifi_setup_key", b["wake_key"]) for b in BOARDS}
+
 # How long to hold that key to set up WiFi again (WIFI_SETUP_HOLD_MS, or the
 # gesture of a companion MCU that owns the key)
 BOARD_WIFI_SETUP_HOLD = {
@@ -27,7 +31,7 @@ BOARD_WIFI_SETUP_HOLD = {
 BOARD_DISPLAY_TYPE = {b["id"]: b.get("display_type", "spectra6") for b in BOARDS}
 
 # ESP-IDF target chip per board: ESP32-S3 unless boards.json says otherwise
-# (the M5Paper is a plain ESP32, the XIAO ESP32-C5 a RISC-V ESP32-C5). Used to
+# (the M5Paper is a plain ESP32, the OpenPaper 7 a RISC-V ESP32-C6). Used to
 # pass -DIDF_TARGET to idf.py and to pick the esptool --chip / bootloader offset.
 BOARD_TARGET = {b["id"]: b.get("target", "esp32s3") for b in BOARDS}
 
@@ -35,7 +39,12 @@ BOARD_TARGET = {b["id"]: b.get("target", "esp32s3") for b in BOARDS}
 _BOOTLOADER_OFFSET = {"esp32": "0x1000", "esp32c5": "0x2000"}
 
 # ESP Web Tools chipFamily string per IDF target.
-_CHIP_FAMILY = {"esp32": "ESP32", "esp32s3": "ESP32-S3", "esp32c5": "ESP32-C5"}
+_CHIP_FAMILY = {
+    "esp32": "ESP32",
+    "esp32s3": "ESP32-S3",
+    "esp32c5": "ESP32-C5",
+    "esp32c6": "ESP32-C6",
+}
 
 
 def board_chip_family(board):

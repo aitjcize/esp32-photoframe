@@ -287,6 +287,19 @@ TEST_F(ImageFormatsTest, JpegIsDecodedAndDisplayed)
     EXPECT_GT(DisplayedFraction(kRed[0], kRed[1], kRed[2]), 0.9);
 }
 
+// Without PSRAM there is no room to convert: say so, and leave the panel alone
+TEST_F(ImageFormatsTest, WithoutPsramAPictureToConvertIsRefusedWithAReason)
+{
+    setenv("TEST_NO_PSRAM", "1", 1);
+    esp_err_t err = Display(MinimalJpeg(400, 240), IMAGE_FORMAT_JPG);
+    unsetenv("TEST_NO_PSRAM");
+    EXPECT_EQ(err, ESP_ERR_NOT_SUPPORTED);
+    EXPECT_STREQ(image_processor_get_last_error(),
+                 "This frame can only show pictures prepared for its screen. Its web page, the ESP "
+                 "Frame app and the server do that.");
+    EXPECT_EQ(fake_display_begin_count(), 0);
+}
+
 // Large JPEGs decode at reduced scale to bound the decoded buffer
 TEST_F(ImageFormatsTest, LargeJpegsDecodeScaledDown)
 {

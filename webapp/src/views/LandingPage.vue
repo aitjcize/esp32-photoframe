@@ -8,7 +8,7 @@ import BackupGate from "../components/BackupGate.vue";
 import DeviceArt from "../components/DeviceArt.vue";
 import FlashBackup from "../components/FlashBackup.vue";
 import Bloomin8Guide from "../components/Bloomin8Guide.vue";
-import { groupByVendor, needsBackup } from "../utils/deviceCatalog";
+import { backupAdvice, groupByVendor } from "../utils/deviceCatalog";
 import boardsData from "../../../boards/boards.json";
 
 const settingsStore = useSettingsStore();
@@ -493,7 +493,7 @@ function scrollTo(id) {
                 <li v-for="p in d.panels" :key="p">{{ p }}</li>
               </ul>
               <div class="board-actions">
-                <button v-if="!needsBackup(d.id)" type="button" @click="installOn(d.id)">
+                <button v-if="!d.id.startsWith('bloomin8_')" type="button" @click="installOn(d.id)">
                   Install<span class="sr-only"> on {{ d.name }}</span>
                 </button>
                 <button v-else type="button" @click="scrollTo('bloomin8')">
@@ -736,10 +736,11 @@ function scrollTo(id) {
                 <button type="button" class="btn btn-ghost" @click="checkPanelChoice">Retry</button>
               </p>
               <component
-                :is="needsBackup(selectedBoard) ? BackupGate : 'div'"
+                :is="backupAdvice(selectedBoard) ? BackupGate : 'div'"
                 v-else
                 :key="selectedBoard"
                 label="Install firmware"
+                :advice="backupAdvice(selectedBoard)"
               >
                 <esp-web-install-button :key="manifestUrl" :manifest="manifestUrl">
                   <!-- native web-component slot (not a Vue slot): the attribute must stay -->

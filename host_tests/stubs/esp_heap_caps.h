@@ -55,6 +55,12 @@ static inline void *heap_caps_realloc(void *ptr, size_t size, unsigned caps)
     return realloc(ptr, size);
 }
 
+// A board with PSRAM, unless the test says otherwise
+static inline size_t heap_caps_get_total_size(unsigned caps)
+{
+    return (caps & MALLOC_CAP_SPIRAM) && getenv("TEST_NO_PSRAM") ? 0 : 8 << 20;
+}
+
 static inline void heap_caps_free(void *ptr)
 {
     free(ptr);

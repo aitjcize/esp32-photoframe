@@ -395,6 +395,8 @@ static void send_process_error(httpd_req_t *req, esp_err_t err)
     } else if (err == ESP_ERR_NO_MEM) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
                             "Image requires too much memory to process.");
+    } else if (err == ESP_ERR_NOT_SUPPORTED && !image_processor_can_convert()) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, image_processor_get_last_error());
     } else if (err == DISPLAY_ERR_PANEL) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to display image");
     } else {

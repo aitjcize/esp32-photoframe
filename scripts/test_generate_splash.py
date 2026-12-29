@@ -132,10 +132,14 @@ class WifiRejectedTest(unittest.TestCase):
         for board, hold in (
             ("seeedstudio_xiao_ee02", "hold Button 3 for 5 seconds."),
             ("bloomin8_133_gen2", "hold the Power button for 10 seconds, twice."),
+            ("paperlesspaper_openpaper7", "hold the Small Button for 5 seconds."),
         ):
             w, h = BOARD_DIMENSIONS[board]
             svg = gs.generate_wifi_rejected_svg(
-                w, h, BOARD_WAKE_KEY[board], boards.BOARD_WIFI_SETUP_HOLD[board]
+                w,
+                h,
+                boards.BOARD_WIFI_SETUP_KEY[board],
+                boards.BOARD_WIFI_SETUP_HOLD[board],
             )[0]
             self.assertIn(hold, svg)
 

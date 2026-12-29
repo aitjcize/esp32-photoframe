@@ -115,6 +115,14 @@ bool wake_policy_drift_needs_sync(time_t expected, time_t now)
     return drift > 30 || drift < -30;
 }
 
+// Lower readings mean no battery is fitted
+#define NO_BATTERY_MV 2000
+
+bool wake_policy_battery_empty(int mv, int cutoff_mv, bool usb_powered)
+{
+    return !usb_powered && mv > NO_BATTERY_MV && mv < cutoff_mv;
+}
+
 bool wake_policy_clears_backoff(wakeup_source_t source, bool low_battery, uint32_t failures)
 {
     return !low_battery && source != WAKEUP_SOURCE_TIMER && failures > 0;

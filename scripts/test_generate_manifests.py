@@ -55,9 +55,21 @@ class PanelPartition(unittest.TestCase):
     def test_the_partition_generator_makes_one(self):
         import generate_partitions as gp
 
-        csv = gp.generate_csv(True, 16)
+        csv = gp.generate_csv(True, False, 16)
         self.assertIn("panel,    data, 0x40,    0x1f000, 0x1000,", csv)
         self.assertEqual(gp.PANEL_PARTITION_OFFSET, 0x1F000)
+
+    def test_storage_on_external_flash_leaves_the_chip_to_the_app(self):
+        import generate_partitions as gp
+
+        csv = gp.generate_csv(True, True, 4)
+        apps = [
+            [int(v, 16) for v in line.split(",")[3:5]]
+            for line in csv.splitlines()
+            if line.startswith("ota_")
+        ]
+        self.assertEqual(apps, [[0x20000, 0x1F0000], [0x210000, 0x1F0000]])
+        self.assertNotIn("storage", csv)
 
 
 class PanelImage(unittest.TestCase):

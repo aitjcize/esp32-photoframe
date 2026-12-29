@@ -39,6 +39,16 @@ TEST(WakePins, DropsPinsThatCannotWakeTheChip)
     EXPECT_EQ(wake_policy_wakeable_pins((1ULL << 63) | 1, any), (1ULL << 63) | 1);
 }
 
+TEST(BatteryCutoff, SleepsOnlyOnAnEmptyBattery)
+{
+    EXPECT_TRUE(wake_policy_battery_empty(4199, 4200, false));
+    EXPECT_FALSE(wake_policy_battery_empty(4200, 4200, false));
+    EXPECT_FALSE(wake_policy_battery_empty(4199, 4200, true));
+    // No battery fitted, or no reading
+    EXPECT_FALSE(wake_policy_battery_empty(150, 4200, false));
+    EXPECT_FALSE(wake_policy_battery_empty(-1, 4200, false));
+}
+
 TEST(WakeSource, SharedBluetoothWakeWaitsForReleaseOnlyIfAlreadyHeld)
 {
     for (int wake : {0, 5, 8}) {

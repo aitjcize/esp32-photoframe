@@ -34,6 +34,7 @@ typedef enum {
     BOARD_TYPE_BLOOMIN8_133_GEN1,
     BOARD_TYPE_BLOOMIN8_133_GEN2,
     BOARD_TYPE_SEEEDSTUDIO_RETERMINAL_STICKY,
+    BOARD_TYPE_PAPERLESSPAPER_OPENPAPER7,
     BOARD_TYPE_UNKNOWN
 } board_type_t;
 
@@ -67,9 +68,16 @@ typedef enum {
 #include "board_generic_esp32s3.h"
 #elif defined(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_XIAO_ESP32C5)
 #include "board_seeedstudio_xiao_esp32c5.h"
+#elif defined(CONFIG_BOARD_DRIVER_PAPERLESSPAPER_OPENPAPER7)
+#include "board_paperlesspaper_openpaper7.h"
 #else
 // Default definitions if no board selected (fallback)
 #error "No board selected! Please define CONFIG_BOARD_DRIVER_..."
+#endif
+
+// The key to hold, while the frame is awake, to set up WiFi again
+#ifndef BOARD_HAL_WIFI_SETUP_KEY_NAME
+#define BOARD_HAL_WIFI_SETUP_KEY_NAME BOARD_HAL_WAKEUP_KEY_NAME
 #endif
 
 // The selected panel's color model, reported to the server (it picks the

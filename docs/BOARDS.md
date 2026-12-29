@@ -13,6 +13,7 @@ is in the [README](../README.md#supported-hardware).
 | Seeed Studio reTerminal E1001 / E1002 / E1003 / E1004 | SHT40 | PCF8563 | ADC, SY6974B charger |
 | Seeed Studio reTerminal Sticky | SHT40 | PCF8563 | BQ27220 fuel gauge |
 | M5Stack M5Paper v1.1 | SHT30 | BM8563 | ADC |
+| paperlesspaper OpenPaper 7 | — | — | ADC |
 | Generic ESP32-S3 + Waveshare HAT | — | — | — (always on external power) |
 | Seeed Studio XIAO ESP32-C5 + Waveshare HAT | — | — | ADC |
 
@@ -71,6 +72,7 @@ its internal flash. On the reTerminal and the Bloomin8 Gen 2 an inserted SD card
 internal flash as the fallback. The PhotoPainter and the M5Paper use their whole
 16 MB flash for the two firmware slots, so they store photos on their SD card.
 The XIAO ESP32-C5 has 8 MB of flash, which leaves about 2.9 MB for photos.
+The OpenPaper 7 keeps them in a separate 16 MB flash chip.
 
 ## Seeed Studio reTerminal Sticky
 
@@ -243,6 +245,45 @@ never feed this build to the vendor updater.
 - **Bluetooth** — setup works over the ESP32-C5's own radio. The N32's radio
   wakes the frame from ESP Frame, PhotoFrame Server and Home Assistant with no
   wiring or settings. It cannot be turned off.
+
+## paperlesspaper OpenPaper 7
+
+The [7" frame](https://paperlesspaper.de/en/buy-7-inch-epaper-picture-frame)
+with the Paper 7 V2 board: an ESP32-C6 with 4 MB of flash and no PSRAM.
+Support was built from paperlesspaper's
+[firmware](https://github.com/paperlesspaper/paperlesspaper-firmware) and
+[schematic](https://github.com/paperlesspaper/paperlesspaper-hardware) and
+hasn't been tried on the frame yet. Please report what you see on
+[#164](https://github.com/aitjcize/esp32-photoframe/issues/164). The larger
+OpenPaper L is not supported.
+
+**Back up the original firmware first.** The frame's memory holds the
+certificates it uses to reach paperlesspaper's service, and only they can issue
+new ones. Use [Back up my frame](https://aitjcize.github.io/esp32-photoframe/#backup),
+or hold the small button, press the large one, and run:
+
+```bash
+esptool.py --chip esp32c6 --port /dev/ttyUSB0 read_flash 0 0x400000 openpaper7-backup.bin
+```
+
+The photos on the separate flash chip are erased at the first start.
+
+- **Batteries**: the firmware **never charges them**, on USB or asleep. The
+  board can't tell rechargeable cells from ordinary ones, and paperlesspaper's
+  own firmware doesn't charge either. Charge NiMH cells in a charger. The
+  percentage is worked out for four NiMH cells and is approximate. Below
+  4.2 V the frame stops running on battery and looks again once a day.
+- **Pictures**: without PSRAM the frame can't convert a photo itself. The web
+  interface, the ESP Frame app, PhotoFrame Server and the Home Assistant
+  integration all send pictures ready for its screen. A plain JPEG from
+  another image URL is refused, and the settings say why.
+- **Buttons**: the large one restarts the frame, which comes up with WiFi and
+  the web interface. The small one can't wake it. While the frame is awake,
+  press it to rotate, or hold it for 5 seconds to set up WiFi again.
+- **WiFi setup** uses the hotspot. There is no room for Bluetooth setup, and
+  no Tailscale.
+- **Clock**: from the network. Pressing the large button clears it until the
+  frame is online.
 
 ## Bluetooth wake
 

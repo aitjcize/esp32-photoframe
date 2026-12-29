@@ -659,7 +659,10 @@ def main():
         (
             "wifi_rejected",
             lambda w, h: generate_wifi_rejected_svg(
-                w, h, wake_key, boards.BOARD_WIFI_SETUP_HOLD[args.board]
+                w,
+                h,
+                boards.BOARD_WIFI_SETUP_KEY[args.board],
+                boards.BOARD_WIFI_SETUP_HOLD[args.board],
             ),
         ),
         (

@@ -473,6 +473,22 @@ void power_manager_set_before_sleep(void (*fn)(void))
     s_before_sleep = fn;
 }
 
+#ifdef BOARD_HAL_BATTERY_CUTOFF_MV
+#define EMPTY_BATTERY_SLEEP_SEC (24 * 60 * 60)
+
+void power_manager_protect_battery(void)
+{
+    int mv = board_hal_get_battery_voltage();
+    if (!wake_policy_battery_empty(mv, BOARD_HAL_BATTERY_CUTOFF_MV, board_hal_is_usb_connected())) {
+        return;
+    }
+    ESP_LOGW(TAG, "Battery empty (%d mV), sleeping for a day", mv);
+    board_hal_prepare_for_sleep();
+    scheduler->arm(EMPTY_BATTERY_SLEEP_SEC);
+    scheduler->sleep();
+}
+#endif
+
 static void arm_wake_sources(void)
 {
     if (config_manager_get_auto_rotate()) {

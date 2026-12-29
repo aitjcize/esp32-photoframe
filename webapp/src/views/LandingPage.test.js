@@ -137,6 +137,7 @@ describe("LandingPage demo", () => {
           "seeedstudio_reterminal_e1004",
           "seeedstudio_reterminal_sticky",
           "m5stack_m5paper_v11",
+          "paperlesspaper_openpaper7",
         ],
       ],
       [
@@ -195,6 +196,7 @@ describe("LandingPage devices", () => {
       "Seeed Studio",
       "M5Stack",
       "Bloomin8",
+      "paperlesspaper",
       "Build your own",
     ]);
     const cards = wrapper.findAll("[data-board]");
@@ -256,6 +258,16 @@ describe("LandingPage devices", () => {
     setup.selectedBoard = "bloomin8_133_gen2";
     await vi.advanceTimersByTimeAsync(0);
     expect(install()).toBe(false);
+  });
+
+  it("asks OpenPaper 7 owners the same, about their own frame", async () => {
+    const { wrapper } = await mounted({});
+    await card(wrapper, "paperlesspaper_openpaper7").get("button").trigger("click");
+    await wrapper.get("#flash [data-test=ask]").trigger("click");
+    const gate = wrapper.get("#flash .gate").text();
+    expect(gate).toContain("Have you backed up this OpenPaper 7?");
+    expect(gate).toContain("certificates");
+    expect(gate).not.toContain("Bloomin8");
   });
 
   it("offers a backup next to the installer", async () => {

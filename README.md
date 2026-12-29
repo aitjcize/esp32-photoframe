@@ -26,7 +26,7 @@
 
 ---
 
-Open-source firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio, M5Stack and Bloomin8. It replaces the stock firmware with a web interface, a REST API and **significantly better image quality**, and gives you **full control of your data**. Use a frame on its own from its web interface, or add the [mobile app](https://github.com/aitjcize/esp32-photoframe-app) for iOS and Android, a self-hosted [image server](https://github.com/aitjcize/esp32-photoframe-server) that brings in photos from Immich, Google Photos, Synology and more, and the [Home Assistant integration](https://github.com/aitjcize/ha-esp32-photoframe).
+Open-source firmware for ESP32-based e-paper photo frames from Waveshare, Seeed Studio, M5Stack, Bloomin8 and paperlesspaper. It replaces the stock firmware with a web interface, a REST API and **significantly better image quality**, and gives you **full control of your data**. Use a frame on its own from its web interface, or add the [mobile app](https://github.com/aitjcize/esp32-photoframe-app) for iOS and Android, a self-hosted [image server](https://github.com/aitjcize/esp32-photoframe-server) that brings in photos from Immich, Google Photos, Synology and more, and the [Home Assistant integration](https://github.com/aitjcize/ha-esp32-photoframe).
 
 **Your data stays yours.** There is nothing to sign up for and no cloud service of ours: your photos stay on your frame and your own network unless you choose otherwise. Every part is open source. See [Privacy](#privacy).
 
@@ -102,6 +102,7 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 | Seeed Studio reTerminal E1004 | Refresh button | Right button | Left button |
 | M5Stack M5Paper | Centre (push) button | Left button | Right button (awake only) |
 | Bloomin8 13.3" Gen 2 | Power button (press again to sleep) | — | — |
+| paperlesspaper OpenPaper 7 | Large button (restarts the frame) | Small button (awake only) | — |
 | Generic ESP32-S3 | BOOT button | — | — |
 | Seeed Studio XIAO ESP32-C5 | [D0 to GND](docs/WIFI_SETUP.md#changing-the-wifi-network) (optional button) | — | — |
 
@@ -113,7 +114,7 @@ On XIAO EE02/03/04/05 and generic ESP32-S3 boards you can add an external
 [Bluetooth wake module](docs/BOARDS.md#bluetooth-wake). Check the wiring
 before enabling it in **Settings > Power**.
 
-**New WiFi network or password?** Hold the Wake button for 5 seconds while the frame is awake, then repeat [step 2](#2-set-it-up-with-your-phone). Every other setting is kept. On a Bloomin8, hold the power button for 10 seconds, twice. See [Changing the WiFi network](docs/WIFI_SETUP.md#changing-the-wifi-network).
+**New WiFi network or password?** Hold the Wake button for 5 seconds while the frame is awake, then repeat [step 2](#2-set-it-up-with-your-phone). Every other setting is kept. On a Bloomin8, hold the power button for 10 seconds, twice. On an OpenPaper 7, hold the small button. See [Changing the WiFi network](docs/WIFI_SETUP.md#changing-the-wifi-network).
 
 ## Power and Rotation
 
@@ -186,6 +187,7 @@ The measured palette accounts for the fact that e-paper displays show darker, mo
 | [Seeed Studio reTerminal E1004](https://www.seeedstudio.com/reTerminal-E1004-p-6692.html) | 13.3" 6-color | Official |
 | [M5Stack M5Paper v1.1](https://docs.m5stack.com/en/core/m5paper_v1.1) | 4.7" 16-level grayscale | Community |
 | [Bloomin8 Canvas 13.3" Gen 2](docs/BOARDS.md#bloomin8-canvas-133-gen-2) | 13.3" 6-color | Official |
+| [paperlesspaper OpenPaper 7](docs/BOARDS.md#paperlesspaper-openpaper-7) | 7.3" 6-color | Community |
 
 ### Driver boards
 
@@ -219,6 +221,8 @@ For a frame you build yourself. A board listed with several panels drives any on
 | **Untested** | Built from the panel's documentation, but nobody has reported it working yet. If you have one, please [open an issue](https://github.com/aitjcize/esp32-photoframe/issues) with what you see. |
 
 **Bloomin8 owners:** back up the original firmware before the first install, since your own backup is the only way back. See the [Bloomin8 instructions](https://aitjcize.github.io/esp32-photoframe/#bloomin8).
+
+**OpenPaper 7 owners:** back up first too, and read the [board notes](docs/BOARDS.md#paperlesspaper-openpaper-7). This firmware never charges the batteries and hasn't been tried on the frame yet.
 
 Storage, sensors and known issues are in [Board Notes](docs/BOARDS.md), and the names used to build each board in [DEV.md](docs/DEV.md).
 

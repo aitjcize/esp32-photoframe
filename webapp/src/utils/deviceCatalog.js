@@ -5,6 +5,7 @@ export const VENDORS = [
   { id: "seeedstudio", name: "Seeed Studio", prefix: "Seeed Studio " },
   { id: "m5stack", name: "M5Stack", prefix: "M5Stack " },
   { id: "bloomin8", name: "Bloomin8", prefix: "Bloomin8 " },
+  { id: "paperlesspaper", name: "paperlesspaper", prefix: "paperlesspaper " },
   { id: "diy", name: "Build your own", prefix: "" },
 ];
 
@@ -52,9 +53,23 @@ function describe(board, vendor) {
   };
 }
 
-/** The maker's downloads can't restore these, so ask for a backup before installing. */
-export function needsBackup(boardId) {
-  return boardId.startsWith("bloomin8_");
+// Frames the maker's downloads can't restore: what installing PhotoFrame costs
+const BACKUP_ADVICE = {
+  bloomin8: {
+    frame: "Bloomin8 Canvas",
+    reason:
+      "Installing PhotoFrame erases the Bloomin8 firmware, and Bloomin8's downloads can't bring it back.",
+  },
+  paperlesspaper: {
+    frame: "OpenPaper 7",
+    reason:
+      "Installing PhotoFrame erases the paperlesspaper firmware and the certificates your frame uses to reach their service.",
+  },
+};
+
+/** Why to ask for a backup before installing on this board, or null if there's no need. */
+export function backupAdvice(boardId) {
+  return BACKUP_ADVICE[boardId.split("_")[0]] || null;
 }
 
 /**

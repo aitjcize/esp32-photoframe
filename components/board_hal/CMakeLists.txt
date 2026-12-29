@@ -13,6 +13,8 @@ set(PRIV_REQS
     esp_driver_rmt
     esp_driver_spi
     esp_driver_uart
+    esp_partition
+    spi_flash
     pmic_driver_axp2101
     rtc_driver_pcf85063
     rtc_driver_pcf8563
@@ -52,6 +54,8 @@ elseif(CONFIG_BOARD_DRIVER_GENERIC_ESP32S3)
     list(APPEND SRCS "src/driver_generic_esp32s3.c")
 elseif(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_XIAO_ESP32C5)
     list(APPEND SRCS "src/driver_seeedstudio_xiao_esp32c5.c")
+elseif(CONFIG_BOARD_DRIVER_PAPERLESSPAPER_OPENPAPER7)
+    list(APPEND SRCS "src/driver_paperlesspaper_openpaper7.c")
 endif()
 
 idf_component_register(

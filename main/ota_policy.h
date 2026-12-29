@@ -64,9 +64,8 @@ bool ota_should_auto_install(bool automatic_check, const char *current, bool dev
                              const char *rolled_back_version);
 
 // Whether an unattended install may run on a battery reading of `mv`
-// (negative: unknown); below OTA_AUTO_MIN_BATTERY_MV it waits for the next
-// daily check
-bool ota_battery_voltage_allows_auto_update(int mv);
+// (negative: unknown); below min_mv it waits for the next daily check
+bool ota_battery_voltage_allows_auto_update(int mv, int min_mv);
 
 // Whether the remembered rolled-back version no longer matters at boot: the
 // frame runs something newer. Running that version again (installed by hand)

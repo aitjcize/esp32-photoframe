@@ -315,6 +315,10 @@ static void refresh_rollback(void)
              "%s", release[0] ? dev : "");
 }
 
+#ifndef BOARD_HAL_OTA_MIN_BATTERY_MV
+#define BOARD_HAL_OTA_MIN_BATTERY_MV OTA_AUTO_MIN_BATTERY_MV
+#endif
+
 // An unattended install skips a frame running on a low battery; the next
 // daily check tries again
 static bool battery_allows_auto_update(void)
@@ -322,7 +326,8 @@ static bool battery_allows_auto_update(void)
     if (!board_hal_is_battery_connected() || board_hal_is_usb_connected()) {
         return true;
     }
-    return ota_battery_voltage_allows_auto_update(board_hal_get_battery_voltage());
+    return ota_battery_voltage_allows_auto_update(board_hal_get_battery_voltage(),
+                                                  BOARD_HAL_OTA_MIN_BATTERY_MV);
 }
 
 static void ota_check_task(void *pvParameter)

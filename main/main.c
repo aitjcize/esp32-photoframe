@@ -19,7 +19,9 @@
 #include "display_manager.h"
 #include "driver/gpio.h"
 #include "esp_app_desc.h"
+#if CONFIG_BT_ENABLED
 #include "esp_bt.h"
+#endif
 #include "esp_heap_caps.h"
 #include "esp_littlefs.h"
 #include "esp_log.h"
@@ -313,7 +315,7 @@ static void show_wifi_rejected(void)
     static bool shown = false;
     ESP_LOGW(TAG,
              "WiFi password rejected; keeping it and retrying. Hold the %s to set up WiFi again",
-             BOARD_HAL_WAKEUP_KEY_NAME);
+             BOARD_HAL_WIFI_SETUP_KEY_NAME);
     if (!shown) {
         shown = display_wifi_rejected_screen();
     }
@@ -367,7 +369,7 @@ static void button_task(void *arg)
     }
 
     bool current_boot_state, current_key_state;
-    uint32_t key_press_time = 0;
+    uint32_t key_press_time = xTaskGetTickCount();
 
     while (1) {
 #ifdef BOARD_HAL_COMPANION_POWER
@@ -413,6 +415,12 @@ static void button_task(void *arg)
 
             if (current_key_state == 0 && last_key_state == 1) {
                 key_press_time = xTaskGetTickCount();
+#ifdef BOARD_HAL_WIFI_SETUP_ON_ROTATE_KEY
+            } else if (current_key_state == 0 &&
+                       (xTaskGetTickCount() - key_press_time) * portTICK_PERIOD_MS >=
+                           WIFI_SETUP_HOLD_MS) {
+                forget_wifi_and_reprovision();
+#endif
             } else if (current_key_state == 1 && last_key_state == 0) {
                 uint32_t duration = (xTaskGetTickCount() - key_press_time) * portTICK_PERIOD_MS;
 
@@ -778,6 +786,9 @@ void app_main(void)
     // Selects the panel board_hal_init brings up
     panel_store_select();
     ESP_ERROR_CHECK(board_hal_init());
+#ifdef BOARD_HAL_BATTERY_CUTOFF_MV
+    power_manager_protect_battery();
+#endif
 
     ESP_LOGI(TAG, "Initializing storage subsystem...");
     ESP_ERROR_CHECK(storage_init());
@@ -789,9 +800,11 @@ void app_main(void)
     // Reopening setup always reboots. Give the controller RAM back to WiFi
     // on configured boots, including scheduled wakes and standalone hotspot.
     bool provisioned = wifi_provisioning_is_provisioned();
+#if CONFIG_BT_ENABLED
     if (provisioned) {
         ESP_ERROR_CHECK_WITHOUT_ABORT(esp_bt_mem_release(ESP_BT_MODE_BTDM));
     }
+#endif
     tailscale_boot();
 
     debug_log_init();

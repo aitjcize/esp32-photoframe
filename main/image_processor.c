@@ -26,7 +26,7 @@
 static const char *TAG = "image_processor";
 
 // Reason for the last processing failure, surfaced in HTTP error responses
-static char last_error_msg[96];
+static char last_error_msg[128];
 
 static void set_last_error(const char *msg)
 {
@@ -37,6 +37,21 @@ static void set_last_error(const char *msg)
 const char *image_processor_get_last_error(void)
 {
     return last_error_msg;
+}
+
+bool image_processor_can_convert(void)
+{
+    return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+}
+
+static esp_err_t refuse_conversion(void)
+{
+    ESP_LOGW(TAG, "No PSRAM to convert this picture");
+    set_last_error(
+        "This frame can only show pictures prepared for its screen. Its web page, the ESP Frame "
+        "app "
+        "and the server do that.");
+    return ESP_ERR_NOT_SUPPORTED;
 }
 
 typedef struct {
@@ -1270,6 +1285,9 @@ esp_err_t image_processor_process_to_display(const uint8_t *input_data, size_t i
              format, algo_names[dither_algorithm]);
 
     last_error_msg[0] = '\0';
+    if (!image_processor_can_convert()) {
+        return refuse_conversion();
+    }
 
     esp_err_t err;
 
@@ -1354,6 +1372,9 @@ esp_err_t image_processor_process(const char *input_path, const char *output_pat
              algo_names[dither_algorithm]);
 
     last_error_msg[0] = '\0';
+    if (!image_processor_can_convert()) {
+        return refuse_conversion();
+    }
 
     image_format_t format = image_processor_detect_format(input_path);
     if (format == IMAGE_FORMAT_UNKNOWN || format == IMAGE_FORMAT_BMP) {
@@ -1609,6 +1630,10 @@ esp_err_t image_processor_process_or_display_png(const char *path,
         }
     }
     fclose(fp);
+
+    if (!image_processor_can_convert()) {
+        return refuse_conversion();
+    }
 
     // Full processing needs the compressed source in RAM
     fp = fopen(path, "rb");

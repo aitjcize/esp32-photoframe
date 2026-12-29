@@ -397,12 +397,15 @@ TEST(OtaChannel, DevRollbackSurvivesAStableOrDifferentDevBoot)
 
 TEST(OtaAutoInstall, BatteryVoltageGuard)
 {
-    EXPECT_TRUE(ota_battery_voltage_allows_auto_update(OTA_AUTO_MIN_BATTERY_MV));
-    EXPECT_TRUE(ota_battery_voltage_allows_auto_update(4200));
-    EXPECT_FALSE(ota_battery_voltage_allows_auto_update(OTA_AUTO_MIN_BATTERY_MV - 1));
-    EXPECT_FALSE(ota_battery_voltage_allows_auto_update(0));
+    const int lipo = OTA_AUTO_MIN_BATTERY_MV;
+    EXPECT_TRUE(ota_battery_voltage_allows_auto_update(lipo, lipo));
+    EXPECT_TRUE(ota_battery_voltage_allows_auto_update(4200, lipo));
+    EXPECT_FALSE(ota_battery_voltage_allows_auto_update(lipo - 1, lipo));
+    EXPECT_FALSE(ota_battery_voltage_allows_auto_update(0, lipo));
+    // Four nearly empty NiMH cells read above a full LiPo
+    EXPECT_FALSE(ota_battery_voltage_allows_auto_update(4400, 4840));
     // No reading: not held back
-    EXPECT_TRUE(ota_battery_voltage_allows_auto_update(-1));
+    EXPECT_TRUE(ota_battery_voltage_allows_auto_update(-1, lipo));
 }
 
 TEST(OtaAutoInstall, RolledBackVersionIsForgottenOnceRunningNewer)

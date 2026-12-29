@@ -73,6 +73,8 @@ cd ..
 
 # Bloomin8 Canvas 13.3" Gen 2 (13.3" 6-color, ESP32-C5, RISC-V)
 ./build.py --board bloomin8_133_gen2
+# paperlesspaper OpenPaper 7 (7.3" 6-color, ESP32-C6 — no PSRAM, 4MB flash)
+./build.py --board paperlesspaper_openpaper7
 
 # Clean build (optional)
 ./build.py --board waveshare_photopainter_73 --fullclean
@@ -82,8 +84,8 @@ The script automatically:
 1. Builds the frontend webapp (`webapp/`)
 2. Sets the correct `sdkconfig.defaults` for the selected board
 3. Passes the board's target chip via `-DIDF_TARGET` (`esp32s3` for every board
-   except the M5Paper, which is a plain `esp32`, and the XIAO ESP32-C5
-   and Bloomin8 Gen 2, which are `esp32c5`)
+   except the M5Paper, which is a plain `esp32`, the XIAO ESP32-C5 and
+   Bloomin8 Gen 2, which are `esp32c5`, and the OpenPaper 7, an `esp32c6`)
 4. Runs `idf.py build` OR `idf.py build` with correct options
 
 ### 3. Flash and Monitor
@@ -112,7 +114,7 @@ instead, download the merged binary for your board from
 0x0 resets every setting, WiFi included (stored photos are kept):
 
 ```bash
-# ESP32-S3 boards (everything except the M5Paper, the XIAO ESP32-C5 and the Bloomin8 Gen 2)
+# ESP32-S3 boards (everything except the M5Paper, the XIAO ESP32-C5, the Bloomin8 Gen 2 and the OpenPaper 7)
 esptool.py --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 photoframe-firmware-<board>-merged.bin
 
 # M5Stack M5Paper (ESP32)
@@ -120,11 +122,14 @@ esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 photof
 
 # Seeed XIAO ESP32-C5
 esptool.py --chip esp32c5 --port /dev/ttyACM0 --baud 921600 write_flash 0x0 photoframe-firmware-seeedstudio_xiao_esp32c5-merged.bin
+
+# paperlesspaper OpenPaper 7 (ESP32-C6)
+esptool.py --chip esp32c6 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 photoframe-firmware-paperlesspaper_openpaper7-merged.bin
 ```
 
 If the board isn't detected, put it in download mode first (on the
 PhotoPainter: hold BOOT and press PWR; on the XIAO ESP32-C5: hold BOOT and
-tap RESET).
+tap RESET; on the OpenPaper 7: hold the small button and press the large one).
 
 ## Configuration Options
 
@@ -255,8 +260,8 @@ To turn the addresses into source lines:
 3. Resolve the PC and backtrace with the ESP-IDF toolchain (after
    `. $IDF_PATH/export.sh`). The example uses an ESP32-S3. Use
    `xtensa-esp32-elf-addr2line` for the M5Paper and
-   `riscv32-esp-elf-addr2line` for the XIAO ESP32-C5. The C5 record contains
-   the program counter and return address (PC and RA) only.
+   `riscv32-esp-elf-addr2line` for the ESP32-C5 and ESP32-C6 boards. Their
+   records contain the program counter and return address (PC and RA) only.
    ```bash
    xtensa-esp32s3-elf-addr2line -pfiaC -e seeedstudio_xiao_ee02-v2.20.1.elf 0x4201a2b3 0x4201c3d4 0x4037a1b2
    ```

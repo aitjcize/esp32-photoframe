@@ -58,6 +58,10 @@ esp_err_t display_flow_stream_file(const char *path, image_format_t format,
 
     uint8_t *buf = NULL;
     size_t size = 0;
+    if (!image_processor_can_convert()) {
+        // Refused, with the reason, before the source is read
+        return image_processor_process_to_display((const uint8_t *) "", 1, format, algorithm, pub);
+    }
     esp_err_t err = display_flow_read_file(path, &buf, &size);
     if (err != ESP_OK) {
         return err;

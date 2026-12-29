@@ -826,7 +826,7 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool save,
     // Read into RAM so the JPG file can be staged as the album preview
     uint8_t *file_buffer = NULL;
     size_t file_size = 0;
-    if (image_format == IMAGE_FORMAT_JPG) {
+    if (image_format == IMAGE_FORMAT_JPG && image_processor_can_convert()) {
         esp_err_t read_err = display_flow_read_file(temp_upload_path, &file_buffer, &file_size);
         if (read_err != ESP_OK) {
             unlink(temp_upload_path);
@@ -868,7 +868,8 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool save,
     };
 
     esp_err_t err;
-    if (image_format == IMAGE_FORMAT_PNG) {
+    if (!file_buffer) {
+        // A PNG, or a JPEG this frame refuses
         err = display_flow_stream_file(temp_upload_path, image_format, algo, &pub, !persistent);
     } else {
         err = image_processor_process_to_display(file_buffer, file_size, image_format, algo, &pub);
@@ -905,7 +906,9 @@ static esp_err_t fetch_stream_display(image_format_t image_format, bool save,
         }
         char err_msg[96];
         snprintf(err_msg, sizeof(err_msg), "Failed to process image (%s)", esp_err_to_name(err));
-        utils_set_last_fetch_error(err_msg);
+        utils_set_last_fetch_error(err == ESP_ERR_NOT_SUPPORTED && !image_processor_can_convert()
+                                       ? image_processor_get_last_error()
+                                       : err_msg);
         return err;
     }
 

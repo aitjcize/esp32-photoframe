@@ -133,6 +133,13 @@ describe("flash backup", () => {
     await expect(writeBackup(frame, flashImage(), "backup.bin", quiet)).rejects.toThrow(
       /port you picked is an ESP32-S3 frame, but this file is from an ESP32-C5/
     );
+    // an OpenPaper 7 backup
+    const c6 = new Uint8Array(0x200000).fill(0xff);
+    c6.set([0xe9, ...Array(11).fill(0), 13, 0]);
+    c6.set([0xaa, 0x50], 0x8000);
+    await expect(writeBackup(frame, c6, "backup.bin", quiet)).rejects.toThrow(
+      /this file is from an ESP32-C6/
+    );
     expect(s3.log).not.toContain("write");
   });
 

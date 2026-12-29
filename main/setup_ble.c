@@ -1,5 +1,7 @@
 #include "setup_ble.h"
 
+#if CONFIG_BT_ENABLED
+
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
@@ -303,3 +305,5 @@ failed:
     }
     ESP_LOGW(TAG, "BLE setup unavailable; use WiFi");
 }
+
+#endif  // CONFIG_BT_ENABLED

@@ -14,6 +14,7 @@ const CHIPS = [
   { name: "ESP32", id: 0, bootloader: 0x1000 },
   { name: "ESP32-S3", id: 9, bootloader: 0 },
   { name: "ESP32-C5", id: 23, bootloader: 0x2000 },
+  { name: "ESP32-C6", id: 13, bootloader: 0 },
 ];
 const ROM_BAUD = 115200;
 const CONNECT_ATTEMPTS = 15;

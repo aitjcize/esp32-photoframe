@@ -24,6 +24,7 @@ extern "C" {
 #include "display_flow.h"
 #include "display_manager.h"
 #include "epaper.h"
+#include "frame_stream.h"
 #include "heap_log.h"
 #include "processing_settings.h"
 #include "storage.h"
@@ -48,6 +49,36 @@ int GUI_ReadEPDGZ(const char *path)
     g_drawn.push_back(path);
     return 0;
 }
+
+// Without a frame buffer the rows go to the panel through these
+esp_err_t frame_stream_begin(const char *, bool, const frame_rect_t *, int)
+{
+    return ESP_OK;
+}
+esp_err_t frame_stream_send_file(const char *path)
+{
+    return GUI_ReadEPDGZ(path) == 0 ? ESP_OK : ESP_FAIL;
+}
+esp_err_t frame_stream_end(bool, esp_err_t *)
+{
+    return ESP_OK;
+}
+size_t frame_stream_row_bytes(void)
+{
+    return 4;
+}
+uint8_t *frame_stream_row(void)
+{
+    static uint8_t row[4];
+    return row;
+}
+int frame_stream_rows_sent(void)
+{
+    return 0;
+}
+void frame_stream_send_row(void) {}
+void frame_stream_set_pixel(uint8_t *, int, uint8_t) {}
+void frame_stream_send_rgb_row(const uint8_t *, int) {}
 
 bool epaper_display(uint8_t *)
 {

@@ -15,6 +15,7 @@ const CASES = {
   waveshare: { bezel: 13, fill: "#fbf7ee", edge: "#b9a582", radius: 4 },
   seeedstudio: { bezel: 9, fill: "#dcd9d2", edge: "#98938a", radius: 6, buttons: true },
   m5stack: { bezel: 6, fill: "#eceae4", edge: "#98938a", radius: 7 },
+  paperlesspaper: { bezel: 12, fill: "#f6f4ef", edge: "#a8a294", radius: 2 },
   bloomin8: { bezel: 6, fill: "#3a3530", edge: "#1f1b17", radius: 3 },
 };
 const BARE = { bezel: 3, fill: "#f3f1ea", edge: "#a8a294", radius: 1 };

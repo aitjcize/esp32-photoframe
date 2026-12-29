@@ -248,6 +248,14 @@ class CiBoards(unittest.TestCase):
         self.assertEqual(boards.board_flash_args(board), ("esp32c5", "0x2000"))
         self.assertIn(board, self.listed("esp32c5"))
 
+    def test_openpaper7_is_released_for_the_esp32c6(self):
+        board = "paperlesspaper_openpaper7"
+        self.assertEqual(boards.BOARD_DIMENSIONS[board], (800, 480))
+        self.assertEqual(boards.board_flash_size(board), "4MB")
+        self.assertEqual(boards.board_flash_args(board), ("esp32c6", "0x0"))
+        self.assertEqual(boards.board_chip_family(board), "ESP32-C6")
+        self.assertEqual(self.listed("esp32c6"), [board])
+
     def test_every_released_board_is_built_for_its_target(self):
         built = []
         for target in set(boards.BOARD_TARGET.values()):

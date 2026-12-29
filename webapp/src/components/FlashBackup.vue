@@ -142,6 +142,10 @@ onBeforeUnmount(forgetSaved);
         replaced it. Without your own backup there is no way back.
       </p>
       <p>
+        <strong>paperlesspaper OpenPaper 7: always back up first.</strong> The frame's memory holds
+        the certificates it uses to reach their service, and only paperlesspaper can issue new ones.
+      </p>
+      <p>
         <strong>Other frames: a good idea, but less critical.</strong> Most makers, such as Seeed
         Studio, let you reinstall their firmware from a web page. Check that yours does before you
         skip the backup.

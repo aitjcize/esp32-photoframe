@@ -255,7 +255,8 @@ typedef enum { SD_ROTATION_RANDOM = 0, SD_ROTATION_SEQUENTIAL = 1 } sd_rotation_
 #define GITHUB_API_URL "https://api.github.com/repos/aitjcize/esp32-photoframe/releases/latest"
 // Automatic updates (auto_update setting) skip a frame on battery below this
 // voltage and retry at the next daily check. Voltage, not percentage: the
-// percentage some boards report is unreliable.
+// percentage some boards report is unreliable. For a LiPo cell; a board with
+// other batteries defines BOARD_HAL_OTA_MIN_BATTERY_MV.
 #define OTA_AUTO_MIN_BATTERY_MV 3600
 // How long a scheduled wake waits for its daily check to finish before deciding
 // whether to update, and for an install in progress before going back to sleep

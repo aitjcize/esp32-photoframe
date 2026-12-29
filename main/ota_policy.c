@@ -211,11 +211,10 @@ bool ota_should_auto_install(bool automatic_check, const char *current, bool dev
     return auto_install;
 }
 
-bool ota_battery_voltage_allows_auto_update(int mv)
+bool ota_battery_voltage_allows_auto_update(int mv, int min_mv)
 {
-    if (mv >= 0 && mv < OTA_AUTO_MIN_BATTERY_MV) {
-        ESP_LOGW(TAG, "Battery at %d mV, below %d mV: not updating automatically", mv,
-                 OTA_AUTO_MIN_BATTERY_MV);
+    if (mv >= 0 && mv < min_mv) {
+        ESP_LOGW(TAG, "Battery at %d mV, below %d mV: not updating automatically", mv, min_mv);
         return false;
     }
     return true;
