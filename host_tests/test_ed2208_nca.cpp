@@ -34,7 +34,7 @@ class Nca : public testing::Test
     }
 
     void init(bool bloomin8, bool second = false,
-              const epaper_panel_t *panel = &epaper_panel_13in3_spectra6)
+              const epaper_panel_t *panel = &epaper_panel_13in3_spectra6, bool waveshare = false)
     {
         canvas = bloomin8 || second;
         gen2 = second;
@@ -57,6 +57,7 @@ class Nca : public testing::Test
         cfg.pin_enable = ENABLE;
         cfg.nca_bloomin8 = bloomin8;
         cfg.nca_bloomin8_gen2 = gen2;
+        cfg.nca_waveshare = waveshare;
         epaper_select(panel);
         epaper_init(&cfg);
     }
@@ -369,4 +370,49 @@ TEST_F(Nca, EE02SmallPanelHasItsOwnAnalogSettings)
     ASSERT_TRUE(epaper_display(image.data()));
     EXPECT_EQ(payloads[0][0], 0xc0);
     EXPECT_EQ(commands[3], 0x50);
+}
+
+class Waveshare : public Nca
+{
+    void SetUp() override
+    {
+        init(false, false, &epaper_panel_13in3_spectra6, true);
+    }
+};
+
+TEST_F(Waveshare, FollowsTheMakersSequence)
+{
+    for (int pass = 1; pass <= 2; pass++) {
+        commands.clear();
+        payloads.clear();
+        left_only.clear();
+        ASSERT_TRUE(epaper_display(image.data()));
+        EXPECT_EQ(reset_pulses, pass * 2);
+        EXPECT_EQ(rows[0], pass * 1600);
+        EXPECT_EQ(rows[1], pass * 1600);
+        ASSERT_EQ(commands, (std::vector<int>{0x74, 0xF0, 0x00, 0x50, 0x60, 0x86, 0xE3,
+                                              0xE0, 0x61, 0x01, 0xB6, 0x06, 0xB7, 0x05,
+                                              0xB0, 0xB1, 0x10, 0x10, 0x04, 0x12, 0x02}));
+        EXPECT_EQ(left_only,
+                  (std::vector<int>{0x74, 0x01, 0xB6, 0x06, 0xB7, 0x05, 0xB0, 0xB1, 0x10}));
+        EXPECT_EQ(payloads[2], (std::vector<uint8_t>{0xDF, 0x69}));
+        EXPECT_EQ(payloads[3], (std::vector<uint8_t>{0xF7}));
+        EXPECT_EQ(payloads[7], (std::vector<uint8_t>{0x01}));
+        EXPECT_EQ(payloads[11], (std::vector<uint8_t>{0xE8, 0x28}));
+        EXPECT_EQ(payloads[13], payloads[11]);
+        EXPECT_EQ(payloads[19], (std::vector<uint8_t>{0x00}));
+    }
+}
+
+TEST_F(Waveshare, PutsBothControllersToSleepBeforeCuttingPower)
+{
+    ASSERT_TRUE(epaper_display(image.data()));
+    commands.clear();
+    payloads.clear();
+    left_only.clear();
+    epaper_enter_deepsleep();
+    ASSERT_EQ(commands, (std::vector<int>{0x07}));
+    EXPECT_EQ(payloads[0], (std::vector<uint8_t>{0xA5}));
+    EXPECT_TRUE(left_only.empty());
+    EXPECT_EQ(levels[ENABLE], 0);
 }

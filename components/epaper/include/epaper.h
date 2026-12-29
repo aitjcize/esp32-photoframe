@@ -43,6 +43,8 @@ struct epaper_config {
     // HT133A01 on the Gen 2 Canvas: the same framing without a D/C pin
     // (pin_dc -1), and the select lines stay low while the panel is busy.
     bool nca_bloomin8_gen2;
+    // Waveshare's register values for its 13.3" boards instead of Seeed's
+    bool nca_waveshare;
 
     // --- IT8951-only panel options; ignored by the other drivers ---
     // Panel geometry to fall back on if GetSystemInfo can't be read (0 = use the

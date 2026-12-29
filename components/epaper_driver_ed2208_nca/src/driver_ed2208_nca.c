@@ -35,12 +35,10 @@ static esp_pm_lock_handle_t pm_lock = NULL;
 static const uint8_t PSR_V[] = {0xDF, 0x69};
 static const uint8_t PWR_V[] = {0x0F, 0x00, 0x28, 0x2C, 0x28, 0x38};
 static const uint8_t POF_V[] = {0x00};
-static const uint8_t CDI_V[] = {0x37};
 static const uint8_t TRES_V[] = {0x04, 0xB0, 0x03, 0x20};
 static const uint8_t CCSET_V_CUR[] = {0x01};
 static const uint8_t PWS_V[] = {0x22};
-static const uint8_t BTST_P_V[] = {0xD8, 0x18};
-static const uint8_t BTST_N_V[] = {0xD8, 0x18};
+static const uint8_t BTST_V[] = {0xD8, 0x18};  // both boosters
 
 static const uint8_t r74DataBuf[] = {0xC0, 0x1C, 0x1C, 0xCC, 0xCC, 0xCC, 0x15, 0x15, 0x55};
 static const uint8_t rf0DataBuf[] = {0x49, 0x55, 0x13, 0x5D, 0x05, 0x10};
@@ -54,6 +52,12 @@ static const uint8_t rb1DataBuf[] = {0x02};
 static bool is_canvas(void)
 {
     return g_cfg.nca_bloomin8 || g_cfg.nca_bloomin8_gen2;
+}
+
+// Whether CCSET goes out among the init commands or, as Seeed does it, after them
+static bool ccset_in_init(void)
+{
+    return is_canvas() || g_cfg.nca_waveshare;
 }
 
 static void set_dc(int level)
@@ -232,9 +236,10 @@ static void spi_add_device(void)
 
 static void hw_reset(void)
 {
-    const int ms = g_cfg.nca_bloomin8 ? 30 : 20;
-    const int pulses = g_cfg.nca_bloomin8 ? 2 : 1;
-    if (g_cfg.nca_bloomin8) {
+    const bool twice = g_cfg.nca_bloomin8 || g_cfg.nca_waveshare;
+    const int ms = twice ? 30 : 20;
+    const int pulses = twice ? 2 : 1;
+    if (twice) {
         vTaskDelay(pdMS_TO_TICKS(ms));
     }
     for (int i = 0; i < pulses; i++) {
@@ -251,6 +256,10 @@ static bool send_init_sequence(void)
     // Seeed's GDEB0709E01 profile uses different analog timing and booster settings.
     static const uint8_t timing_709[] = {0x00, 0x0c, 0x0c, 0xd9, 0xdd, 0xdd, 0x15, 0x15, 0x55};
     static const uint8_t booster_709[] = {0xe0, 0x20};
+    static const uint8_t booster_waveshare[] = {0xE8, 0x28};
+    const uint8_t *booster = is_709                ? booster_709
+                             : g_cfg.nca_waveshare ? booster_waveshare
+                                                   : BTST_V;
     // 0x74 goes to the left controller, with no delay before the next command
     if (!wait_busy("init") ||
         !send_command(0x74, is_709 ? timing_709 : r74DataBuf, sizeof(r74DataBuf), false)) {
@@ -276,7 +285,8 @@ static bool send_init_sequence(void)
                 return false;
             vTaskDelay(pdMS_TO_TICKS(10));
         }
-        if (!cmd_data_both(0x50, CDI_V, sizeof(CDI_V)))
+        const uint8_t cdi = g_cfg.nca_waveshare ? 0xF7 : 0x37;
+        if (!cmd_data_both(0x50, &cdi, 1))
             return false;
     }
 
@@ -293,14 +303,14 @@ static bool send_init_sequence(void)
         // PWR through 0xB1 go to the left controller only
         {0x01, PWR_V, sizeof(PWR_V), false},
         {0xB6, rb6DataBuf, sizeof(rb6DataBuf), false},
-        {0x06, is_709 ? booster_709 : BTST_P_V, sizeof(BTST_P_V), false},
+        {0x06, booster, sizeof(BTST_V), false},
         {0xB7, rb7DataBuf, sizeof(rb7DataBuf), false},
-        {0x05, is_709 ? booster_709 : BTST_N_V, sizeof(BTST_N_V), false},
+        {0x05, booster, sizeof(BTST_V), false},
         {0xB0, rb0DataBuf, sizeof(rb0DataBuf), false},
         {0xB1, rb1DataBuf, sizeof(rb1DataBuf), false},
     };
     for (size_t i = 0; i < sizeof(init) / sizeof(init[0]); i++) {
-        if (is_canvas() && init[i].cmd == 0x61 &&
+        if (ccset_in_init() && init[i].cmd == 0x61 &&
             !cmd_data_both(0xE0, CCSET_V_CUR, sizeof(CCSET_V_CUR))) {
             return false;
         }
@@ -411,7 +421,7 @@ static void nca_display(uint8_t *image)
     // Deep-sleeping frames never hit it, as every wake is a boot.
     hw_reset();
     if (!send_init_sequence() ||
-        (!is_canvas() && !cmd_data_both(0xE0, CCSET_V_CUR, sizeof(CCSET_V_CUR))) ||
+        (!ccset_in_init() && !cmd_data_both(0xE0, CCSET_V_CUR, sizeof(CCSET_V_CUR))) ||
         !wait_busy("ccset")) {
         goto out;
     }
@@ -470,8 +480,10 @@ static void nca_display(uint8_t *image)
     if (cmd_both_and_wait(0x04, NULL, 0, "power_on")) {
         if (g_cfg.nca_bloomin8) {
             vTaskDelay(pdMS_TO_TICKS(100));
+        } else if (g_cfg.nca_waveshare) {
+            vTaskDelay(pdMS_TO_TICKS(50));
         }
-        const uint8_t drf = is_canvas() ? 0x00 : 0x01;
+        const uint8_t drf = is_canvas() || g_cfg.nca_waveshare ? 0x00 : 0x01;
         s_display_succeeded = cmd_both_and_wait(0x12, &drf, 1, "refresh");
     }
 
@@ -512,7 +524,7 @@ static void nca_enter_deepsleep(void)
 
     // The Canvas powers down the panel rail after POF.
     if (!is_canvas()) {
-        send_command(0x07, (uint8_t[]){0xA5}, 1, false);  // DEEP_SLEEP
+        send_command(0x07, (uint8_t[]){0xA5}, 1, g_cfg.nca_waveshare);  // DEEP_SLEEP
         vTaskDelay(pdMS_TO_TICKS(1));
         wait_busy("deepsleep");
     }
