@@ -276,6 +276,72 @@ describe("LandingPage devices", () => {
   });
 });
 
+describe("LandingPage frame finder", () => {
+  const shown = (wrapper) => wrapper.findAll("[data-board]").map((c) => c.attributes("data-board"));
+  const chip = (wrapper, text) => wrapper.findAll(".chip").find((c) => c.text() === text);
+  const total = boards.filter((b) => !b.unlisted).length;
+
+  it("narrows the list while typing, and says how many match", async () => {
+    const { wrapper } = await mounted({});
+    const count = wrapper.get(".finder-count");
+    expect(count.attributes("aria-live")).toBe("polite");
+    expect(count.text()).toBe(`${total} frames and boards`);
+    expect(wrapper.find(".finder-clear").exists()).toBe(false);
+
+    await wrapper.get("#frame-search").setValue("e1002");
+    expect(shown(wrapper)).toEqual(["seeedstudio_reterminal_e1002"]);
+    expect(wrapper.findAll("[data-vendor]")).toHaveLength(1);
+    expect(count.text()).toBe(`1 of ${total} matches`);
+  });
+
+  it("has a label, and clears with the button or Escape", async () => {
+    const { wrapper } = await mounted({});
+    const field = wrapper.get("#frame-search");
+    expect(wrapper.get('label[for="frame-search"]').text()).toContain("Search");
+    await field.setValue("sticky");
+    await field.trigger("keydown", { key: "Escape" });
+    expect(shown(wrapper)).toHaveLength(total);
+    await field.setValue("sticky");
+    await chip(wrapper, "Grayscale").trigger("click");
+    await wrapper.get(".finder-clear").trigger("click");
+    expect(field.element.value).toBe("");
+    expect(shown(wrapper)).toHaveLength(total);
+  });
+
+  it("filters by one kind and one screen at a time", async () => {
+    const { wrapper } = await mounted({});
+    await chip(wrapper, "Ready-made").trigger("click");
+    await chip(wrapper, "Color").trigger("click");
+    expect(shown(wrapper)).toContain(BOARD);
+    await chip(wrapper, "Grayscale").trigger("click");
+    expect(chip(wrapper, "Color").attributes("aria-pressed")).toBe("false");
+    expect(chip(wrapper, "Grayscale").attributes("aria-pressed")).toBe("true");
+    expect(shown(wrapper)).not.toContain(BOARD);
+    expect(shown(wrapper)).toContain("m5stack_m5paper_v11");
+    await chip(wrapper, "Ready-made").trigger("click");
+    expect(shown(wrapper)).toContain("seeedstudio_xiao_ee03");
+  });
+
+  it("says where to ask for a frame that isn't listed", async () => {
+    const { wrapper } = await mounted({});
+    expect(wrapper.find(".finder-empty").exists()).toBe(false);
+    await wrapper.get("#frame-search").setValue("kindle");
+    const empty = wrapper.get(".finder-empty");
+    expect(empty.get("a").attributes("href")).toBe(
+      "https://github.com/aitjcize/esp32-photoframe/issues"
+    );
+    await empty.get("button").trigger("click");
+    expect(shown(wrapper)).toHaveLength(total);
+  });
+
+  it("installs on the frame that was found", async () => {
+    const { wrapper, setup } = await mounted({});
+    await wrapper.get("#frame-search").setValue("trmnl");
+    await wrapper.get("[data-board] button").trigger("click");
+    expect(setup.selectedBoard).toBe("seeedstudio_xiao_ee04");
+  });
+});
+
 describe("LandingPage disclaimer", () => {
   it("says so next to the installer, with the whole text on the page", async () => {
     const { wrapper } = await mounted({});

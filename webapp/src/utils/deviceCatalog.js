@@ -1,5 +1,5 @@
 // The landing page's device list: boards.json grouped by who makes the hardware.
-import { boardArt } from "./deviceArt.js";
+import { boardArt, boardScreens } from "./deviceArt.js";
 
 export const VENDORS = [
   { id: "waveshare", name: "Waveshare", prefix: "Waveshare " },
@@ -17,11 +17,21 @@ const KINDS = {
   hat: "ESP32 board + e-Paper HAT",
 };
 
+// Other names and usual misspellings, for the search
+const ALIASES = {
+  bloomin8: ["blooming8", "bloomin 8", "EinkCanvas"],
+  seeedstudio: ["Seed Studio"],
+  m5stack: ["M5 Stack"],
+  generic_esp32s3: ["DevKitC", "DIY"],
+  seeedstudio_xiao_esp32c5: ["DIY"],
+};
+
 function vendorId(board) {
   return board.group === "hat" ? "diy" : board.id.split("_")[0];
 }
 
 function describe(board, vendor) {
+  const screens = boardScreens(board);
   return {
     id: board.id,
     name: board.label.startsWith(vendor.prefix)
@@ -34,6 +44,24 @@ function describe(board, vendor) {
     panels: (board.panels || []).map((p) => p.label),
     url: board.url,
     art: boardArt(board),
+    // What utils/deviceSearch.js looks at
+    search: {
+      readyMade: board.group === "device",
+      sizes: [...new Set(screens.map((s) => s.diagonal))],
+      tones: [...new Set(screens.map((s) => s.tone))],
+      resolution: board.resolution,
+      names: [
+        vendor.name,
+        board.label,
+        KINDS[board.group],
+        board.display,
+        // "esp32s3" and "s3" both find it
+        (board.target || "esp32s3").replace("esp32", "esp32-"),
+        ...(ALIASES[board.id.split("_")[0]] || []),
+        ...(ALIASES[board.id] || []),
+        ...(board.panels || []).flatMap((p) => [p.label, p.id, p.kit]),
+      ].filter(Boolean),
+    },
   };
 }
 

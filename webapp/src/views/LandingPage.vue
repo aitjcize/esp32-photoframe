@@ -9,6 +9,7 @@ import DeviceArt from "../components/DeviceArt.vue";
 import FlashBackup from "../components/FlashBackup.vue";
 import Bloomin8Guide from "../components/Bloomin8Guide.vue";
 import { backupAdvice, groupByVendor } from "../utils/deviceCatalog";
+import { searchVendors } from "../utils/deviceSearch";
 import boardsData from "../../../boards/boards.json";
 
 const settingsStore = useSettingsStore();
@@ -36,6 +37,46 @@ const supportedBoards = boardsData
   }));
 
 const vendors = groupByVendor(boardsData);
+
+// The frame finder
+const searchField = ref(null);
+const searchText = ref("");
+const filterGroups = [
+  {
+    label: "Kind",
+    filters: [
+      { id: "ready", label: "Ready-made" },
+      { id: "build", label: "Build your own" },
+    ],
+  },
+  {
+    label: "Screen",
+    filters: [
+      { id: "color", label: "Color" },
+      { id: "gray", label: "Grayscale" },
+      { id: "bw", label: "Black and white" },
+    ],
+  },
+];
+// One filter per group, as { Kind: "ready" }
+const chosenFilters = ref({});
+const foundVendors = computed(() =>
+  searchVendors(vendors, searchText.value, Object.values(chosenFilters.value))
+);
+const foundCount = computed(() => foundVendors.value.reduce((n, v) => n + v.devices.length, 0));
+const isSearching = computed(
+  () => searchText.value.trim() !== "" || Object.keys(chosenFilters.value).length > 0
+);
+
+function toggleFilter(group, id) {
+  const { [group]: current, ...others } = chosenFilters.value;
+  chosenFilters.value = current === id ? others : { ...others, [group]: id };
+}
+function clearSearch() {
+  searchText.value = "";
+  chosenFilters.value = {};
+  searchField.value?.focus();
+}
 
 // A kit picks a specific board + panel manifest. It has no firmware of its own.
 const flashChoices = supportedBoards.flatMap((board) => [
@@ -475,11 +516,91 @@ function scrollTo(id) {
         </div>
         <h2 class="section-title">Find <em class="wonk">your</em> frame.</h2>
         <p class="section-lede">
-          Buy a ready-made frame, or pair a driver board with an e-paper panel. Every supported
-          device installs from this page over USB.
+          Buy a ready-made frame, or pair a driver board with an e-paper panel. Everything in this
+          list installs from this page over USB.
         </p>
 
-        <div v-for="v in vendors" :key="v.id" class="vendor" :data-vendor="v.id">
+        <form class="finder" role="search" @submit.prevent>
+          <label class="finder-label" for="frame-search">Search by maker, model or screen</label>
+          <div class="finder-field">
+            <svg
+              class="finder-icon"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="6.5" />
+              <path d="m16 16 4.5 4.5" />
+            </svg>
+            <input
+              id="frame-search"
+              ref="searchField"
+              v-model="searchText"
+              type="search"
+              placeholder="E1002, Sticky, 13 inch…"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              enterkeyhint="search"
+              @keydown.esc="searchText = ''"
+            />
+            <button v-if="isSearching" type="button" class="finder-clear" @click="clearSearch">
+              Clear<span class="sr-only"> the search</span>
+            </button>
+          </div>
+          <div class="finder-filters">
+            <div
+              v-for="group in filterGroups"
+              :key="group.label"
+              class="finder-group"
+              role="group"
+              :aria-label="group.label"
+            >
+              <button
+                v-for="f in group.filters"
+                :key="f.id"
+                type="button"
+                class="chip"
+                :aria-pressed="chosenFilters[group.label] === f.id"
+                @click="toggleFilter(group.label, f.id)"
+              >
+                {{ f.label }}
+              </button>
+            </div>
+            <p class="finder-count" aria-live="polite">
+              <template v-if="isSearching">
+                {{ foundCount }} of {{ supportedBoards.length }}
+                {{ foundCount === 1 ? "matches" : "match" }}
+              </template>
+              <template v-else>{{ supportedBoards.length }} frames and boards</template>
+            </p>
+          </div>
+        </form>
+
+        <div v-if="!foundCount" class="finder-empty">
+          <h3>No match in our list.</h3>
+          <p>
+            Try only the model number, the maker or the screen size. If your frame isn't here, ask
+            for it on GitHub: say who makes it, which model it is, and add a link to its page.
+          </p>
+          <div class="finder-empty-actions">
+            <a
+              class="btn btn-primary"
+              href="https://github.com/aitjcize/esp32-photoframe/issues"
+              target="_blank"
+              rel="noopener"
+              >Ask for a frame ↗</a
+            >
+            <button type="button" class="btn btn-ghost" @click="clearSearch">Show all</button>
+          </div>
+        </div>
+
+        <div v-for="v in foundVendors" :key="v.id" class="vendor" :data-vendor="v.id">
           <h3 class="vendor-name">{{ v.name }}</h3>
           <div class="board-grid">
             <article v-for="d in v.devices" :key="d.id" class="board" :data-board="d.id">
@@ -1227,6 +1348,9 @@ em.wonk {
 .section-lede {
   margin-bottom: 3.5rem;
 }
+.section-hardware .section-lede {
+  margin-bottom: 2.2rem;
+}
 
 /* ───────────────────────────────────  HERO  ─────────────────────────────────── */
 .hero {
@@ -1624,6 +1748,125 @@ em.wonk {
 .status-supported {
   background: #dfe8d3;
   color: #35522b;
+}
+.finder {
+  margin-bottom: 2.2rem;
+}
+.finder-label {
+  display: block;
+  margin-bottom: 0.6rem;
+  font-weight: 600;
+}
+.finder-field {
+  position: relative;
+  max-width: 640px;
+}
+.finder-icon {
+  position: absolute;
+  left: 1.1rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-3);
+  pointer-events: none;
+}
+.finder-field input {
+  width: 100%;
+  /* 16px at least, or iPhones zoom in on the field */
+  font: 500 1.05rem var(--sans);
+  color: var(--ink);
+  background: var(--paper-soft);
+  border: 1px solid var(--ink-3);
+  border-radius: 999px;
+  padding: 0.95rem 5.6rem 0.95rem 3.1rem;
+}
+.finder-field input::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+.finder-field input::-webkit-search-cancel-button {
+  display: none;
+}
+.finder-field input:focus-visible,
+.finder-clear:focus-visible,
+.chip:focus-visible,
+.finder-empty .btn:focus-visible {
+  outline: 2px solid var(--accent-deep);
+  outline-offset: 2px;
+}
+.finder-clear {
+  position: absolute;
+  right: 0.45rem;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0.55rem 0.95rem;
+  border-radius: 999px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--accent-deep);
+  cursor: pointer;
+}
+.finder-clear:hover {
+  background: var(--paper-deep);
+}
+.finder-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.4rem;
+  margin-top: 0.9rem;
+}
+.finder-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.chip {
+  padding: 0.5rem 0.95rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper-soft);
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.chip:hover {
+  border-color: var(--ink-3);
+}
+.chip[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--cream);
+}
+.finder-count {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--ink-3);
+  font-feature-settings: "tnum";
+}
+.finder-empty {
+  padding: 2.4rem 0 2.8rem;
+  border-top: 1px solid var(--rule);
+}
+.finder-empty h3 {
+  font-family: var(--serif);
+  font-size: 1.6rem;
+  font-weight: 450;
+  margin: 0 0 0.5rem;
+}
+.finder-empty p {
+  max-width: 56ch;
+  line-height: 1.6;
+  color: var(--ink-2);
+  margin: 0 0 1.4rem;
+}
+.finder-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+}
+.finder-empty .btn {
+  text-decoration: none;
 }
 .vendor {
   display: grid;
