@@ -54,6 +54,17 @@ test.describe("request guard", () => {
   });
 });
 
+test("a patch can't reach the mock frame's other objects @mock", async () => {
+  test.skip(isDevice, "tests the mock itself");
+  const frame = await playwrightRequest.newContext({ baseURL: FRAME_URL });
+  const headers = { "Content-Type": "application/json" };
+  const data = Buffer.from('{"__proto__": {"GET /nope": 1}}');
+  expect((await frame.patch("/__mock/state", { headers, data })).ok()).toBe(true);
+  // Every object would now have that route, and calling it is a 500
+  expect((await frame.get("/nope")).status()).toBe(404);
+  await frame.dispose();
+});
+
 test.describe("device password @mock", () => {
   test.skip(isDevice, "needs a password set on the frame");
   test.use({ framePatch: { httpPassword: "s3cret" } });

@@ -123,7 +123,7 @@ export function checkAuth(req, password, limiter) {
   const wait = limiter.retryAfter(addr);
   if (wait > 0) return { lockedOutMs: wait };
   let ok = false;
-  const m = /^Basic\s+(.+)$/i.exec(header);
+  const m = /^Basic\s+(\S.*)$/i.exec(header);
   if (m) {
     const decoded = Buffer.from(m[1], "base64").toString("utf8");
     const colon = decoded.indexOf(":");

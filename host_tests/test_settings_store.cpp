@@ -388,12 +388,12 @@ TEST_F(ColorPaletteTest, LoadWithoutSavedPaletteGivesDefaults)
 {
     color_palette_t p, d;
     color_palette_get_defaults(&d);
-    memset(&p, 0, sizeof(p));
+    p = {};
     EXPECT_EQ(color_palette_load(&p), ESP_OK);  // namespace missing
     EXPECT_TRUE(SamePalette(p, d));
 
     fake_nvs_put_str(NS, "other", "x");  // namespace present, key missing
-    memset(&p, 0, sizeof(p));
+    p = {};
     EXPECT_EQ(color_palette_load(&p), ESP_OK);
     EXPECT_TRUE(SamePalette(p, d));
     EXPECT_EQ(color_palette_init(), ESP_OK);

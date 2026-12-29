@@ -41,7 +41,8 @@ export function parseMultipart(body, contentTypeHeader) {
  */
 export async function startFakeDevice(routes = {}) {
   const requests = [];
-  const counters = {};
+  const replies = new Map(Object.entries(routes));
+  const counters = new Map();
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on("data", (c) => chunks.push(c));
@@ -56,10 +57,10 @@ export async function startFakeDevice(routes = {}) {
         body,
         parts: parseMultipart(body, req.headers["content-type"]),
       });
-      let route = routes[key];
+      let route = replies.get(key);
       if (Array.isArray(route)) {
-        const i = counters[key] ?? 0;
-        counters[key] = i + 1;
+        const i = counters.get(key) ?? 0;
+        counters.set(key, i + 1);
         route = route[Math.min(i, route.length - 1)];
       }
       let reply = typeof route === "function" ? route(req, body) : route;

@@ -78,7 +78,7 @@ function sendJson(res, body, status = 200, headers = {}) {
 // httpd_resp_send_err(): the message as the body, served as HTML
 function sendErr(res, status, message) {
   res.writeHead(status, STATUS_TEXT[status], { "Content-Type": "text/html" });
-  res.end(message);
+  res.end(message.replace(/&/g, "&amp;").replace(/</g, "&lt;"));
 }
 
 function sendText(res, status, text, type = "text/html") {
@@ -109,6 +109,8 @@ function isPlainObject(v) {
 
 function deepMerge(target, patch) {
   for (const [key, value] of Object.entries(patch)) {
+    // JSON can name these, and they reach every object in the process
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
     if (isPlainObject(value) && isPlainObject(target[key])) deepMerge(target[key], value);
     else target[key] = value;
   }

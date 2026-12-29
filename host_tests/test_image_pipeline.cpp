@@ -108,8 +108,8 @@ std::vector<uint8_t> EncodePng(int w, int h, const PixelFn &pixel, bool with_alp
     png_set_IHDR(png, info, w, h, 8, with_alpha ? PNG_COLOR_TYPE_RGBA : PNG_COLOR_TYPE_RGB,
                  PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
     png_write_info(png, info);
-    const int ch = with_alpha ? 4 : 3;
-    std::vector<uint8_t> row(static_cast<size_t>(w) * ch);
+    const size_t ch = with_alpha ? 4 : 3;
+    std::vector<uint8_t> row(w * ch);
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
             Rgb c = pixel(x, y);
