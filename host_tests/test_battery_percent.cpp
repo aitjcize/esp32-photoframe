@@ -47,3 +47,13 @@ TEST(BatteryPercent, NeverRisesAsVoltageFalls)
         }
     }
 }
+
+// PicPak: the button shares the battery's pin
+TEST(BatteryPercent, KeepsTheLastReadingWhileTheButtonIsDown)
+{
+    EXPECT_EQ(battery_mv_beside_key(3800, -1), 3800);
+    EXPECT_EQ(battery_mv_beside_key(12, 3800), 3800);
+    EXPECT_EQ(battery_mv_beside_key(2100, 3800), 3800);  // released halfway
+    EXPECT_EQ(battery_mv_beside_key(12, -1), -1);
+    EXPECT_EQ(battery_mv_beside_key(3100, 3800), 3100);
+}

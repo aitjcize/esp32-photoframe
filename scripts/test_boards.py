@@ -256,6 +256,15 @@ class CiBoards(unittest.TestCase):
         self.assertEqual(boards.board_chip_family(board), "ESP32-C6")
         self.assertEqual(self.listed("esp32c6"), [board])
 
+    def test_picpak_is_released_for_the_esp32c3(self):
+        board = "picpak"
+        self.assertEqual(boards.BOARD_DIMENSIONS[board], (400, 300))
+        self.assertEqual(boards.BOARD_DISPLAY_TYPE[board], "bwry")
+        self.assertEqual(boards.board_flash_size(board), "16MB")
+        self.assertEqual(boards.board_flash_args(board), ("esp32c3", "0x0"))
+        self.assertEqual(boards.board_chip_family(board), "ESP32-C3")
+        self.assertEqual(self.listed("esp32c3"), [board])
+
     def test_every_released_board_is_built_for_its_target(self):
         built = []
         for target in set(boards.BOARD_TARGET.values()):

@@ -46,6 +46,7 @@ describe("searchVendors", () => {
     ['"e1002"', [E1002]],
     ["esp32c6", ["paperlesspaper_openpaper7"]],
     ["C6", ["paperlesspaper_openpaper7"]],
+    ["ESP32-C3", ["picpak"]],
     ["c5", [CANVAS, "seeedstudio_xiao_esp32c5"]],
   ])("finds %j by its name", (query, ids) => {
     expect(find(query)).toEqual(ids);
@@ -76,7 +77,7 @@ describe("searchVendors", () => {
     expect(find('6"')).toEqual([]);
     expect(find("16 inch")).toEqual([]);
     expect(find('1"')).toEqual([]);
-    expect(find("4 inch")).toEqual([STICKY, EE(5), M5PAPER]);
+    expect(find("4 inch")).toEqual([STICKY, EE(5), M5PAPER, "picpak"]);
   });
 
   it("finds a board by each of its panels' sizes", () => {
@@ -95,8 +96,10 @@ describe("searchVendors", () => {
   });
 
   it("finds screens by color", () => {
-    expect(find("6 color")).toEqual(find("", ["color"]));
-    // the 4 isn't the start of 480 lines
+    expect(find("6 color")).toEqual(find("", ["color"]).filter((id) => id !== "picpak"));
+    expect(find("four color")).toEqual(["picpak"]);
+    // a 4-gray panel next to a color one counts too, a 480-line one doesn't
+    expect(find("4 color")).toContain("picpak");
     expect(find("4 color")).not.toContain(E1002);
     expect(find("six colour")).toEqual(find("6-color"));
     expect(find("spectra 6")).toEqual(find("6-color"));
@@ -122,6 +125,7 @@ describe("searchVendors", () => {
       E1004,
       CANVAS,
       "paperlesspaper_openpaper7",
+      "picpak",
     ]);
     expect(find("10.3", ["build"])).toEqual([EE(3)]);
     expect(find("", ["ready", "bw"])).toEqual([]);

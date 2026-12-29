@@ -44,3 +44,8 @@ int battery_percent_from_mv_4x_nimh(int mv)
 {
     return interpolate(nimh_4x, sizeof(nimh_4x) / sizeof(nimh_4x[0]), mv);
 }
+
+int battery_mv_beside_key(int mv, int last_mv)
+{
+    return mv >= 2800 && mv <= 4300 ? mv : last_mv;
+}

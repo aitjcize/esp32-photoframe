@@ -27,6 +27,7 @@ const stableAvailable = ref(true);
 const selectedBoard = ref("waveshare_photopainter_73");
 // Its USB port is off, and it sleeps, until the owner presses the button
 const isCanvasGen2 = computed(() => selectedBoard.value === "bloomin8_133_gen2");
+const isPicPak = computed(() => selectedBoard.value === "picpak");
 const baseUrl = import.meta.env.BASE_URL;
 
 const supportedBoards = boardsData
@@ -911,7 +912,10 @@ function scrollTo(id) {
           <aside class="flash-aside">
             <h4>How it goes</h4>
             <ol class="flash-steps">
-              <li>Connect the board over USB-C.</li>
+              <li v-if="isPicPak">
+                Hold the frame's button while you plug in the USB-C cable, then let go.
+              </li>
+              <li v-else>Connect the board over USB-C.</li>
               <template v-if="isCanvasGen2">
                 <li>Press the power button <strong>4 times</strong> to turn on its USB port.</li>
                 <li>
@@ -925,7 +929,11 @@ function scrollTo(id) {
                   isCanvasGen2 ? "around 4 minutes" : "about a minute"
                 }}).
               </li>
-              <li>The device restarts and shows a <em>Scan to connect</em> code.</li>
+              <li v-if="isPicPak">
+                Unplug the frame and press its button. It shows a <em>Scan to connect</em> code. On
+                a computer's USB port it can restart over and over.
+              </li>
+              <li v-else>The device restarts and shows a <em>Scan to connect</em> code.</li>
               <li>
                 Set it up from your phone with the
                 <a href="#companion-app" @click.prevent="scrollTo('companion-app')">ESP Frame app</a

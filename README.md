@@ -103,6 +103,7 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 | M5Stack M5Paper | Centre (push) button | Left button | Right button (awake only) |
 | Bloomin8 13.3" Gen 2 | Power button (press again to sleep) | — | — |
 | paperlesspaper OpenPaper 7 | Large button (restarts the frame) | Small button (awake only) | — |
+| PicPak | The button | — | — |
 | Generic ESP32-S3 | BOOT button | — | — |
 | Seeed Studio XIAO ESP32-C5 | [D0 to GND](docs/WIFI_SETUP.md#changing-the-wifi-network) (optional button) | — | — |
 
@@ -188,6 +189,7 @@ The measured palette accounts for the fact that e-paper displays show darker, mo
 | [M5Stack M5Paper v1.1](https://docs.m5stack.com/en/core/m5paper_v1.1) | 4.7" 16-level grayscale | Community |
 | [Bloomin8 Canvas 13.3" Gen 2](docs/BOARDS.md#bloomin8-canvas-133-gen-2) | 13.3" 6-color | Official |
 | [paperlesspaper OpenPaper 7](docs/BOARDS.md#paperlesspaper-openpaper-7) | 7.3" 6-color | Community |
+| [PicPak](docs/BOARDS.md#picpak) | 4.2" 4-color | Untested |
 
 ### Driver boards
 
@@ -223,6 +225,8 @@ For a frame you build yourself. A board listed with several panels drives any on
 **Bloomin8 owners:** back up the original firmware before the first install, since your own backup is the only way back. See the [Bloomin8 instructions](https://aitjcize.github.io/esp32-photoframe/#bloomin8).
 
 **OpenPaper 7 owners:** back up first too, and read the [board notes](docs/BOARDS.md#paperlesspaper-openpaper-7). This firmware never charges the batteries and hasn't been tried on the frame yet.
+
+**PicPak owners:** back up first too, and read the [board notes](docs/BOARDS.md#picpak). This firmware hasn't been tried on the frame yet.
 
 Storage, sensors and known issues are in [Board Notes](docs/BOARDS.md), and the names used to build each board in [DEV.md](docs/DEV.md).
 

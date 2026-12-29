@@ -170,6 +170,18 @@
     "url": "https://paperlesspaper.de/en/buy-7-inch-epaper-picture-frame"
   },
   {
+    "id": "picpak",
+    "group": "device",
+    "label": "PicPak",
+    "target": "esp32c3",
+    "wake_key": "button",
+    "display": "4.2\" 4-color",
+    "display_type": "bwry",
+    "resolution": [400, 300],
+    "storage": "Internal flash",
+    "url": "https://github.com/faultoverload/open-PicPak"
+  },
+  {
     "id": "generic_esp32s3",
     "group": "hat",
     "label": "Generic ESP32-S3 + Waveshare e-Paper HAT",

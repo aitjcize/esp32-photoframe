@@ -6,6 +6,7 @@ set(PRIV_REQS
     charger_driver_sy6974b
     epaper_driver_ed2208_gca
     epaper_driver_ed2208_nca
+    epaper_driver_hx8717
     epaper_driver_it8951
     epaper_driver_ssd1677
     epaper_driver_uc8179
@@ -56,6 +57,8 @@ elseif(CONFIG_BOARD_DRIVER_SEEEDSTUDIO_XIAO_ESP32C5)
     list(APPEND SRCS "src/driver_seeedstudio_xiao_esp32c5.c")
 elseif(CONFIG_BOARD_DRIVER_PAPERLESSPAPER_OPENPAPER7)
     list(APPEND SRCS "src/driver_paperlesspaper_openpaper7.c")
+elseif(CONFIG_BOARD_DRIVER_PICPAK)
+    list(APPEND SRCS "src/driver_picpak.c")
 endif()
 
 idf_component_register(

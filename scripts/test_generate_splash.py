@@ -24,6 +24,9 @@ class WakeKeyPhraseTest(unittest.TestCase):
     def test_numbered_buttons_do_not(self):
         self.assertEqual(gs.wake_key_phrase("Button 3"), "Button 3")
 
+    def test_the_only_button_takes_it_too(self):
+        self.assertEqual(gs.wake_key_phrase("button"), "the button")
+
 
 class SetupSplashTest(unittest.TestCase):
     def test_ee05_uses_black_and_white_splash(self):
@@ -106,6 +109,41 @@ class BackgroundTest(unittest.TestCase):
             gs.generate_hotspot_complete_svg(w, h, "Key")[0],
         ):
             self.assertIn(f'width="{w}" height="{h}" fill="{gs.BACKGROUND}"/>', svg)
+
+
+class FourColorPanelTest(unittest.TestCase):
+    def test_codes_have_whole_pixels_and_fit(self):
+        w, h = BOARD_DIMENSIONS["picpak"]
+        modules = gs.generate_qr_svg_path(gs.APP_URL, 1)[1]
+        svg, x, y, size = gs.generate_splash_svg(w, h, "button")
+        self.assertEqual(size, 3 * modules)
+        self.assertIn(") scale(0.75)", svg)  # 4 units per module
+        x, y, size = gs.generate_setup_complete_svg(w, h)[1:]
+        self.assertGreaterEqual(size, 125)
+        self.assertLess(y + size, h - 20)
+
+    def test_dithering_leaves_no_dots_in_black_and_white(self):
+        pixels = bytearray([3, 0, 3, 1, 2])
+        out = gs.clean_flat(pixels, bytes([1, 1, 0, 0, 0]), bytes([0, 0, 1, 1, 0]))
+        self.assertEqual(out, bytearray([0, 0, 1, 1, 2]))
+
+    def test_screens_are_plain_black_with_white_text(self):
+        svg = gs.flat_svg(gs.generate_splash_svg(400, 300, "button")[0])
+        self.assertIn('width="400" height="300" fill="black"/>', svg)
+        for text in svg.split("<text")[1:]:
+            tag = text.split(">", 1)[0]
+            self.assertNotIn("fill-opacity", tag)
+            self.assertIn('fill="white"', tag)
+
+    def test_uses_the_palette_the_firmware_reports(self):
+        palette = gs.PALETTES[boards.BOARD_DISPLAY_TYPE["picpak"]]
+        self.assertEqual(palette["blue"], palette["black"])
+        self.assertEqual(palette["green"], palette["black"])
+        source = (SCRIPTS.parent / "main/color_palette.c").read_text()
+        source = source.split('"bwry"', 1)[1].split("}\n", 1)[0]
+        for name in ("black", "white", "yellow", "red"):
+            rgb = "{%(r)d, %(g)d, %(b)d}" % palette[name]
+            self.assertIn(f"palette->{name} = (color_rgb_t){rgb};", source)
 
 
 class MetaHeaderTest(unittest.TestCase):

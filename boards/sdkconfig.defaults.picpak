@@ -1,0 +1,35 @@
+# PicPak (4.2" black, white, yellow and red, ESP32-C3)
+CONFIG_BOARD_DRIVER_PICPAK=y
+
+# Target chip. build.py also passes -DIDF_TARGET=esp32c3.
+CONFIG_IDF_TARGET="esp32c3"
+
+# Flash: the chip holds 32MB, of which the maker's firmware uses 16MB
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_USE_INTERNAL_FLASH_STORAGE=y
+
+# No PSRAM. The global sdkconfig.defaults sets the ESP32-S3 PSRAM options;
+# kconfgen warns about the unknown symbols and ignores them.
+CONFIG_SPIRAM=n
+
+# The battery can't feed the radio at full power: above 14 dBm the frame resets
+# as it joins WiFi
+CONFIG_ESP_PHY_MAX_WIFI_TX_POWER=11
+
+# UART0's pins carry the panel's BUSY and the LED
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# Internal RAM is the only RAM: no Bluetooth (setup goes over the WiFi hotspot),
+# and WiFi, lwIP and FreeRTOS code runs from flash
+CONFIG_BT_ENABLED=n
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_EXTRA_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+CONFIG_LWIP_IRAM_OPTIMIZATION=n
+CONFIG_LWIP_EXTRA_IRAM_OPTIMIZATION=n
+CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y

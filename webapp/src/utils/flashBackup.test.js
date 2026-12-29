@@ -65,6 +65,14 @@ describe("flash backup", () => {
     expect(esptool.log).not.toContain("write");
   });
 
+  it("saves the part of a PicPak's 32 MB that its chip can reach", async () => {
+    const chip = { CHIP_NAME: "ESP32-C3", IMAGE_CHIP_ID: 5, BOOTLOADER_FLASH_OFFSET: 0 };
+    const frame = await openFrame(fakePort(), fakeEsptool(new Uint8Array(0x2000000), { chip }));
+    expect(frame.size).toBe(0x1000000);
+    const other = await openFrame(fakePort(), fakeEsptool(new Uint8Array(0x2000000)));
+    expect(other.size).toBe(0x2000000);
+  });
+
   it("keeps the Gen 2's bridge at the only speed it reads reliably", async () => {
     expect(baudFor({ usbVendorId: 0x1a86, usbProductId: 0x55d3 })).toBe(115200);
     expect(baudFor({ usbVendorId: 0x303a, usbProductId: 0x1001 })).toBe(460800);

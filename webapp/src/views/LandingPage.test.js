@@ -138,6 +138,7 @@ describe("LandingPage demo", () => {
           "seeedstudio_reterminal_sticky",
           "m5stack_m5paper_v11",
           "paperlesspaper_openpaper7",
+          "picpak",
         ],
       ],
       [
@@ -197,6 +198,7 @@ describe("LandingPage devices", () => {
       "M5Stack",
       "Bloomin8",
       "paperlesspaper",
+      "PicPak",
       "Build your own",
     ]);
     const cards = wrapper.findAll("[data-board]");
@@ -268,6 +270,22 @@ describe("LandingPage devices", () => {
     expect(gate).toContain("Have you backed up this OpenPaper 7?");
     expect(gate).toContain("certificates");
     expect(gate).not.toContain("Bloomin8");
+  });
+
+  it("tells PicPak owners when to hold the button and when to unplug", async () => {
+    const { wrapper } = await mounted({});
+    expect(wrapper.get(".flash-steps").text()).not.toContain("Unplug");
+    await wrapper.get("#flash-board").setValue("picpak");
+    const steps = wrapper.findAll(".flash-steps li").map((li) => li.text());
+    expect(steps[0]).toContain("Hold the frame's button while you plug in");
+    expect(steps[3]).toContain("Unplug the frame and press its button");
+  });
+
+  it("asks PicPak owners too", async () => {
+    const { wrapper } = await mounted({});
+    await card(wrapper, "picpak").get("button").trigger("click");
+    await wrapper.get("#flash [data-test=ask]").trigger("click");
+    expect(wrapper.get("#flash .gate").text()).toContain("Have you backed up this PicPak?");
   });
 
   it("offers a backup next to the installer", async () => {

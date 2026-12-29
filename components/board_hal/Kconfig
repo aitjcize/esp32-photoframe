@@ -186,6 +186,13 @@ menu "Board Configuration"
                 16MB W25Q128 SPI flash. Battery is 4x NiMH behind a BQ25172
                 charger; USB presence comes from a FUSB303 USB-C controller.
                 No external RTC, no temperature sensor.
+        config BOARD_DRIVER_PICPAK
+            bool "PicPak (4.2\" black, white, yellow and red, ESP32-C3)"
+            select EP_DRIVER_HX8717
+            help
+                Driver for the PicPak: an ESP32-C3 (no PSRAM, 32MB flash) with a
+                4.2" 400x300 four-color panel, one button and a LiPo cell.
+                Photos are stored on internal flash.
 
     endchoice
 

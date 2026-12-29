@@ -77,6 +77,11 @@ const BACKUP_ADVICE = {
     reason:
       "Installing PhotoFrame erases the paperlesspaper firmware and the certificates your frame uses to reach their service.",
   },
+  picpak: {
+    frame: "PicPak",
+    reason:
+      "Installing PhotoFrame erases the PicPak firmware, which can't be downloaded, and may erase your frame's serial number.",
+  },
 };
 
 /** Why to ask for a backup before installing on this board, or null if there's no need. */

@@ -14,9 +14,11 @@ Dependencies:
 import argparse
 import gzip
 import html
+import json
 import math
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -60,7 +62,38 @@ LAYOUT = {
         "qr_size": 0.15,  # QR code size (fraction of width, capped by height)
         "qr_spacing": 0.20,  # gap between QR codes (fraction of width)
     },
+    # A 4.2" panel: less icon, so that the app's code gets 3 pixels per module
+    "small": {
+        "icon_y": 0.12,
+        "icon_size": 0.24,
+        "title_size": 0.06,
+        "subtitle_size": 0.035,
+        "qr_y": 0.46,
+        "qr_size": 0.33,
+        "qr_spacing": 0.45,
+        "qr_margin": 8,  # white border in pixels, 4 elsewhere
+    },
 }
+
+
+def qr_layout(width: int, height: int) -> dict:
+    """The layout of a screen with a QR code."""
+    if width > height:
+        return LAYOUT["small" if height < 400 else "landscape"]
+    return LAYOUT["portrait"]
+
+
+def flat_svg(svg: str) -> str:
+    """The same screen on plain black with white text, for a small panel where
+    a dithered background would swallow the text."""
+    svg = svg.replace(BACKGROUND, "black")
+
+    def solid_text(match):
+        tag = re.sub(r' fill-opacity="[^"]*"', "", match.group(0))
+        return re.sub(r'fill="[^"]*"', 'fill="white"', tag)
+
+    return re.sub(r"<text[^>]*>", solid_text, svg)
+
 
 # Path to process-cli
 PROCESS_CLI = os.path.join(os.path.dirname(__file__), "..", "process-cli", "cli.js")
@@ -95,7 +128,7 @@ def generate_qr_svg_path(data: str, module_size: int = QR_MODULE_SIZE) -> tuple:
 def wake_key_phrase(wake_key: str) -> str:
     """The board's wake key as a sentence names it: "the Green Button", "Button 3"."""
     key = html.escape(wake_key)
-    return key if wake_key.lower().startswith("button") else f"the {key}"
+    return key if wake_key.lower().startswith("button ") else f"the {key}"
 
 
 def generate_splash_svg(width: int, height: int, wake_key: str) -> tuple:
@@ -105,7 +138,8 @@ def generate_splash_svg(width: int, height: int, wake_key: str) -> tuple:
     # Generate app QR code
     app_qr_path, app_qr_size = generate_qr_svg_path(APP_URL)
 
-    L = LAYOUT["landscape" if is_landscape else "portrait"]
+    L = qr_layout(width, height)
+    margin = L.get("qr_margin", 4)
 
     icon_scale = min(width, height) * L["icon_size"]
     icon_x = width / 2
@@ -178,16 +212,16 @@ def generate_splash_svg(width: int, height: int, wake_key: str) -> tuple:
         fill="#f0e4d0" fill-opacity="0.6">Free and open source ecosystem for ESP32-based e-paper photo frames</text>
 
   <!-- WiFi QR code placeholder (white background) -->
-  <rect x="{wifi_placeholder_x - 4}" y="{wifi_placeholder_y - 4}"
-        width="{wifi_placeholder_size + 8}" height="{wifi_placeholder_size + 8}"
+  <rect x="{wifi_placeholder_x - margin}" y="{wifi_placeholder_y - margin}"
+        width="{wifi_placeholder_size + 2 * margin}" height="{wifi_placeholder_size + 2 * margin}"
         rx="4" fill="white"/>
   <text x="{wifi_placeholder_x + wifi_placeholder_size / 2}" y="{label_y}"
         text-anchor="middle" font-family="sans-serif" font-size="{label_size}"
         fill="#f0e4d0" fill-opacity="0.8">Scan to connect</text>
 
   <!-- App download QR code -->
-  <rect x="{int(app_qr_x) - 4}" y="{int(qr_y) - 4}"
-        width="{wifi_placeholder_size + 8}" height="{wifi_placeholder_size + 8}"
+  <rect x="{int(app_qr_x) - margin}" y="{int(qr_y) - margin}"
+        width="{wifi_placeholder_size + 2 * margin}" height="{wifi_placeholder_size + 2 * margin}"
         rx="4" fill="white"/>
   <g transform="translate({int(app_qr_x)}, {int(qr_y)}) scale({qr_scale})">
     <path d="{app_qr_path}" fill="black"/>
@@ -226,6 +260,20 @@ def svg_to_png(svg_path: str, png_path: str, width: int, height: int) -> bool:
 
 GRAY_LEVELS = {"gc16": 16, "gc4": 4, "bw": 2}
 
+# What a panel without blue and green ink reports (main/color_palette.c): the
+# two look like black, so the converter never picks them
+_BLACK = {"r": 18, "g": 20, "b": 18}
+PALETTES = {
+    "bwry": {
+        "black": _BLACK,
+        "white": {"r": 205, "g": 206, "b": 198},
+        "yellow": {"r": 202, "g": 174, "b": 62},
+        "red": {"r": 164, "g": 63, "b": 55},
+        "blue": _BLACK,
+        "green": _BLACK,
+    }
+}
+
 
 def _get_process_cli_base(width: int, height: int, gray_levels: int = 0) -> list:
     """Return base process-cli command args with orientation detection.
@@ -259,14 +307,25 @@ def _get_process_cli_base(width: int, height: int, gray_levels: int = 0) -> list
 
 
 def png_to_epdgz(
-    png_path: str, output_dir: str, width: int, height: int, gray_levels: int = 0
+    png_path: str,
+    output_dir: str,
+    width: int,
+    height: int,
+    gray_levels: int = 0,
+    palette: dict = None,
 ) -> bool:
     """Convert PNG to EPDGZ using process-cli."""
     try:
         cmd = _get_process_cli_base(width, height, gray_levels)
         cmd[2] = png_path  # replace placeholder
         cmd.extend(["-o", output_dir, "--format", "epdgz"])
-        subprocess.run(cmd, check=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            if palette:
+                config = os.path.join(tmp, "palette.json")
+                with open(config, "w") as f:
+                    json.dump({"palette": palette}, f)
+                cmd.extend(["--device-config", config])
+            subprocess.run(cmd, check=True)
         return True
     except RuntimeError as e:
         print(f"ERROR: {e}")
@@ -391,32 +450,55 @@ import("canvas").then(async ({ createCanvas, loadImage }) => {
 """
 
 
-def compact_epdgz(png_path: str, epdgz_path: str, width: int, gray: bool):
-    """Make the background of a generated screen compress well."""
-    background = subprocess.run(
-        [shutil.which("node"), "-e", FIND_COLOR_JS, png_path, BACKGROUND],
+def find_color(png_path: str, color: str) -> bytes:
+    """One byte per pixel of the PNG, non-zero where it is exactly the color."""
+    return subprocess.run(
+        [shutil.which("node"), "-e", FIND_COLOR_JS, png_path, color],
         check=True,
         capture_output=True,
         cwd=os.path.dirname(PROCESS_CLI),
     ).stdout
+
+
+def redraw_epdgz(epdgz_path: str, redraw):
+    """Pass a screen through redraw(), one ink per byte."""
     with open(epdgz_path, "rb") as f:
         packed = gzip.decompress(f.read())
-    if len(background) != len(packed) * 2:
-        raise RuntimeError(f"{png_path} and {epdgz_path} differ in size")
-    pixels = bytearray(len(background))
+    pixels = bytearray(len(packed) * 2)
     pixels[0::2] = bytes(b >> 4 for b in packed)
     pixels[1::2] = bytes(b & 0x0F for b in packed)
-    pixels = tile_background(pixels, background, width, gray)
+    pixels = redraw(pixels)
     packed = bytes(a << 4 | b for a, b in zip(pixels[0::2], pixels[1::2]))
     with open(epdgz_path, "wb") as f:
         f.write(gzip.compress(packed, 9, mtime=0))
+
+
+def compact_epdgz(png_path: str, epdgz_path: str, width: int, gray: bool):
+    """Make the background of a generated screen compress well."""
+    background = find_color(png_path, BACKGROUND)
+
+    def redraw(pixels):
+        if len(background) != len(pixels):
+            raise RuntimeError(f"{png_path} and {epdgz_path} differ in size")
+        return tile_background(pixels, background, width, gray)
+
+    redraw_epdgz(epdgz_path, redraw)
+
+
+def clean_flat(pixels: bytearray, black: bytes, white: bytes) -> bytearray:
+    """Black and white without the dots that dithering leaves in them."""
+    return bytearray(
+        0 if is_black else 1 if is_white else ink
+        for ink, is_black, is_white in zip(pixels, black, white)
+    )
 
 
 def generate_setup_complete_svg(width: int, height: int) -> tuple:
     """Generate setup-complete screen SVG with a single centered QR placeholder.
     Returns (svg_content, qr_x, qr_y, qr_size)."""
     is_landscape = width > height
-    L = LAYOUT["landscape" if is_landscape else "portrait"]
+    L = qr_layout(width, height)
+    margin = L.get("qr_margin", 4)
 
     icon_scale = min(width, height) * L["icon_size"]
     icon_x = width / 2
@@ -472,8 +554,8 @@ def generate_setup_complete_svg(width: int, height: int) -> tuple:
         fill="#f0e4d0" fill-opacity="0.6">Scan the QR code or use the app to get started</text>
 
   <!-- QR code placeholder (white background, firmware fills at runtime) -->
-  <rect x="{qr_x - 4}" y="{qr_y_pos - 4}"
-        width="{qr_size + 8}" height="{qr_size + 8}"
+  <rect x="{qr_x - margin}" y="{qr_y_pos - margin}"
+        width="{qr_size + 2 * margin}" height="{qr_size + 2 * margin}"
         rx="4" fill="white"/>
   <text x="{width / 2}" y="{label_y}"
         text-anchor="middle" font-family="sans-serif" font-size="{label_size}"
@@ -678,6 +760,9 @@ def main():
 
         svg_content, qr_x, qr_y, qr_size = gen_func(w, h)
         all_meta[name] = (qr_x, qr_y, qr_size)
+        flat = display_type == "bwry"
+        if flat:
+            svg_content = flat_svg(svg_content)
         print(f"  QR placeholder: x={qr_x} y={qr_y} size={qr_size}")
 
         if args.svg_only:
@@ -699,12 +784,18 @@ def main():
             print(f"  PNG: {png_path}")
 
             print(f"  Converting to EPDGZ via process-cli...")
-            if not png_to_epdgz(png_path, args.output_dir, w, h, gray_levels):
+            palette = PALETTES.get(display_type)
+            if not png_to_epdgz(png_path, args.output_dir, w, h, gray_levels, palette):
                 print(f"  ERROR: Failed to generate EPDGZ")
                 sys.exit(1)
 
             epdgz_path = os.path.join(args.output_dir, f"{name}.epdgz")
-            compact_epdgz(os.path.abspath(png_path), epdgz_path, w, gray_levels > 0)
+            if flat:
+                black = find_color(os.path.abspath(png_path), "#000000")
+                white = find_color(os.path.abspath(png_path), "#ffffff")
+                redraw_epdgz(epdgz_path, lambda px: clean_flat(px, black, white))
+            else:
+                compact_epdgz(os.path.abspath(png_path), epdgz_path, w, gray_levels > 0)
             print(f"  EPDGZ: {epdgz_path} ({os.path.getsize(epdgz_path)} bytes)")
 
             # Clean up thumbnail generated by process-cli

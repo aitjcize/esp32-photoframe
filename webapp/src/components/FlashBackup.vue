@@ -146,6 +146,12 @@ onBeforeUnmount(forgetSaved);
         the certificates it uses to reach their service, and only paperlesspaper can issue new ones.
       </p>
       <p>
+        <strong>PicPak: always back up first.</strong> There is no firmware download, and the
+        frame's memory holds its serial number. To connect it, hold the button while you plug in the
+        USB-C cable. Once PhotoFrame is installed, run it from the battery or a charger: on a
+        computer it can restart over and over.
+      </p>
+      <p>
         <strong>Other frames: a good idea, but less critical.</strong> Most makers, such as Seeed
         Studio, let you reinstall their firmware from a web page. Check that yours does before you
         skip the backup.

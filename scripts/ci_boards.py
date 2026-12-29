@@ -33,6 +33,7 @@ PR_SUBSET = {
     "generic_esp32s3",  # RMT (the RGB LED)
     "seeedstudio_xiao_esp32c5",  # the ESP32-C5 (RISC-V) build
     "paperlesspaper_openpaper7",  # the ESP32-C6 build, without PSRAM
+    "picpak",  # the ESP32-C3 build, HX8717
     "bloomin8_133_gen2",  # power, keys and alarm on a companion MCU
 }
 

@@ -26,12 +26,13 @@ BOARD_WIFI_SETUP_HOLD = {
     b["id"]: b.get("wifi_setup_hold", "for 5 seconds") for b in BOARDS
 }
 
-# Display color model per board: "gc16" / "gc4" / "bw" (16 / 4 / 2 grays), "spectra6" (6-color,
-# the default). Used to pick the dithering palette for splash generation, etc.
+# Display color model per board: "gc16" / "gc4" / "bw" (16 / 4 / 2 grays), "bwry"
+# (black, white, red, yellow), "spectra6" (6-color, the default). Used to pick the
+# dithering palette for splash generation, etc.
 BOARD_DISPLAY_TYPE = {b["id"]: b.get("display_type", "spectra6") for b in BOARDS}
 
 # ESP-IDF target chip per board: ESP32-S3 unless boards.json says otherwise
-# (the M5Paper is a plain ESP32, the OpenPaper 7 a RISC-V ESP32-C6). Used to
+# (the M5Paper is a plain ESP32, the OpenPaper 7 an ESP32-C6). Used to
 # pass -DIDF_TARGET to idf.py and to pick the esptool --chip / bootloader offset.
 BOARD_TARGET = {b["id"]: b.get("target", "esp32s3") for b in BOARDS}
 
@@ -44,6 +45,7 @@ _CHIP_FAMILY = {
     "esp32s3": "ESP32-S3",
     "esp32c5": "ESP32-C5",
     "esp32c6": "ESP32-C6",
+    "esp32c3": "ESP32-C3",
 }
 
 

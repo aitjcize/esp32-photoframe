@@ -76,6 +76,9 @@ cd ..
 # paperlesspaper OpenPaper 7 (7.3" 6-color, ESP32-C6 — no PSRAM, 4MB flash)
 ./build.py --board paperlesspaper_openpaper7
 
+# PicPak (4.2" black, white, red and yellow, ESP32-C3 — no PSRAM)
+./build.py --board picpak
+
 # Clean build (optional)
 ./build.py --board waveshare_photopainter_73 --fullclean
 ```
@@ -85,7 +88,8 @@ The script automatically:
 2. Sets the correct `sdkconfig.defaults` for the selected board
 3. Passes the board's target chip via `-DIDF_TARGET` (`esp32s3` for every board
    except the M5Paper, which is a plain `esp32`, the XIAO ESP32-C5 and
-   Bloomin8 Gen 2, which are `esp32c5`, and the OpenPaper 7, an `esp32c6`)
+   Bloomin8 Gen 2, which are `esp32c5`, the OpenPaper 7, an `esp32c6`, and the
+   PicPak, an `esp32c3`)
 4. Runs `idf.py build` OR `idf.py build` with correct options
 
 ### 3. Flash and Monitor
@@ -114,7 +118,7 @@ instead, download the merged binary for your board from
 0x0 resets every setting, WiFi included (stored photos are kept):
 
 ```bash
-# ESP32-S3 boards (everything except the M5Paper, the XIAO ESP32-C5, the Bloomin8 Gen 2 and the OpenPaper 7)
+# ESP32-S3 boards (everything except the M5Paper, the XIAO ESP32-C5, the Bloomin8 Gen 2, the OpenPaper 7 and the PicPak)
 esptool.py --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 photoframe-firmware-<board>-merged.bin
 
 # M5Stack M5Paper (ESP32)
@@ -125,11 +129,15 @@ esptool.py --chip esp32c5 --port /dev/ttyACM0 --baud 921600 write_flash 0x0 phot
 
 # paperlesspaper OpenPaper 7 (ESP32-C6)
 esptool.py --chip esp32c6 --port /dev/ttyUSB0 --baud 921600 write_flash 0x0 photoframe-firmware-paperlesspaper_openpaper7-merged.bin
+
+# PicPak (ESP32-C3)
+esptool.py --chip esp32c3 --port /dev/ttyACM0 --baud 921600 write_flash 0x0 photoframe-firmware-picpak-merged.bin
 ```
 
 If the board isn't detected, put it in download mode first (on the
 PhotoPainter: hold BOOT and press PWR; on the XIAO ESP32-C5: hold BOOT and
-tap RESET; on the OpenPaper 7: hold the small button and press the large one).
+tap RESET; on the OpenPaper 7: hold the small button and press the large one; on the
+PicPak: hold the button while you plug in USB).
 
 ## Configuration Options
 

@@ -35,6 +35,7 @@ typedef enum {
     BOARD_TYPE_BLOOMIN8_133_GEN2,
     BOARD_TYPE_SEEEDSTUDIO_RETERMINAL_STICKY,
     BOARD_TYPE_PAPERLESSPAPER_OPENPAPER7,
+    BOARD_TYPE_PICPAK,
     BOARD_TYPE_UNKNOWN
 } board_type_t;
 
@@ -70,6 +71,8 @@ typedef enum {
 #include "board_seeedstudio_xiao_esp32c5.h"
 #elif defined(CONFIG_BOARD_DRIVER_PAPERLESSPAPER_OPENPAPER7)
 #include "board_paperlesspaper_openpaper7.h"
+#elif defined(CONFIG_BOARD_DRIVER_PICPAK)
+#include "board_picpak.h"
 #else
 // Default definitions if no board selected (fallback)
 #error "No board selected! Please define CONFIG_BOARD_DRIVER_..."
@@ -81,7 +84,7 @@ typedef enum {
 #endif
 
 // The selected panel's color model, reported to the server (it picks the
-// dithering palette): "spectra6", "gc16", "gc4" or "bw"
+// dithering palette): "spectra6", "gc16", "gc4", "bw" or "bwry"
 #define BOARD_HAL_DISPLAY_TYPE epaper_get_display_type()
 
 // The panels this board can drive, its default first

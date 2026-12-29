@@ -26,8 +26,8 @@ Bluetooth setup is available only while the frame is in setup mode. It uses
 the onboard radio and needs no Bluetooth wake module. To use the setup
 hotspot instead, choose **Use WiFi hotspot instead** or skip Bluetooth
 access. Android lists setup hotspots. On iOS, scan the code with Camera,
-join the hotspot, then return to ESP Frame. The OpenPaper 7 has no Bluetooth
-setup, so use its hotspot.
+join the hotspot, then return to ESP Frame. The OpenPaper 7 and the PicPak
+have no Bluetooth setup, so use their hotspot.
 
 ## Without the app
 

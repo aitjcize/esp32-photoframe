@@ -14,6 +14,7 @@ is in the [README](../README.md#supported-hardware).
 | Seeed Studio reTerminal Sticky | SHT40 | PCF8563 | BQ27220 fuel gauge |
 | M5Stack M5Paper v1.1 | SHT30 | BM8563 | ADC |
 | paperlesspaper OpenPaper 7 | — | — | ADC |
+| PicPak | — | — | ADC |
 | Generic ESP32-S3 + Waveshare HAT | — | — | — (always on external power) |
 | Seeed Studio XIAO ESP32-C5 + Waveshare HAT | — | — | ADC |
 
@@ -73,6 +74,7 @@ internal flash as the fallback. The PhotoPainter and the M5Paper use their whole
 16 MB flash for the two firmware slots, so they store photos on their SD card.
 The XIAO ESP32-C5 has 8 MB of flash, which leaves about 2.9 MB for photos.
 The OpenPaper 7 keeps them in a separate 16 MB flash chip.
+The PicPak has 32 MB of flash, of which the firmware uses 16.
 
 ## Seeed Studio reTerminal Sticky
 
@@ -284,6 +286,45 @@ The photos on the separate flash chip are erased at the first start.
   no Tailscale.
 - **Clock**: from the network. Pressing the large button clears it until the
   frame is online.
+
+## PicPak
+
+The 4.2" frame in black, white, red and yellow: an ESP32-C3 with 32 MB of flash
+and no PSRAM. PicPak publishes neither its firmware nor a schematic, so support
+was built from what owners found out about the frame
+([open-PicPak](https://github.com/faultoverload/open-PicPak)) and hasn't been
+tried on it yet. Please report what you see on
+[#119](https://github.com/aitjcize/esp32-photoframe/issues/119).
+
+**Back up the original firmware first.** It can't be downloaded, and the
+frame's memory holds its serial number and radio calibration. Hold the button
+while you plug in USB, let go once the port appears, and use
+[Back up my frame](https://aitjcize.github.io/esp32-photoframe/#backup), or run:
+
+```bash
+esptool.py --chip esp32c3 --port /dev/ttyACM0 read_flash 0 0x1000000 picpak-backup.bin
+```
+
+Those 16 MB are all that PicPak's firmware uses.
+
+- **Run it from the battery or a charger, not a computer.** On a computer's USB
+  port the frame can restart over and over once its WiFi starts. Unplug it
+  after installing, then press the button.
+- **Colors**: blue and green are missing, so skies and leaves come out in black,
+  white, yellow and red. Portraits and warm pictures suit it best.
+- **Pictures**: as on the [OpenPaper 7](#paperlesspaper-openpaper-7), they have
+  to arrive ready for the screen, as the web interface, the app, the server and
+  the Home Assistant integration send them.
+- **Button**: press it to wake the frame. While the frame is awake, hold it for
+  5 seconds to set up WiFi again. It wakes on nothing else: the motion sensor
+  isn't used.
+- **WiFi setup** uses the hotspot. There is no Bluetooth setup and no
+  Tailscale. The radio is held to 11 dBm, since the frame can reset above 14,
+  so keep it closer to your access point than other frames.
+- **Battery**: the button shares a pin with the battery's voltage, so the level
+  isn't updated while it is held. On a plain charger the frame can't tell that
+  it is charging. Below 3.2 V it stops running and looks again once a day.
+- **Clock**: from the network.
 
 ## Bluetooth wake
 

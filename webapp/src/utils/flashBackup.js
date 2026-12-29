@@ -15,8 +15,11 @@ const CHIPS = [
   { name: "ESP32-S3", id: 9, bootloader: 0 },
   { name: "ESP32-C5", id: 23, bootloader: 0x2000 },
   { name: "ESP32-C6", id: 13, bootloader: 0 },
+  { name: "ESP32-C3", id: 5, bootloader: 0 },
 ];
 const ROM_BAUD = 115200;
+// The ESP32-C3 reads no further into a larger flash, such as PicPak's 32 MB
+const C3_REACH = 0x1000000;
 const CONNECT_ATTEMPTS = 15;
 
 export function loadEsptool() {
@@ -63,8 +66,15 @@ export async function openFrame(port, esptool) {
     await loader.main();
     const size = loader.flashSizeBytes((await loader.detectFlashSize()) || "");
     if (!(size > 0)) throw new Error("Couldn't read the size of this frame's flash.");
+    const chip = loader.chip.CHIP_NAME;
     const mac = (await loader.chip.readMac(loader)).replace(/[^0-9a-f]/gi, "").toLowerCase();
-    return { loader, transport, chip: loader.chip.CHIP_NAME, mac, size };
+    return {
+      loader,
+      transport,
+      chip,
+      mac,
+      size: chip === "ESP32-C3" ? Math.min(size, C3_REACH) : size,
+    };
   } catch (error) {
     await transport.disconnect().catch(() => {});
     if (!answered) throw Object.assign(new Error(error?.message || error), { noAnswer: true });
