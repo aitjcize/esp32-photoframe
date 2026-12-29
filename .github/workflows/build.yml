@@ -223,6 +223,8 @@ jobs:
         files: |
           firmware-artifacts/photoframe-firmware-waveshare_photopainter_73-merged.bin
           firmware-artifacts/esp32-photoframe-waveshare_photopainter_73.bin
+          firmware-artifacts/photoframe-firmware-waveshare_epaper_133e6-merged.bin
+          firmware-artifacts/esp32-photoframe-waveshare_epaper_133e6.bin
           firmware-artifacts/photoframe-firmware-seeedstudio_xiao_ee02-merged.bin
           firmware-artifacts/esp32-photoframe-seeedstudio_xiao_ee02.bin
           firmware-artifacts/photoframe-firmware-seeedstudio_reterminal_e1001-merged.bin
@@ -254,6 +256,7 @@ jobs:
           firmware-artifacts/photoframe-firmware-bloomin8_133_gen2-merged.bin
           firmware-artifacts/esp32-photoframe-bloomin8_133_gen2.bin
           elf-artifacts/waveshare_photopainter_73-${{ github.ref_name }}.elf
+          elf-artifacts/waveshare_epaper_133e6-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_xiao_ee02-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_reterminal_e1001-${{ github.ref_name }}.elf
           elf-artifacts/seeedstudio_reterminal_e1002-${{ github.ref_name }}.elf
@@ -286,6 +289,7 @@ jobs:
           Writing a merged binary at 0x0 resets every setting, WiFi included (stored photos are kept).
           Choose the appropriate merged binary for your board:
           - `photoframe-firmware-waveshare_photopainter_73-merged.bin`: For Waveshare PhotoPainter (7.3" 6-color)
+          - `photoframe-firmware-waveshare_epaper_133e6-merged.bin`: For Waveshare ESP32-S3-ePaper-13.3E6 (13.3" 6-color)
           - `photoframe-firmware-seeedstudio_xiao_ee02-merged.bin`: For Seeed XIAO EE02
           - `photoframe-firmware-seeedstudio_reterminal_e1001-merged.bin`: For Seeed reTerminal E1001 (7.5" 4-level grayscale)
           - `photoframe-firmware-seeedstudio_reterminal_e1002-merged.bin`: For Seeed reTerminal E1002
@@ -398,7 +402,7 @@ jobs:
         fi
         echo "Stable version: ${STABLE_TAG:-none}"
 
-        BOARDS="waveshare_photopainter_73 seeedstudio_xiao_ee02 seeedstudio_reterminal_e1002 seeedstudio_xiao_ee04 seeedstudio_xiao_ee05 seeedstudio_reterminal_e1004 seeedstudio_reterminal_sticky seeedstudio_reterminal_e1003 seeedstudio_xiao_ee03 m5stack_m5paper_v11 paperlesspaper_openpaper7 picpak seeedstudio_reterminal_e1001 generic_esp32s3 seeedstudio_xiao_esp32c5 bloomin8_133_gen2"
+        BOARDS="waveshare_photopainter_73 waveshare_epaper_133e6 seeedstudio_xiao_ee02 seeedstudio_reterminal_e1002 seeedstudio_xiao_ee04 seeedstudio_xiao_ee05 seeedstudio_reterminal_e1004 seeedstudio_reterminal_sticky seeedstudio_reterminal_e1003 seeedstudio_xiao_ee03 m5stack_m5paper_v11 paperlesspaper_openpaper7 picpak seeedstudio_reterminal_e1001 generic_esp32s3 seeedstudio_xiao_esp32c5 bloomin8_133_gen2"
 
         for board in $BOARDS; do
           mkdir -p "demo/$board"

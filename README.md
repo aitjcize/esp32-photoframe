@@ -96,6 +96,7 @@ Go to `http://photoframe.local` (or the frame's IP address) to upload photos and
 | Board | Wake | Rotate | Clear |
 |-------|------|--------|-------|
 | Waveshare PhotoPainter | BOOT button | KEY button | — |
+| Waveshare ESP32-S3-ePaper-13.3E6 | BOOT button | — | — |
 | Seeed Studio XIAO EE02 / EE03 / EE04 / EE05 | Button 3 | Button 1 | Button 2 |
 | Seeed Studio reTerminal E1001 / E1002 / E1003 | Green button | Left button | Right button |
 | Seeed Studio reTerminal Sticky | AI / Power button | Up | Down |
@@ -197,6 +198,7 @@ For a frame you build yourself. A board listed with several panels drives any on
 
 <table>
 <tr><th align="left">Board</th><th align="left">Panel</th><th align="left">Support</th></tr>
+<tr><td><a href="docs/BOARDS.md#waveshare-esp32-s3-epaper-133e6">Waveshare ESP32-S3-ePaper-13.3E6</a></td><td>13.3" 6-color</td><td>Untested</td></tr>
 <tr><td rowspan="2"><a href="https://www.seeedstudio.com/XIAO-ePaper-DIY-Kit-EE02-for-13-3-Spectratm-6-E-Ink.html">Seeed Studio XIAO EE02</a></td><td>13.3" 6-color (default)</td><td>Official</td></tr>
 <tr><td><a href="https://wiki.seeedstudio.com/7inch09_epaper_kit_with_esp_idf/">7.09" 6-color, GDEB0709E01</a></td><td>Untested</td></tr>
 <tr><td rowspan="2"><a href="https://wiki.seeedstudio.com/getting_started_with_ee03/">Seeed Studio XIAO EE03</a></td><td>10.3" 16-level grayscale, ED103TC2 (default)</td><td>Community</td></tr>

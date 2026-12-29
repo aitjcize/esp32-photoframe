@@ -36,11 +36,14 @@ typedef enum {
     BOARD_TYPE_SEEEDSTUDIO_RETERMINAL_STICKY,
     BOARD_TYPE_PAPERLESSPAPER_OPENPAPER7,
     BOARD_TYPE_PICPAK,
+    BOARD_TYPE_WAVESHARE_EPAPER_133E6,
     BOARD_TYPE_UNKNOWN
 } board_type_t;
 
 #ifdef CONFIG_BOARD_DRIVER_WAVESHARE_PHOTOPAINTER_73
 #include "board_waveshare_photopainter_73.h"
+#elif defined(CONFIG_BOARD_DRIVER_WAVESHARE_EPAPER_133E6)
+#include "board_waveshare_epaper_133e6.h"
 #elif defined(CONFIG_BOARD_DRIVER_BLOOMIN8_133_GEN1)
 #include "board_bloomin8_133_gen1.h"
 #elif defined(CONFIG_BOARD_DRIVER_BLOOMIN8_133_GEN2)

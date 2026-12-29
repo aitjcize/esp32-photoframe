@@ -26,6 +26,10 @@ const ALIASES = {
   seeedstudio_xiao_esp32c5: ["DIY"],
 };
 
+function kind(board) {
+  return board.with_panel ? "Driver board with its panel, no case" : KINDS[board.group];
+}
+
 function vendorId(board) {
   return board.group === "hat" ? "diy" : board.id.split("_")[0];
 }
@@ -37,7 +41,7 @@ function describe(board, vendor) {
     name: board.label.startsWith(vendor.prefix)
       ? board.label.slice(vendor.prefix.length)
       : board.label,
-    kind: KINDS[board.group],
+    kind: kind(board),
     display: board.display,
     resolution: `${board.resolution[0]} × ${board.resolution[1]}`,
     storage: board.storage,
@@ -53,7 +57,7 @@ function describe(board, vendor) {
       names: [
         vendor.name,
         board.label,
-        KINDS[board.group],
+        kind(board),
         board.display,
         // "esp32s3" and "s3" both find it
         (board.target || "esp32s3").replace("esp32", "esp32-"),

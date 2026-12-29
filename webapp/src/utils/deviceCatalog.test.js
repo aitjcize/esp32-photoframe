@@ -27,6 +27,11 @@ describe("groupByVendor", () => {
     expect(seeed.at(-1)).toBe("XIAO EE05");
   });
 
+  it("says whether a driver board comes with its panel", () => {
+    expect(device("waveshare_epaper_133e6").kind).toBe("Driver board with its panel, no case");
+    expect(device("seeedstudio_xiao_ee02").kind).toBe("Driver board, add a panel");
+  });
+
   it("describes the screen to draw", () => {
     expect(device("seeedstudio_reterminal_e1002").art).toMatchObject({
       diagonal: 7.3,

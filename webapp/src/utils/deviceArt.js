@@ -102,6 +102,23 @@ const LOOKS = {
   },
   picpak: { size: [92, 99], top: 4.5, color: "#d5372f", radius: 5, knob: [14, 84, 7] },
 
+  waveshare_epaper_133e6: {
+    pcbs: [
+      {
+        size: [25.4, 75],
+        color: BLACK_PCB,
+        parts: [
+          ["fpc", 0.5, 14, 5, 34],
+          ["module", 3.7, 50, 18, 25],
+          ["chip", 9.5, 36, 5.5, 11],
+          ["battery", 20.5, 16.5, 4.5, 8],
+          ["button", 4.4, 1, 3, 4],
+          ["button", 18, 1, 3, 4],
+          ["usb", 8.2, -1, 9, 6],
+        ],
+      },
+    ],
+  },
   seeedstudio_xiao_ee02: {
     pcbs: [{ size: [43, 80], color: BLACK_PCB, parts: [["fpc", 1, 8, 6, 34], ...XIAO_80MM] }],
   },

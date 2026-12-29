@@ -10,6 +10,17 @@
     "url": "https://www.waveshare.com/wiki/ESP32-S3-PhotoPainter"
   },
   {
+    "id": "waveshare_epaper_133e6",
+    "group": "driver",
+    "with_panel": true,
+    "label": "Waveshare ESP32-S3-ePaper-13.3E6",
+    "wake_key": "BOOT button",
+    "display": "13.3\" 6-color",
+    "resolution": [1200, 1600],
+    "storage": "SD card (SDIO) + Internal flash",
+    "url": "https://www.waveshare.com/esp32-s3-epaper-13.3e6.htm"
+  },
+  {
     "id": "bloomin8_133_gen1",
     "unlisted": true,
     "group": "device",

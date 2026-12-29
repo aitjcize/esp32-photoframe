@@ -186,6 +186,15 @@ menu "Board Configuration"
                 16MB W25Q128 SPI flash. Battery is 4x NiMH behind a BQ25172
                 charger; USB presence comes from a FUSB303 USB-C controller.
                 No external RTC, no temperature sensor.
+        config BOARD_DRIVER_WAVESHARE_EPAPER_133E6
+            bool "Waveshare ESP32-S3-ePaper-13.3E6 (13.3\" Spectra 6)"
+            select SDCARD_DRIVER_SDIO
+            select EP_DRIVER_ED2208_NCA
+            help
+                Driver for the Waveshare ESP32-S3-ePaper-13.3E6: an ESP32-S3
+                with 32MB of octal flash and 16MB of PSRAM, a 1200x1600
+                Spectra 6 panel, a LiPo charger and an SD card (SDIO).
+
         config BOARD_DRIVER_PICPAK
             bool "PicPak (4.2\" black, white, yellow and red, ESP32-C3)"
             select EP_DRIVER_HX8717
@@ -199,6 +208,7 @@ menu "Board Configuration"
     config USE_INTERNAL_FLASH_STORAGE
         bool "Use internal flash as storage (LittleFS)"
         default y if BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_STICKY
+        default y if BOARD_DRIVER_WAVESHARE_EPAPER_133E6
         default y if BOARD_DRIVER_BLOOMIN8_133_GEN1 || BOARD_DRIVER_BLOOMIN8_133_GEN2
         default y if BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE02 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE03 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE04 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_EE05 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1001 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1002 || BOARD_DRIVER_SEEEDSTUDIO_RETERMINAL_E1004 || BOARD_DRIVER_GENERIC_ESP32S3 || BOARD_DRIVER_SEEEDSTUDIO_XIAO_ESP32C5
         default n

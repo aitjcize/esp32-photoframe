@@ -12,6 +12,7 @@ const E1002 = "seeedstudio_reterminal_e1002";
 const STICKY = "seeedstudio_reterminal_sticky";
 const EE = (n) => `seeedstudio_xiao_ee0${n}`;
 const PAINTER = "waveshare_photopainter_73";
+const WS133 = "waveshare_epaper_133e6";
 const M5PAPER = "m5stack_m5paper_v11";
 const CANVAS = "bloomin8_133_gen2";
 const E1004 = "seeedstudio_reterminal_e1004";
@@ -35,6 +36,8 @@ describe("searchVendors", () => {
     ["photo painter", [PAINTER]],
     ["PhotoPainter waveshare", [PAINTER]],
     ["esp32-s3-photopainter", [PAINTER]],
+    ["ESP32-S3-ePaper-13.3E6", [WS133]],
+    ["waveshare 13.3", [WS133]],
     ["m5 paper", [M5PAPER]],
     ["Bloomin 8", [CANVAS]],
     ["blooming8", [CANVAS]],
@@ -53,7 +56,12 @@ describe("searchVendors", () => {
   });
 
   it("finds a maker's frames, and the builds that use its parts", () => {
-    expect(find("waveshare")).toEqual([PAINTER, "generic_esp32s3", "seeedstudio_xiao_esp32c5"]);
+    expect(find("waveshare")).toEqual([
+      PAINTER,
+      WS133,
+      "generic_esp32s3",
+      "seeedstudio_xiao_esp32c5",
+    ]);
     expect(find("seed studio")).toEqual(find("Seeed Studio"));
     expect(find("m5stack")).toEqual([M5PAPER]);
   });
@@ -69,7 +77,7 @@ describe("searchVendors", () => {
     "13.3in",
     "13.3",
   ])("finds the 13.3-inch screens by %j", (query) => {
-    expect(find(query)).toEqual([E1004, EE(2), CANVAS]);
+    expect(find(query)).toEqual([WS133, E1004, EE(2), CANVAS]);
   });
 
   it("doesn't take other numbers for a screen size", () => {
@@ -89,7 +97,7 @@ describe("searchVendors", () => {
   });
 
   it("finds a resolution either way round", () => {
-    const expected = [E1004, EE(2), CANVAS];
+    const expected = [WS133, E1004, EE(2), CANVAS];
     for (const query of ["1200x1600", "1600 x 1200", "1200 × 1600", "1200 1600", "1200 x"]) {
       expect(find(query), query).toEqual(expected);
     }

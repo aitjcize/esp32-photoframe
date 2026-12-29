@@ -28,6 +28,8 @@ set(PRIV_REQS
 
 if(CONFIG_BOARD_DRIVER_WAVESHARE_PHOTOPAINTER_73)
     list(APPEND SRCS "src/driver_waveshare_photopainter_73.c")
+elseif(CONFIG_BOARD_DRIVER_WAVESHARE_EPAPER_133E6)
+    list(APPEND SRCS "src/driver_waveshare_epaper_133e6.c")
 elseif(CONFIG_BOARD_DRIVER_BLOOMIN8_133_GEN1)
     list(APPEND SRCS "src/driver_bloomin8_133_gen1.c")
 elseif(CONFIG_BOARD_DRIVER_BLOOMIN8_133_GEN2)

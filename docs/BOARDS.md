@@ -8,6 +8,7 @@ is in the [README](../README.md#supported-hardware).
 | Board | Temperature / humidity | Real-time clock | Battery monitoring |
 |-------|------------------------|-----------------|--------------------|
 | Waveshare PhotoPainter | SHTC3 | PCF85063 | AXP2101 PMIC |
+| Waveshare ESP32-S3-ePaper-13.3E6 | — | — | ADC, ETA6098 charger |
 | Seeed Studio XIAO EE02 / EE04 / EE05 | — | — | ADC |
 | Seeed Studio XIAO EE03 | SHT40 | — | ADC |
 | Seeed Studio reTerminal E1001 / E1002 / E1003 / E1004 | SHT40 | PCF8563 | ADC, SY6974B charger |
@@ -69,12 +70,34 @@ A factory reset keeps the choice.
 ## Storage
 
 Every board except the Waveshare PhotoPainter and the M5Paper keeps photos in
-its internal flash. On the reTerminal and the Bloomin8 Gen 2 an inserted SD card takes priority, with
-internal flash as the fallback. The PhotoPainter and the M5Paper use their whole
+its internal flash. On the reTerminal, the Waveshare 13.3E6 and the Bloomin8
+Gen 2 an inserted SD card takes priority, with internal flash as the fallback. The PhotoPainter and the M5Paper use their whole
 16 MB flash for the two firmware slots, so they store photos on their SD card.
 The XIAO ESP32-C5 has 8 MB of flash, which leaves about 2.9 MB for photos.
 The OpenPaper 7 keeps them in a separate 16 MB flash chip.
 The PicPak has 32 MB of flash, of which the firmware uses 16.
+
+## Waveshare ESP32-S3-ePaper-13.3E6
+
+Waveshare's [13.3" kit](https://www.waveshare.com/esp32-s3-epaper-13.3e6.htm):
+a driver board with a bare Spectra 6 panel, without a case or a battery. Support
+was built from Waveshare's
+[schematic and examples](https://github.com/waveshareteam/ESP32-S3-ePaper-13.3E6)
+and hasn't been tried on the board yet. If you have one, please
+[open an issue](https://github.com/aitjcize/esp32-photoframe/issues) with what
+you see.
+
+- **SPI switches**: leave both BS switches at 0 (4-wire SPI), as Waveshare's
+  examples need them.
+- **Button**: BOOT wakes the frame. While it is awake, hold BOOT for 5 seconds
+  to set up WiFi again. RESET restarts it.
+- **Battery**: check that the + and - of your cell's plug match the marks on the
+  board. The board charges it at 0.2 A, so a large cell takes a long time.
+- **Battery life**: expect less than from other frames. The board's main power
+  converter is wired to run at full power while the frame sleeps, and the
+  firmware can't change that.
+- **Clock**: from the network. The board has none that runs without the ESP32.
+- **Speaker and microphones** aren't used.
 
 ## Seeed Studio reTerminal Sticky
 
@@ -416,9 +439,11 @@ the physical Wake button to recover.
     E1002 boards older than V1.2** (with the ETA6003 charger), can only detect
     a USB connection to a **computer**. A charger or power bank does not keep
     them awake.
+  - The **Waveshare 13.3E6** detects a computer, and any charger while the battery
+    is charging. Once the battery is full, a charger does not keep it awake.
   - The **M5Paper** cannot detect USB power at all.
 
-  **Workaround** (for the last two groups): to keep the frame reachable on a
+  **Workaround** (for the last three groups): to keep the frame reachable on a
   charger, turn off deep sleep in **Settings > Power**.
 - **M5Paper Clear button**: the original ESP32 can only tell two buttons apart
   when waking from deep sleep, so the right-hand **Clear** button works only

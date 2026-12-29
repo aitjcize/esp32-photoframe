@@ -222,6 +222,7 @@ class DefaultOrientation(unittest.TestCase):
                 "bloomin8_133_gen2",
                 "seeedstudio_xiao_ee02",
                 "seeedstudio_reterminal_e1004",
+                "waveshare_epaper_133e6",
             },
         )
 
@@ -255,6 +256,14 @@ class CiBoards(unittest.TestCase):
         self.assertEqual(boards.board_flash_args(board), ("esp32c6", "0x0"))
         self.assertEqual(boards.board_chip_family(board), "ESP32-C6")
         self.assertEqual(self.listed("esp32c6"), [board])
+
+    def test_waveshare_133e6_is_released(self):
+        board = "waveshare_epaper_133e6"
+        self.assertEqual(boards.BOARD_DIMENSIONS[board], (1200, 1600))
+        self.assertEqual(boards.BOARD_DISPLAY_TYPE[board], "spectra6")
+        self.assertEqual(boards.board_flash_size(board), "32MB")
+        self.assertEqual(boards.board_flash_args(board), ("esp32s3", "0x0"))
+        self.assertIn(board, self.listed("esp32s3"))
 
     def test_picpak_is_released_for_the_esp32c3(self):
         board = "picpak"
