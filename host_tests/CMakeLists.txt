@@ -313,6 +313,8 @@ target_link_libraries(
   m
 )
 
+target_compile_definitions(image_pipeline_test PRIVATE CONFIG_SPIRAM=1)
+
 gtest_discover_tests(image_pipeline_test)
 
 # .current.* / thumbnail lifecycle tests for the shared display flow.
@@ -337,6 +339,7 @@ target_compile_definitions(
   display_flow_test
   PRIVATE
   FS_MOUNT_POINT="pf_storage"
+  CONFIG_SPIRAM=1
 )
 
 target_include_directories(
@@ -749,6 +752,17 @@ firmware_test(
 firmware_test(
   image_formats_test
   SOURCES test_image_formats.cpp ../main/image_processor.c ../main/display_type.c
+          ../main/jpeg_header.c
+          stubs/esp_stubs.c stubs/fake_display_manager.c stubs/fake_config_manager.c
+          stubs/fake_processing_settings.c
+  DEFINES CONFIG_SPIRAM=1
+  LIBS PNG::PNG m
+)
+
+# The same code built for a board without PSRAM, which leaves the converter out
+firmware_test(
+  image_no_psram_test
+  SOURCES test_image_no_psram.cpp ../main/image_processor.c ../main/display_type.c
           ../main/jpeg_header.c
           stubs/esp_stubs.c stubs/fake_display_manager.c stubs/fake_config_manager.c
           stubs/fake_processing_settings.c

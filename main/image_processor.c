@@ -41,7 +41,12 @@ const char *image_processor_get_last_error(void)
 
 bool image_processor_can_convert(void)
 {
+#if CONFIG_SPIRAM
     return heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+#else
+    // Known at build time, so the compiler leaves the converter out
+    return false;
+#endif
 }
 
 static esp_err_t refuse_conversion(void)
