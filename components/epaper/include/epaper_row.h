@@ -47,3 +47,10 @@ void epaper_row_gray4_planes(uint8_t *old_plane, uint8_t *new_plane, const uint8
 // 8 or more, 8 pixels per byte with the first pixel in the top bit. With
 // mirror set, the row is taken right to left. dst takes width / 8 bytes.
 void epaper_row_bw_plane(uint8_t *dst, const uint8_t *src, size_t width, bool mirror);
+
+// One row of `width` pixels (a multiple of 4) for a panel in black, white,
+// yellow and red: 2 bits per pixel, 4 pixels per byte with the first in the top
+// bits, numbered as the inks 0..3. The inks it lacks, blue (5) and green (6),
+// become black and unknown values white. With mirror set, the row is taken
+// right to left. dst takes width / 4 bytes.
+void epaper_row_bwry(uint8_t *dst, const uint8_t *src, size_t width, bool mirror);

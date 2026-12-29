@@ -470,6 +470,29 @@ TEST_F(ColorPaletteTest, ColorPanelJsonListsTheSixColors)
     cJSON_Delete(json);
 }
 
+// PicPak: blue and green stay equal to black, so no client ever picks them
+TEST_F(ColorPaletteTest, FourColorPanelReportsBlueAndGreenAsBlack)
+{
+    test_board_display_type = "bwry";
+    color_palette_t p;
+    color_palette_get_defaults(&p);
+    EXPECT_TRUE(SameColor(p.red, {164, 63, 55}));
+    EXPECT_TRUE(SameColor(p.blue, p.black));
+    EXPECT_TRUE(SameColor(p.green, p.black));
+
+    cJSON *json = Parse(R"({"black": {"r": 30}, "blue": {"b": 200}, "green": {"g": 200}})");
+    color_palette_from_json(json, &p);
+    cJSON_Delete(json);
+    EXPECT_TRUE(SameColor(p.black, {30, 20, 18}));
+    EXPECT_TRUE(SameColor(p.blue, p.black));
+    EXPECT_TRUE(SameColor(p.green, p.black));
+
+    p.blue = {5, 64, 158};  // as an earlier 6-color palette left it
+    ASSERT_EQ(color_palette_save(&p), ESP_OK);
+    ASSERT_EQ(color_palette_load(&p), ESP_OK);
+    EXPECT_TRUE(SameColor(p.blue, p.black));
+}
+
 TEST_F(ColorPaletteTest, GrayscalePanelJsonReportsLuminanceCalibration)
 {
     for (const char *type : {"gc16", "gc4"}) {

@@ -79,3 +79,22 @@ void epaper_row_bw_plane(uint8_t *dst, const uint8_t *src, size_t width, bool mi
         dst[i] = bits;
     }
 }
+
+void epaper_row_bwry(uint8_t *dst, const uint8_t *src, size_t width, bool mirror)
+{
+    for (size_t i = 0; i < width / 4; i++) {
+        uint8_t packed = 0;
+        for (size_t n = 0; n < 4; n++) {
+            size_t x = i * 4 + n;
+            if (mirror) {
+                x = width - 1 - x;
+            }
+            uint8_t ink = (x % 2 == 0) ? (src[x / 2] >> 4) : (src[x / 2] & 0x0F);
+            if (ink > 3) {
+                ink = (ink == 5 || ink == 6) ? 0 : 1;
+            }
+            packed = (uint8_t) ((packed << 2) | ink);
+        }
+        dst[i] = packed;
+    }
+}

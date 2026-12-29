@@ -673,6 +673,7 @@ firmware_test(
           ../components/epaper_driver_ssd1677/src/driver_ssd1677.c
           ../components/epaper_driver_uc8179/src/driver_uc8179.c
           ../components/epaper_driver_it8951/src/driver_it8951.c
+          ../components/epaper_driver_hx8717/src/driver_hx8717.c
 )
 
 # The panel remembered across boots and factory resets

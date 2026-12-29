@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { grayLevelsOf, isGrayDisplayType } from "./displayType";
+import { grayLevelsOf, inksOf, isGrayDisplayType, withoutMissingInks } from "./displayType";
 
 describe("display types", () => {
   it("counts the gray levels of a grayscale panel", () => {
@@ -16,5 +16,24 @@ describe("display types", () => {
     expect(isGrayDisplayType("spectra6")).toBe(false);
     // "gc" alone is no panel
     expect(isGrayDisplayType("gc")).toBe(false);
+  });
+
+  it("knows the panels without blue and green, and keeps those black", () => {
+    expect(inksOf("spectra6")).toHaveLength(6);
+    expect(inksOf(undefined)).toHaveLength(6);
+    expect(inksOf("bwry")).toEqual(["black", "white", "yellow", "red"]);
+    const palette = {
+      black: { r: 1, g: 2, b: 3 },
+      red: { r: 200, g: 0, b: 0 },
+      blue: { r: 0, g: 0, b: 200 },
+      green: { r: 0, g: 200, b: 0 },
+      gamma: 1.4,
+    };
+    expect(withoutMissingInks(palette, "spectra6")).toEqual(palette);
+    expect(withoutMissingInks(palette, "bwry")).toEqual({
+      ...palette,
+      blue: palette.black,
+      green: palette.black,
+    });
   });
 });

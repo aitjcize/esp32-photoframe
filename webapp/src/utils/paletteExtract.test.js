@@ -72,6 +72,15 @@ describe("validateExtractedColors", () => {
     expect(result.message).toMatch(/^Color validation failed:/);
   });
 
+  it("doesn't ask for inks the panel lacks", () => {
+    const { black } = DEFAULT_PALETTE;
+    const palette = { ...DEFAULT_PALETTE, blue: black, green: black };
+    expect(validateExtractedColors(palette).valid).toBe(false);
+    expect(validateExtractedColors(palette, ["black", "white", "yellow", "red"])).toEqual({
+      valid: true,
+    });
+  });
+
   it("lists every problem at once", () => {
     const result = validateExtractedColors({
       ...DEFAULT_PALETTE,

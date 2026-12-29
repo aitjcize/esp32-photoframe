@@ -69,7 +69,7 @@ void epaper_select(const epaper_panel_t *panel);
 // The selected panel, or NULL before epaper_select()
 const epaper_panel_t *epaper_get_panel(void);
 
-// The selected panel's color model ("spectra6", "gc16", "gc4", "bw")
+// The selected panel's color model ("spectra6", "gc16", "gc4", "bw", "bwry")
 const char *epaper_get_display_type(void);
 
 // Initialize the selected panel's controller

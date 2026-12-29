@@ -1,4 +1,4 @@
-// The ED2208-GCA, UC8179, SSD1677 and IT8951 drivers over a fake SPI bus and BUSY pin:
+// The ED2208-GCA, UC8179, HX8717, SSD1677 and IT8951 drivers over a fake SPI bus and BUSY pin:
 // a panel that stops answering is never refreshed, and the failure is reported
 #include <gtest/gtest.h>
 
@@ -241,7 +241,7 @@ class SpiPanel : public testing::TestWithParam<const epaper_panel_t *>
 
 INSTANTIATE_TEST_SUITE_P(Drivers, SpiPanel,
                          testing::Values(&epaper_panel_7in3_spectra6, &epaper_panel_7in5_gray4,
-                                         &epaper_panel_7in5_bw),
+                                         &epaper_panel_7in5_bw, &epaper_panel_4in2_bwry),
                          [](const auto &info) { return std::string(info.param->id); });
 
 TEST_P(SpiPanel, RefreshesOnceAndReportsIt)
@@ -320,6 +320,50 @@ TEST(StreamedFrame, FlipsTheScanForThatFrameOnly)
     EXPECT_TRUE(epaper_stream_end(true));
     ASSERT_EQ(panel_settings.size(), 4u);
     EXPECT_EQ(panel_settings[0], panel_settings[2] ^ 0x0C);
+}
+
+// PicPak
+TEST(FourColorPanel, TakesTwoBitsPerPixelAndItsOwnWindow)
+{
+    // black, white, yellow, red, then blue, green, unused and gray
+    const uint8_t src[] = {0x01, 0x23, 0x56, 0x4F};
+    std::vector<uint8_t> frame(400 / 2 * 300);
+    for (size_t i = 0; i < frame.size(); i++) {
+        frame[i] = src[i % 4];
+    }
+    Init(&epaper_panel_4in2_bwry);
+    ASSERT_TRUE(epaper_display(frame.data()));
+    ASSERT_EQ(pixels.size(), 30000u);
+    for (size_t i = 0; i < pixels.size(); i += 2) {
+        ASSERT_EQ(pixels[i], 0x1B);
+        ASSERT_EQ(pixels[i + 1], 0x05);
+    }
+    auto window = std::find(commands.begin(), commands.end(), 0x83);
+    ASSERT_NE(window, commands.end());
+    EXPECT_EQ(*(window + 1), 0x10);
+    EXPECT_EQ(epaper_get_width() * epaper_get_height(), 400 * 300);
+
+    auto whole = pixels;
+    pixels.clear();
+    ASSERT_TRUE(epaper_stream_begin(true));
+    for (int y = 0; y < 300; y++) {
+        epaper_stream_write(&frame[y * 200], 200);
+    }
+    EXPECT_TRUE(epaper_stream_end(true));
+    EXPECT_EQ(pixels, whole);
+    ASSERT_EQ(panel_settings.size(), 4u);
+    EXPECT_EQ(panel_settings[0], panel_settings[2] ^ 0x0C);
+}
+
+// BUSY stays low in its deep sleep: waiting for it would keep the frame awake
+TEST(FourColorPanel, GoesToSleepWithoutWaiting)
+{
+    Init(&epaper_panel_4in2_bwry);
+    stuck_on = 0x07;
+    int64_t before = test_esp_timer_now_us;
+    epaper_enter_deepsleep();
+    EXPECT_EQ(commands, std::vector<int>{0x07});
+    EXPECT_EQ(test_esp_timer_now_us, before);
 }
 
 TEST(StreamedFrame, AbandonedLeavesThePictureAndSleeps)

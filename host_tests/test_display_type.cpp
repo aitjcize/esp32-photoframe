@@ -25,6 +25,15 @@ TEST(DisplayType, GrayPanelsHoldIntensities)
     EXPECT_FALSE(display_type_is_gray("gc"));
 }
 
+TEST(DisplayType, OnlySpectraHasBlueAndGreen)
+{
+    EXPECT_TRUE(display_type_has_blue_green("spectra6"));
+    EXPECT_FALSE(display_type_has_blue_green("bwry"));
+    EXPECT_FALSE(display_type_is_gray("bwry"));
+    EXPECT_EQ(display_type_gray_step("bwry"), 1);
+    EXPECT_FALSE(display_type_has_blue_green("bw"));
+}
+
 TEST(DisplayType, GrayStepReachesWhiteFromBlack)
 {
     EXPECT_EQ(display_type_gray_step("gc16"), 1);

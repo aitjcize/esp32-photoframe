@@ -46,7 +46,8 @@ struct epaper_panel {
     // panels (the model on the ribbon, the connector)
     const char *label;
     // The color model the server and the web UI dither for: "spectra6",
-    // "gc16" (16 grays), "gc4" (4 grays) or "bw" (black and white)
+    // "gc16" (16 grays), "gc4" (4 grays), "bw" (black and white) or "bwry"
+    // (black, white, red and yellow)
     const char *display_type;
     // The connector it takes on a board with more than one ("24-pin",
     // "50-pin"), or NULL
@@ -67,6 +68,7 @@ struct epaper_panel {
 extern const epaper_panel_t epaper_panel_7in3_spectra6;   // ED2208-GCA
 extern const epaper_panel_t epaper_panel_7in09_spectra6;  // GDEB0709E01
 extern const epaper_panel_t epaper_panel_13in3_spectra6;  // ED2208-NCA
+extern const epaper_panel_t epaper_panel_4in2_bwry;       // HX8717
 extern const epaper_panel_t epaper_panel_3in97_gray4;     // SSD1677 / SSD2677
 extern const epaper_panel_t epaper_panel_4in26_bw;        // SSD1677
 extern const epaper_panel_t epaper_panel_7in5_gray4;      // UC8179

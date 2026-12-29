@@ -1,0 +1,5 @@
+config EP_DRIVER_HX8717
+    bool "HX8717 (4.2\" 400x300, black, white, yellow and red)"
+    help
+        Driver for 4.2 inch 400x300 four-color panels of Good Display's
+        GDEY0420F51 family (PicPak).

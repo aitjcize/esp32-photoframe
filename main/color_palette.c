@@ -13,6 +13,16 @@
 static const char *TAG = "color_palette";
 static const char *NVS_KEY_PALETTE = "palette";
 
+// Clients pick the nearest color, the first of equals: a missing ink that looks
+// like black is never picked
+static void pin_missing_inks(color_palette_t *palette)
+{
+    if (!display_type_is_gray(BOARD_HAL_DISPLAY_TYPE) &&
+        !display_type_has_blue_green(BOARD_HAL_DISPLAY_TYPE)) {
+        palette->blue = palette->green = palette->black;
+    }
+}
+
 void color_palette_get_defaults(color_palette_t *palette)
 {
     palette->black = (color_rgb_t){2, 2, 2};
@@ -25,6 +35,14 @@ void color_palette_get_defaults(color_palette_t *palette)
     palette->gray_black_y = 0.009f;
     palette->gray_white_y = 0.65f;
     palette->gray_gamma = 1.42f;
+    if (strcmp(BOARD_HAL_DISPLAY_TYPE, "bwry") == 0) {
+        // Measured on the PicPak
+        palette->black = (color_rgb_t){18, 20, 18};
+        palette->white = (color_rgb_t){205, 206, 198};
+        palette->yellow = (color_rgb_t){202, 174, 62};
+        palette->red = (color_rgb_t){164, 63, 55};
+    }
+    pin_missing_inks(palette);
 }
 
 esp_err_t color_palette_init(void)
@@ -83,6 +101,7 @@ esp_err_t color_palette_load(color_palette_t *palette)
         color_palette_get_defaults(palette);
     } else {
         ESP_LOGI(TAG, "Color palette loaded from NVS");
+        pin_missing_inks(palette);
     }
 
     return ESP_OK;
@@ -123,6 +142,7 @@ void color_palette_from_json(cJSON *json, color_palette_t *palette)
         palette->gray_white_y = (float) item->valuedouble;
     if ((item = cJSON_GetObjectItem(json, "gamma")) && cJSON_IsNumber(item))
         palette->gray_gamma = (float) item->valuedouble;
+    pin_missing_inks(palette);
 }
 
 static cJSON *color_to_json(const color_rgb_t *color)

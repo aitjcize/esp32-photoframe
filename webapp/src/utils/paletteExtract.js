@@ -1,4 +1,4 @@
-// Reading the six Spectra 6 colours off a photo of the calibration pattern
+// Reading the panel's colours off a photo of the calibration pattern
 // (PaletteCalibration.vue).
 import { rgbToLab } from "@aitjcize/epaper-image-convert";
 
@@ -31,7 +31,8 @@ export function labToRgb(L, a, b) {
   return [r, g, bOut];
 }
 
-export function validateExtractedColors(palette) {
+// `inks` are those the panel has; blue and green are missing on some
+export function validateExtractedColors(palette, inks = Object.keys(palette)) {
   const expectations = {
     black: { maxBrightness: 70, name: "Black" },
     white: { minBrightness: 150, name: "White" },
@@ -64,11 +65,11 @@ export function validateExtractedColors(palette) {
     errors.push(`Red is not red enough. Check lighting conditions.`);
   }
 
-  if (palette.blue.b < expectations.blue.minB) {
+  if (inks.includes("blue") && palette.blue.b < expectations.blue.minB) {
     errors.push(`Blue is not blue enough. Check lighting conditions.`);
   }
 
-  if (palette.green.g < expectations.green.minG) {
+  if (inks.includes("green") && palette.green.g < expectations.green.minG) {
     errors.push(`Green is not green enough. Check lighting conditions.`);
   }
 

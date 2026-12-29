@@ -142,7 +142,8 @@ Get device system information.
 
 `width`, `height` and `display_type` are those of the panel the board drives.
 `display_type` is the color model the picture is dithered for: `spectra6`
-(6 inks), `gc16`, `gc4` or `bw` (16, 4 or 2 gray levels). `panels` lists the
+(6 inks), `bwry` (black, white, red and yellow), `gc16`, `gc4` or `bw` (16, 4
+or 2 gray levels). `panels` lists the
 panels the board can drive, its default first, and `panel` is the `id` of the
 one it drives. A board built around one panel lists just that; a driver board
 that takes several (the XIAO EE02, EE03, EE04 and EE05) lets the owner choose with

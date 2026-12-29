@@ -1,9 +1,11 @@
 <script setup>
-import { ref, watch } from "vue";
-import { useSettingsStore } from "../stores";
+import { computed, ref, watch } from "vue";
+import { useAppStore, useSettingsStore } from "../stores";
 import { getCanvasContext } from "@aitjcize/epaper-image-convert";
+import { inksOf, withoutMissingInks } from "../utils/displayType";
 import { extractColorBoxes, validateExtractedColors } from "../utils/paletteExtract";
 
+const appStore = useAppStore();
 const settingsStore = useSettingsStore();
 
 const API_BASE = "";
@@ -18,7 +20,9 @@ const calibrationCanvas = ref(null);
 const hasUploadedPhoto = ref(false);
 const showResetDialog = ref(false);
 
-const colorNames = ["black", "white", "yellow", "red", "blue", "green"];
+const displayType = computed(() => appStore.systemInfo.display_type);
+const colorNames = computed(() => inksOf(displayType.value));
+const withoutMissing = (palette) => withoutMissingInks(palette, displayType.value);
 
 // Store original palette to restore on cancel
 let originalPalette = null;
@@ -30,9 +34,16 @@ watch(
   ([newPalette, step]) => {
     if (newPalette && step === 4) {
       // Update settingsStore.palette to trigger preview update
-      Object.assign(settingsStore.palette, newPalette);
+      Object.assign(settingsStore.palette, withoutMissing(newPalette));
     }
   },
+  { deep: true }
+);
+
+// Editing black moves the inks the panel lacks along with it
+watch(
+  () => settingsStore.palette.black,
+  () => Object.assign(settingsStore.palette, withoutMissing(settingsStore.palette)),
   { deep: true }
 );
 
@@ -121,7 +132,7 @@ async function onPhotoSelected(event) {
     const palette = extractColorBoxes(ctx, img.width, img.height);
 
     if (palette) {
-      const validation = validateExtractedColors(palette);
+      const validation = validateExtractedColors(palette, colorNames.value);
       if (!validation.valid) {
         throw new Error(validation.message);
       }
@@ -172,7 +183,7 @@ async function saveCalibration() {
     const response = await fetch(`${API_BASE}/api/settings/palette`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(measuredPalette.value),
+      body: JSON.stringify(withoutMissing(measuredPalette.value)),
     });
 
     if (response.ok) {
@@ -180,7 +191,7 @@ async function saveCalibration() {
       statusType.value = "success";
 
       // Update store palette (already updated via watcher, but ensure it's set)
-      Object.assign(settingsStore.palette, measuredPalette.value);
+      Object.assign(settingsStore.palette, withoutMissing(measuredPalette.value));
 
       // Clear original palette since we're saving the new one
       originalPalette = null;
@@ -231,6 +242,7 @@ async function confirmResetPalette() {
 
 async function savePalette() {
   loading.value = true;
+  Object.assign(settingsStore.palette, withoutMissing(settingsStore.palette));
   statusMessage.value = "Saving palette...";
   statusType.value = "info";
 
@@ -272,8 +284,8 @@ async function savePalette() {
     </v-dialog>
 
     <v-alert type="info" variant="tonal" class="mb-4">
-      Calibrate the measured color palette for your specific E6 display batch. This improves color
-      accuracy during image processing.
+      Calibrate the color palette for your own panel, since they differ from batch to batch. This
+      improves color accuracy during image processing.
     </v-alert>
 
     <!-- Current Palette Display -->
@@ -355,6 +367,9 @@ async function savePalette() {
           <p class="mb-4">
             Click the button below to display the calibration pattern on your frame. The pattern
             shows 6 color boxes.
+            <template v-if="colorNames.length < 6">
+              Two of them are black, because your panel has no blue and green.
+            </template>
           </p>
 
           <v-alert v-if="statusMessage" :type="statusType" variant="tonal" class="mb-4">

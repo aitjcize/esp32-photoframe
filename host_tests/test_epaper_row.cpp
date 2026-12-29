@@ -213,3 +213,17 @@ TEST(EpaperRow, BwPlaneFullRow)
         EXPECT_EQ(white(mirrored, 799 - x), want) << "x " << x;
     }
 }
+
+TEST(EpaperRow, BwryPacksFourPixelsAndDropsTheMissingInks)
+{
+    // black, white, yellow, red, then blue and green as black, unknown as white
+    Row row = {0x01, 0x23, 0x56, 0x4F};
+    uint8_t out[2] = {};
+    epaper_row_bwry(out, row.data(), 8, false);
+    EXPECT_EQ(out[0], 0b00011011);
+    EXPECT_EQ(out[1], 0b00000101);
+
+    epaper_row_bwry(out, row.data(), 8, true);
+    EXPECT_EQ(out[0], 0b01010000);
+    EXPECT_EQ(out[1], 0b11100100);
+}

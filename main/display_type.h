@@ -5,8 +5,8 @@
 #include <stdint.h>
 
 // The panel color models (epaper_panel_t.display_type): "spectra6" (6 inks),
-// "gc16", "gc4" and "bw" (16, 4 and 2 gray levels). Free of ESP-IDF headers so
-// they are host-tested.
+// "bwry" (black, white, red and yellow of those), "gc16", "gc4" and "bw" (16, 4
+// and 2 gray levels). Free of ESP-IDF headers so they are host-tested.
 
 // How many gray levels a grayscale panel shows, or 0 for a color one
 int display_type_gray_levels(const char *type);
@@ -14,6 +14,9 @@ int display_type_gray_levels(const char *type);
 // Whether the panel shows grays rather than inks: its frame buffer holds
 // intensities (0 = black .. 15 = white), not ink indices
 bool display_type_is_gray(const char *type);
+
+// Whether a color panel has blue and green ink ("spectra6") or not ("bwry")
+bool display_type_has_blue_green(const char *type);
 
 // The spacing between the frame-buffer levels a grayscale panel shows: 1 on
 // "gc16", 5 on "gc4" (0, 5, 10, 15), 15 on "bw" (0, 15); 1 for a color panel

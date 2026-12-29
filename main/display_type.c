@@ -24,6 +24,11 @@ bool display_type_is_gray(const char *type)
     return display_type_gray_levels(type) > 0;
 }
 
+bool display_type_has_blue_green(const char *type)
+{
+    return !display_type_is_gray(type) && !(type && strcmp(type, "bwry") == 0);
+}
+
 int display_type_gray_step(const char *type)
 {
     int levels = display_type_gray_levels(type);

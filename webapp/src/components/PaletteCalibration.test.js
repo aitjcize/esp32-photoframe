@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PaletteCalibration from "./PaletteCalibration.vue";
-import { useSettingsStore } from "../stores";
+import { useAppStore, useSettingsStore } from "../stores";
 import { fakeFetch, jsonResponse, textResponse } from "../test/fakeFetch.js";
 import { installFakeCanvas } from "../test/canvas.js";
 import { mountApp } from "../test/mount.js";
@@ -105,6 +105,26 @@ describe("PaletteCalibration", () => {
     expect(heading(wrapper)).toBe("Current palette");
   });
 
+  it("leaves out blue and green on a panel without them, and saves them as black", async () => {
+    const { wrapper, fetch, store } = await mounted({
+      "POST /api/settings/palette": { success: true },
+    });
+    useAppStore().systemInfo = { display_type: "bwry" };
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.findAll(".color-swatch")).toHaveLength(4);
+    await click(wrapper, "Start calibration");
+    expect(wrapper.text()).toContain("Two of them are black");
+    await click(wrapper, "Skip (already displayed)");
+    await click(wrapper, "Continue to upload");
+    await uploadPhoto(wrapper);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(wrapper.findAll(".color-swatch")).toHaveLength(4);
+    await click(wrapper, "Save calibration");
+    const saved = { ...MEASURED, blue: MEASURED.black, green: MEASURED.black };
+    expect(fetch.to("POST /api/settings/palette")[0].body).toEqual(saved);
+    expect(store.palette).toMatchObject(saved);
+  });
+
   it("cancelling after review puts the previous palette back", async () => {
     const { wrapper, store } = await mounted();
     const before = JSON.parse(JSON.stringify(store.palette));
@@ -143,6 +163,17 @@ describe("PaletteCalibration", () => {
     await click(wrapper, "Display calibration pattern");
     expect(wrapper.text()).toContain(message);
     expect(heading(wrapper)).toBe("Step 1: Display calibration image");
+  });
+
+  it("keeps the inks a four-color panel lacks black while black is edited", async () => {
+    const { store } = await mounted();
+    useAppStore().systemInfo = { display_type: "bwry" };
+    const red = { ...store.palette.red };
+    store.palette.black.r = 33;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.palette.blue).toEqual(store.palette.black);
+    expect(store.palette.green.r).toBe(33);
+    expect(store.palette.red).toEqual(red);
   });
 
   it("resets to the frame's defaults after confirming", async () => {
