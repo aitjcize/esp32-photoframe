@@ -769,6 +769,17 @@ firmware_test(
   LIBS PNG::PNG m
 )
 
+# The BMP reader, whose input is any file in an album
+firmware_test(
+  bmp_reader_test
+  SOURCES test_bmp_reader.cpp ../components/epaper_src/GUI_BMPfile.c
+          ../components/epaper_src/GUI_Paint.c
+  LIBS m
+)
+target_include_directories(
+  bmp_reader_test PRIVATE ../components/epaper_src ../components/epaper_src/Fonts
+)
+
 # Frames sent row by row on boards without PSRAM
 firmware_test(
   frame_stream_test
