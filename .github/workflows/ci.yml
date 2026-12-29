@@ -7,6 +7,9 @@ on:
     branches: [ dev ]
   workflow_call:
 
+permissions:
+  contents: read
+
 jobs:
   format-check:
     name: Code Formatting Check

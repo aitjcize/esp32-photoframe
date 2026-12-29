@@ -12,6 +12,9 @@ on:
       - 'process-cli/**'
       - '.github/workflows/process-cli.yml'
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Tests and coverage
