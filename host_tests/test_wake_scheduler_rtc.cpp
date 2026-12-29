@@ -80,6 +80,10 @@ TEST(RtcWake, ReportsWhatEndedTheSleep)
     s_causes = 1 << ESP_SLEEP_WAKEUP_EXT1;
     EXPECT_FALSE(rtc.cause().timer);
     EXPECT_TRUE(rtc.cause().ext1);
+    s_causes = 1 << ESP_SLEEP_WAKEUP_GPIO;  // the ESP32-C3's pins
+    EXPECT_FALSE(rtc.cause().timer);
+    EXPECT_TRUE(rtc.cause().ext1);
     s_causes = 0;
     EXPECT_FALSE(rtc.cause().timer);
+    EXPECT_FALSE(rtc.cause().ext1);
 }

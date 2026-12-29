@@ -330,7 +330,11 @@ esp_err_t power_manager_init(void)
     wake_state_t *state = scheduler->state();
     ext1_wakeup_pin_mask = 0;
     if (!cause.timer && !cause.key && cause.ext1) {
+#if SOC_PM_SUPPORT_EXT1_WAKEUP
         ext1_wakeup_pin_mask = esp_sleep_get_ext1_wakeup_status();
+#else
+        ext1_wakeup_pin_mask = esp_sleep_get_gpio_wakeup_status();
+#endif
     }
     wakeup_source =
         wake_policy_source(cause.timer, cause.key, cause.ext1, ext1_wakeup_pin_mask,
@@ -426,9 +430,11 @@ esp_err_t power_manager_init(void)
         gpio_config(&io_conf);
 
         // Keep the pins from floating in deep sleep, which causes false EXT1 wakes
+#ifndef BOARD_HAL_WAKEUP_KEY_ON_BATTERY_ADC
         if (BOARD_HAL_WAKEUP_KEY != GPIO_NUM_NC) {
             gpio_hold_en(BOARD_HAL_WAKEUP_KEY);
         }
+#endif
         if (BOARD_HAL_ROTATE_KEY != GPIO_NUM_NC) {
             gpio_hold_en(BOARD_HAL_ROTATE_KEY);
         }
@@ -527,7 +533,12 @@ static void arm_wake_sources(void)
     arm_bt_wake(&wakeup_mask);
 #endif
     if (wakeup_mask != 0) {
+#if SOC_PM_SUPPORT_EXT1_WAKEUP
         esp_sleep_enable_ext1_wakeup(wakeup_mask, EXT1_WAKEUP_MODE);
+#else
+        // The ESP32-C3's stand-in for EXT1, for GPIO0-5
+        esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(wakeup_mask, ESP_GPIO_WAKEUP_GPIO_LOW);
+#endif
     }
 }
 

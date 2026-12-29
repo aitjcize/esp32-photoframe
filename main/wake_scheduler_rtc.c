@@ -46,7 +46,8 @@ static wake_cause_t rtc_cause(void)
     return (wake_cause_t){
         .timer = causes & (1 << ESP_SLEEP_WAKEUP_TIMER),
         .key = causes & (1 << ESP_SLEEP_WAKEUP_EXT0),
-        .ext1 = causes & (1 << ESP_SLEEP_WAKEUP_EXT1),
+        // The ESP32-C3 has no EXT1; its GPIO wake takes the same pin mask
+        .ext1 = causes & ((1 << ESP_SLEEP_WAKEUP_EXT1) | (1 << ESP_SLEEP_WAKEUP_GPIO)),
     };
 }
 
