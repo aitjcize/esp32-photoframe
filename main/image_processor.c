@@ -1025,7 +1025,7 @@ static esp_err_t decode_png_buffer(const uint8_t *png_data, size_t png_size, uin
     *height = png_get_image_height(png_ptr, info_ptr);
     ESP_LOGI(TAG, "PNG Image info: %dx%d", *width, *height);
 
-    size_t rgb_size = (*width) * (*height) * 3;
+    size_t rgb_size = (size_t) *width * *height * 3;
     if (rgb_size > 6 * 1024 * 1024) {
         ESP_LOGE(TAG, "PNG image too large for memory: %zu bytes (limit 6MB)", rgb_size);
         png_destroy_read_struct(&png_ptr, &info_ptr, NULL);

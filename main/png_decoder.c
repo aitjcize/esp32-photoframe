@@ -207,7 +207,7 @@ esp_err_t png_decode_to_bmp(const char *png_path, const char *bmp_path)
 
     // Build the whole bottom-up BGR image to write it in one go (much faster on SD)
     const int bmp_row_size = ((width * 3 + 3) / 4) * 4;
-    const size_t bmp_data_size = bmp_row_size * height;
+    const size_t bmp_data_size = (size_t) bmp_row_size * height;
     uint8_t *bmp_buffer = heap_caps_malloc(bmp_data_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!bmp_buffer) {
         ESP_LOGE(TAG, "Failed to allocate BMP buffer (%zu bytes)", bmp_data_size);

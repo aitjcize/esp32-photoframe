@@ -118,7 +118,11 @@ void crash_record_format(const crash_record_t *rec, const char *board, char *out
     char bt[CRASH_RECORD_BT_MAX * 11 + 16] = "";
     size_t n = 0;
     for (unsigned i = 0; i < rec->bt_depth && i < CRASH_RECORD_BT_MAX; i++) {
-        n += snprintf(bt + n, sizeof(bt) - n, " 0x%08x", (unsigned) rec->bt[i]);
+        int written = snprintf(bt + n, sizeof(bt) - n, " 0x%08x", (unsigned) rec->bt[i]);
+        if (written < 0 || (size_t) written >= sizeof(bt) - n) {
+            break;
+        }
+        n += written;
     }
     if (rec->bt_corrupted) {
         snprintf(bt + n, sizeof(bt) - n, " (corrupted)");

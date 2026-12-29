@@ -381,19 +381,20 @@ void Paint_DrawPoint(UWORD Xpoint, UWORD Ypoint, UWORD Color, DOT_PIXEL Dot_Pixe
     // n-pixel square growing right and up from it. The original code offset
     // the centred square by n instead of n-1, so every dot (and with it every
     // line and rectangle) landed one pixel up and left of where it was asked.
-    int16_t XDir_Num, YDir_Num;
-    const int16_t reach = Dot_Pixel - 1;
+    int XDir_Num, YDir_Num;
+    const int size = Dot_Pixel;
+    const int reach = size - 1;
     if (Dot_Style == DOT_FILL_AROUND) {
-        for (XDir_Num = 0; XDir_Num < 2 * Dot_Pixel - 1; XDir_Num++) {
-            for (YDir_Num = 0; YDir_Num < 2 * Dot_Pixel - 1; YDir_Num++) {
+        for (XDir_Num = 0; XDir_Num < 2 * size - 1; XDir_Num++) {
+            for (YDir_Num = 0; YDir_Num < 2 * size - 1; YDir_Num++) {
                 if (Xpoint + XDir_Num < reach || Ypoint + YDir_Num < reach)
                     continue;
                 Paint_SetPixel(Xpoint + XDir_Num - reach, Ypoint + YDir_Num - reach, Color);
             }
         }
     } else {
-        for (XDir_Num = 0; XDir_Num < Dot_Pixel; XDir_Num++) {
-            for (YDir_Num = 0; YDir_Num < Dot_Pixel; YDir_Num++) {
+        for (XDir_Num = 0; XDir_Num < size; XDir_Num++) {
+            for (YDir_Num = 0; YDir_Num < size; YDir_Num++) {
                 if (Ypoint < YDir_Num)
                     continue;
                 Paint_SetPixel(Xpoint + XDir_Num, Ypoint - YDir_Num, Color);
