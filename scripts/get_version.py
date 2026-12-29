@@ -21,9 +21,22 @@ If --type is not specified, auto-detects based on current git state:
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import urllib.request
+
+
+def github_repo(remote_url):
+    """Get "owner/repo" from a git remote on github.com, else None."""
+    match = re.fullmatch(
+        r"(?:git@github\.com:/?"
+        r"|(?:https?|ssh|git)://(?:[^/@]+@)?(?:www\.|ssh\.)?github\.com(?::\d+)?/)"
+        r"([\w.-]+/[\w.-]+?)(?:\.git)?/?",
+        remote_url,
+        re.IGNORECASE,
+    )
+    return match[1] if match else None
 
 
 def get_latest_github_release():
@@ -38,15 +51,8 @@ def get_latest_github_release():
         )
 
         if result.returncode == 0:
-            # Parse GitHub repo from URL
-            remote_url = result.stdout.strip()
-            if "github.com" in remote_url:
-                # Extract owner/repo
-                if remote_url.startswith("git@"):
-                    repo_path = remote_url.split("github.com:")[1].replace(".git", "")
-                else:
-                    repo_path = remote_url.split("github.com/")[1].replace(".git", "")
-
+            repo_path = github_repo(result.stdout.strip())
+            if repo_path:
                 # Fetch latest release from GitHub API
                 api_url = f"https://api.github.com/repos/{repo_path}/releases/latest"
                 with urllib.request.urlopen(api_url, timeout=5) as response:
