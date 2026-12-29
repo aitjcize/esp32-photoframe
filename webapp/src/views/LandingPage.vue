@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, watch, computed } from "vue";
+import { ref, onMounted, watch, computed, nextTick } from "vue";
 import { getPreset, getPresetOptions, getDefaultParams } from "@aitjcize/epaper-image-convert";
 import { useSettingsStore } from "../stores";
 import ImageProcessing from "../components/ImageProcessing.vue";
@@ -8,6 +8,7 @@ import BackupGate from "../components/BackupGate.vue";
 import DeviceArt from "../components/DeviceArt.vue";
 import FlashBackup from "../components/FlashBackup.vue";
 import Bloomin8Guide from "../components/Bloomin8Guide.vue";
+import { boardArt } from "../utils/deviceArt";
 import { backupAdvice, groupByVendor } from "../utils/deviceCatalog";
 import { searchVendors } from "../utils/deviceSearch";
 import boardsData from "../../../boards/boards.json";
@@ -77,6 +78,12 @@ function clearSearch() {
   chosenFilters.value = {};
   searchField.value?.focus();
 }
+async function openSearch() {
+  scrollTo("hardware");
+  await nextTick();
+  // the smooth scroll is on its way there already
+  searchField.value?.focus({ preventScroll: true });
+}
 
 // A kit picks a specific board + panel manifest. It has no firmware of its own.
 const flashChoices = supportedBoards.flatMap((board) => [
@@ -127,6 +134,12 @@ const versionManifest = computed(
     (selectedVersion.value === "stable" ? "manifest" : "manifest-dev")
 );
 const fixedPanel = computed(() => selectedBoardMeta.value.fixedPanel);
+// With only the panel that will be installed for, once it's known
+const selectedArt = computed(() => {
+  const board = boardsData.find((b) => b.id === selectedBoardMeta.value.id);
+  const panel = fixedPanel.value || selectedPanel.value;
+  return boardArt(panel ? { ...board, panels: board.panels.filter((p) => p.id === panel) } : board);
+});
 const manifestUrl = computed(() => {
   const panel = fixedPanel.value || selectedPanel.value;
   return versionManifest.value + (panel ? "-" + panel : "") + ".json";
@@ -812,7 +825,10 @@ function scrollTo(id) {
             </div>
 
             <div class="flash-row">
-              <label class="flash-label" for="flash-board">Board</label>
+              <div class="flash-label-row">
+                <label class="flash-label" for="flash-board">Board</label>
+                <a href="#hardware" @click.prevent="openSearch">Search for your frame</a>
+              </div>
               <select id="flash-board" v-model="selectedBoard" class="select">
                 <optgroup v-for="group in boardGroups" :key="group.id" :label="group.label">
                   <option v-for="b in group.boards" :key="b.value" :value="b.value">
@@ -923,6 +939,7 @@ function scrollTo(id) {
               </li>
             </ol>
             <div class="flash-board-meta">
+              <div class="flash-board-art"><DeviceArt :art="selectedArt" /></div>
               <span class="flash-board-name">{{ selectedBoardMeta.label }}</span>
               <span class="flash-board-spec">
                 {{ selectedBoardMeta.display }} · {{ selectedBoardMeta.resolution }}
@@ -2018,6 +2035,17 @@ em.wonk {
   display: grid;
   gap: 0.85rem;
 }
+.flash-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.3rem 1rem;
+}
+.flash-label-row a {
+  font-size: 0.88rem;
+  color: var(--accent-deep);
+}
 .flash-label {
   font-size: 0.72rem;
   letter-spacing: 0.2em;
@@ -2209,6 +2237,14 @@ em.wonk {
   border-top: 1px solid rgba(244, 234, 214, 0.2);
   display: grid;
   gap: 0.25rem;
+}
+.flash-board-art {
+  width: 190px;
+  max-width: 100%;
+  margin-bottom: 0.8rem;
+  padding: 0.5rem;
+  border-radius: 6px;
+  background: var(--paper-soft);
 }
 .flash-board-name {
   font-family: var(--serif);

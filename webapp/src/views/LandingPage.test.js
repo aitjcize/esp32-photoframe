@@ -340,6 +340,20 @@ describe("LandingPage frame finder", () => {
     await wrapper.get("[data-board] button").trigger("click");
     expect(setup.selectedBoard).toBe("seeedstudio_xiao_ee04");
   });
+
+  it("shows the chosen frame next to the installer, a kit with its own panel", async () => {
+    const { wrapper, setup } = await mounted({});
+    expect(wrapper.find(".flash-board-art svg").exists()).toBe(true);
+    await wrapper.get("#flash-board").setValue("seeedstudio_xiao_ee04");
+    expect(setup.selectedArt).toMatchObject({ tone: "color", other: { tone: "gray" } });
+    // and only the panel chosen for the board
+    setup.selectedPanel = "7in5_gray4";
+    expect(setup.selectedArt).toMatchObject({ diagonal: 7.5, tone: "gray" });
+    expect(setup.selectedArt.other).toBeUndefined();
+    await wrapper.get("#flash-board").setValue("seeedstudio_xiao_ee04/7in5_bw");
+    expect(setup.selectedArt).toMatchObject({ diagonal: 7.5, tone: "bw" });
+    expect(setup.selectedArt.other).toBeUndefined();
+  });
 });
 
 describe("LandingPage disclaimer", () => {
