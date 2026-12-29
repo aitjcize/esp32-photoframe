@@ -41,6 +41,15 @@ describe("groupByVendor", () => {
     });
   });
 
+  it("has a place for the makers whose frames are coming", () => {
+    const [paper, picpak] = groupByVendor([
+      { ...boards[0], id: "paperlesspaper_openpaper7", label: "paperlesspaper OpenPaper 7" },
+      { ...boards[0], id: "picpak", label: "PicPak" },
+    ]);
+    expect(paper).toMatchObject({ name: "paperlesspaper", devices: [{ name: "OpenPaper 7" }] });
+    expect(picpak).toMatchObject({ name: "PicPak", devices: [{ name: "PicPak" }] });
+  });
+
   it("refuses a board whose vendor it doesn't know", () => {
     expect(() => groupByVendor([{ ...boards[0], id: "acme_frame" }])).toThrow(/acme_frame/);
   });

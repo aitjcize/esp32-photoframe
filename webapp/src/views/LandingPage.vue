@@ -508,8 +508,8 @@ function scrollTo(id) {
         </div>
 
         <p class="board-foot">
-          Pictures are drawings that show each screen's shape and colors, not the exact case. Some
-          boards are tested by us, some by their owners, and a few by nobody yet:
+          Pictures are our own drawings of each frame. Details and colors can differ from the one
+          you buy. Some boards are tested by us, some by their owners, and a few by nobody yet:
           <a
             href="https://github.com/aitjcize/esp32-photoframe#supported-hardware"
             target="_blank"

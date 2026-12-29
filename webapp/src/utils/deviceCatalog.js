@@ -1,4 +1,5 @@
 // The landing page's device list: boards.json grouped by who makes the hardware.
+import { boardArt } from "./deviceArt.js";
 
 export const VENDORS = [
   { id: "waveshare", name: "Waveshare", prefix: "Waveshare " },
@@ -6,6 +7,7 @@ export const VENDORS = [
   { id: "m5stack", name: "M5Stack", prefix: "M5Stack " },
   { id: "bloomin8", name: "Bloomin8", prefix: "Bloomin8 " },
   { id: "paperlesspaper", name: "paperlesspaper", prefix: "paperlesspaper " },
+  { id: "picpak", name: "PicPak", prefix: "PicPak " },
   { id: "diy", name: "Build your own", prefix: "" },
 ];
 
@@ -15,22 +17,11 @@ const KINDS = {
   hat: "ESP32 board + e-Paper HAT",
 };
 
-// boards.json gives the panel's native scan order; these frames stand upright
-const UPRIGHT = new Set(["m5stack_m5paper_v11"]);
-
 function vendorId(board) {
   return board.group === "hat" ? "diy" : board.id.split("_")[0];
 }
 
-function screenTone(board) {
-  const type = board.display_type || "spectra6";
-  if (type === "bw") return "bw";
-  return type.startsWith("gc") ? "gray" : "color";
-}
-
 function describe(board, vendor) {
-  const [a, b] = board.resolution;
-  const [width, height] = UPRIGHT.has(board.id) ? [Math.min(a, b), Math.max(a, b)] : [a, b];
   return {
     id: board.id,
     name: board.label.startsWith(vendor.prefix)
@@ -38,18 +29,11 @@ function describe(board, vendor) {
       : board.label,
     kind: KINDS[board.group],
     display: board.display,
-    resolution: `${a} × ${b}`,
+    resolution: `${board.resolution[0]} × ${board.resolution[1]}`,
     storage: board.storage,
     panels: (board.panels || []).map((p) => p.label),
     url: board.url,
-    art: {
-      vendor: vendor.id,
-      group: board.group,
-      diagonal: parseFloat(board.display),
-      width,
-      height,
-      tone: screenTone(board),
-    },
+    art: boardArt(board),
   };
 }
 
