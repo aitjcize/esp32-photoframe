@@ -256,11 +256,9 @@ const appFeatures = [
 const fileInput = ref(null);
 const selectedFile = ref(null);
 
-// Processing parameters — start from balanced, but use Stucki dithering (matches the
-// hero render). The preset chip will read "custom" since balanced ships with
-// floyd-steinberg; that's accurate.
+// Processing parameters, starting on the balanced preset like a frame does
 const currentPreset = ref("balanced");
-const params = ref({ ...getDefaultParams(), ditherAlgorithm: "stucki" });
+const params = ref(getDefaultParams());
 
 const presetNames = getPresetOptions().map((p) => p.value);
 const presetKeys = [

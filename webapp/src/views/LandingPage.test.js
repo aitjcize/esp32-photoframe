@@ -89,9 +89,10 @@ describe("LandingPage demo", () => {
     expect(setup.selectedFile.name).toBe("taipei101.jpg");
   });
 
-  it("starts on custom (stucki) and switches to a preset's values", async () => {
+  it("starts on balanced and switches to a preset's values", async () => {
     const { setup } = await mounted({});
-    expect(setup.currentPreset).toBe("custom");
+    expect(setup.currentPreset).toBe("balanced");
+    expect(setup.params).toMatchObject({ ditherAlgorithm: "floyd-steinberg" });
     setup.onPresetChange("vivid");
     await vi.advanceTimersByTimeAsync(0);
     expect(setup.currentPreset).toBe("vivid");
