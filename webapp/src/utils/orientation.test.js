@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
+import boards from "../../../boards/boards.json";
 import {
   IDENTITY,
   rotated,
@@ -83,8 +86,15 @@ describe("orientation", () => {
   });
 });
 
-it("knows the board whose picture is turned as it is meant to hang", () => {
-  expect(usualRotationOf("waveshare_photopainter_73")).toBe(180);
-  expect(usualRotationOf("seeedstudio_reterminal_e1002")).toBe(0);
-  expect(usualRotationOf(undefined)).toBe(0);
+describe("usualRotationOf", () => {
+  const dir = resolve(process.cwd(), "../components/board_hal/include");
+  it.each(boards.map((b) => b.id))("knows how the firmware turns the picture on %s", (id) => {
+    const header = readFileSync(resolve(dir, `board_${id}.h`), "utf8");
+    const [, degrees] = header.match(/BOARD_HAL_DISPLAY_ROTATION_DEG (\d+)/);
+    expect(usualRotationOf(id)).toBe(Number(degrees));
+  });
+
+  it("takes an unknown board as the right way up", () => {
+    expect(usualRotationOf(undefined)).toBe(0);
+  });
 });

@@ -371,7 +371,7 @@ Get current device configuration.
 - `display_orientation`: `"landscape"` or `"portrait"`. Defaults to the
   board's own: portrait on the Bloomin8 Canvas, reTerminal E1004, XIAO EE02 and
   Waveshare 13.3E6, landscape on the others. A frame set up before that default stays in landscape
-- `display_rotation_deg`: How far the picture is turned: 0 or 180. A frame ignores any other angle. The web UI's **Upside down** flips the board's usual one, 0 except on the PhotoPainter 7.3" (180)
+- `display_rotation_deg`: How far the picture is turned: 0 or 180. A frame ignores any other angle. The web UI's **Upside down** flips the board's usual one, 0 except on the PhotoPainter 7.3" and the OpenPaper 7 (180)
 - `timezone`: POSIX TZ string, applied with `tzset()`. A fixed offset is
   `UTC±H[:MM]` with the POSIX sign, which is inverted from everyday notation:
   `UTC-8` is eight hours *ahead* of UTC (Taipei), `UTC+5` five hours behind.

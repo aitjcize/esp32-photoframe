@@ -44,4 +44,5 @@ export function orientCanvas(source, transform) {
 
 // How far a board turns its picture when it hangs as it is meant to:
 // BOARD_HAL_DISPLAY_ROTATION_DEG in its board_*.h
-export const usualRotationOf = (board) => (board === "waveshare_photopainter_73" ? 180 : 0);
+const UPSIDE_DOWN_PANELS = ["waveshare_photopainter_73", "paperlesspaper_openpaper7"];
+export const usualRotationOf = (board) => (UPSIDE_DOWN_PANELS.includes(board) ? 180 : 0);
