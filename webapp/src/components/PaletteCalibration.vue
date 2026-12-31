@@ -73,9 +73,9 @@ async function displayCalibrationPattern() {
   statusType.value = "info";
 
   try {
-    const response = await fetch(`${API_BASE}/api/calibration/display`, {
-      method: "POST",
-    });
+    const response = await appStore.draw(() =>
+      fetch(`${API_BASE}/api/calibration/display`, { method: "POST" })
+    );
 
     if (response.ok) {
       statusMessage.value = "Calibration pattern displayed on the frame";

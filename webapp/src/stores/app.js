@@ -38,6 +38,14 @@ export const useAppStore = defineStore("app", () => {
     systemInfo: false,
   });
 
+  // What the panel shows: an object URL, "" when the frame has no preview
+  const currentImage = ref({ url: "", bytes: 0, loading: true });
+  // The panel is being redrawn at this page's request
+  const draws = ref(0);
+  const drawing = computed(() => draws.value > 0);
+  // Why the frame did not show the next picture, for the header to tell
+  const nextFailure = ref("");
+
   // API base URL (empty for same-origin)
   const API_BASE = "";
 
@@ -225,16 +233,69 @@ export const useAppStore = defineStore("app", () => {
   async function displayImage(album, filename) {
     try {
       const fullPath = `${album}/${filename}`;
-      const response = await fetch(`${API_BASE}/api/display`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filepath: fullPath }),
-      });
+      const response = await draw(() =>
+        fetch(`${API_BASE}/api/display`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filepath: fullPath }),
+        })
+      );
       return response.ok ? null : await refusalReason(response);
     } catch (error) {
       console.error("Failed to display image:", error);
       return "the frame did not answer";
     }
+  }
+
+  let imageAsk = 0;
+  let imageAnswered = 0; // the latest request that said what is shown
+  let imageData = new Uint8Array();
+  async function loadCurrentImage() {
+    const ask = ++imageAsk;
+    let blob = null;
+    try {
+      // The frame lets its answer be cached for 30 s, longer than a change takes
+      const response = await fetch(`${API_BASE}/api/current_image`, { cache: "no-store" });
+      if (response.ok) blob = await response.blob();
+      // Busy or starting: what was shown last still stands
+      else if (response.status !== 404) return;
+    } catch (_error) {
+      return; // asleep, most likely
+    } finally {
+      if (ask === imageAsk) currentImage.value.loading = false;
+    }
+    if (ask < imageAnswered) return;
+    const shown = blob?.type.startsWith("image/");
+    const data = new Uint8Array(shown ? await blob.arrayBuffer() : 0);
+    if (ask < imageAnswered) return; // a later one has answered
+    imageAnswered = ask;
+    // The same picture stays as it is, rather than being drawn anew
+    const same = data.length === imageData.length && data.every((byte, i) => byte === imageData[i]);
+    if (same) return;
+    imageData = data;
+    const old = currentImage.value.url;
+    currentImage.value = {
+      url: shown ? URL.createObjectURL(blob) : "",
+      bytes: data.length,
+      loading: false,
+    };
+    if (old) URL.revokeObjectURL(old);
+  }
+
+  // Runs a request that redraws the panel, which the frame answers when done
+  async function draw(request) {
+    draws.value++;
+    try {
+      return await request();
+    } finally {
+      draws.value--;
+      if (!drawing.value) loadCurrentImage();
+    }
+  }
+
+  async function showNext() {
+    if (drawing.value) return;
+    nextFailure.value = (await rotateNow()) || "";
   }
 
   async function enterSleep() {
@@ -249,7 +310,7 @@ export const useAppStore = defineStore("app", () => {
 
   async function rotateNow() {
     try {
-      const response = await fetch(`${API_BASE}/api/rotate`, { method: "POST" });
+      const response = await draw(() => fetch(`${API_BASE}/api/rotate`, { method: "POST" }));
       return response.ok ? null : await refusalReason(response);
     } catch (error) {
       console.error("Failed to rotate:", error);
@@ -294,6 +355,9 @@ export const useAppStore = defineStore("app", () => {
     battery,
     systemInfo,
     loading,
+    currentImage,
+    drawing,
+    nextFailure,
     // Getters
     sortedAlbums,
     currentAlbumImages,
@@ -311,9 +375,12 @@ export const useAppStore = defineStore("app", () => {
     deleteAlbum,
     deleteImages,
     moveImages,
+    loadCurrentImage,
+    draw,
     displayImage,
     enterSleep,
     rotateNow,
+    showNext,
     keepAlive,
     loadSystemInfo,
     frameMoved,

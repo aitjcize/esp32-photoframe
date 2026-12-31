@@ -18,7 +18,13 @@ import { isValidCron } from "../../src/utils/cron.js";
 import { isGrayDisplayType } from "../../src/utils/displayType.js";
 import { AuthLimiter, checkAuth, foreignRequestError } from "./guard.mjs";
 import { boundaryOf, parseMultipart } from "./multipart.mjs";
-import { createState, defaultPalette, defaultProcessing, panelFields } from "./state.mjs";
+import {
+  createState,
+  defaultPalette,
+  defaultProcessing,
+  panelFields,
+  THUMBNAIL_JPEG,
+} from "./state.mjs";
 
 const MAX_CRON_RULES = 7;
 // A new schedule's settings (schedule_t all zero)
@@ -629,13 +635,14 @@ export function createMockFrame({ profile = "e1002" } = {}) {
   ]);
 
   // A panel refresh: 503 while one is already running
-  function refreshPanel(res, displayed) {
+  function refreshPanel(res, displayed, thumbnail = null) {
     if (state.displayBusy) {
       state.displayBusy = false;
       sendJson(res, { status: "busy", message: "Display is currently updating, please wait" }, 503);
       return false;
     }
     state.displayed = displayed;
+    state.displayedThumbnail = thumbnail;
     state.displayCount++;
     return true;
   }
@@ -823,7 +830,8 @@ export function createMockFrame({ profile = "e1002" } = {}) {
           sendJson(res, { status: "error", message: state.urlFetchError }, 502);
           return;
         }
-        if (!refreshPanel(res, { source: "url", url: state.config.image_url })) return;
+        const shown = { source: "url", url: state.config.image_url };
+        if (!refreshPanel(res, shown, THUMBNAIL_JPEG)) return;
       } else {
         const all = Object.entries(state.albums)
           .filter(([, a]) => a.enabled)
@@ -882,6 +890,15 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       if (!albumNameValid(name)) throw new HttpError(400, "Invalid album");
       if (!state.albums[name]) throw new HttpError(500, "Failed to open album directory");
       sendJson(res, albumImages(name));
+    },
+    // The thumbnail of what the panel shows; a picture without one: 404
+    "GET /api/current_image": (req, res) => {
+      const { source, filepath } = state.displayed ?? {};
+      const thumb =
+        source === "album" ? findImage(filepath)?.image.thumbnail?.data : state.displayedThumbnail;
+      if (!thumb) throw new HttpError(404, "No image currently displayed");
+      res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=30" });
+      res.end(thumb);
     },
     "GET /api/image": (req, res, url) => {
       requireStorage();
@@ -983,9 +1000,9 @@ export function createMockFrame({ profile = "e1002" } = {}) {
     },
     "POST /api/display-image": async (req, res) => {
       const type = req.headers["content-type"] || "";
-      let image;
+      let image, thumbnail;
       if (type.startsWith("multipart/")) {
-        ({ image } = await multipartFrom(req, false));
+        ({ image, thumbnail } = await multipartFrom(req, false));
         if (!image) throw new HttpError(400, "No image file in multipart upload");
       } else {
         const data = await readBody(req);
@@ -995,7 +1012,11 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       const known = /\.(jpe?g|png|bmp|epdgz)$/i.test(image.filename) || image.filename === "";
       if (!known) throw new HttpError(400, "Unsupported image format");
       if (
-        !refreshPanel(res, { source: "direct", filename: image.filename, bytes: image.data.length })
+        !refreshPanel(
+          res,
+          { source: "direct", filename: image.filename, bytes: image.data.length },
+          thumbnail ? Buffer.from(thumbnail.data) : null
+        )
       )
         return;
       sendJson(res, { status: "success", message: "Image displayed successfully" });

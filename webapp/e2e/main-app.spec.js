@@ -63,6 +63,23 @@ test.describe("main app", () => {
       });
   });
 
+  test("shows the picture on the frame, and the next one when asked @mock", async ({
+    page,
+    mock,
+  }) => {
+    await openApp(page);
+    const card = page.locator(".now-showing");
+    await expect(card).toContainText("No preview of this picture");
+    await expect(card).toContainText(/Changes (today|tomorrow) at/);
+
+    await card.getByRole("button", { name: "Next picture" }).click();
+    const picture = card.getByAltText("The picture on the frame now");
+    await expect(picture).toBeVisible();
+    // Decoded, not a broken image
+    await expect.poll(() => picture.evaluate((img) => img.naturalWidth)).toBe(160);
+    expect((await mock.state()).displayed.filepath).toBe("Default/sunset.epdgz");
+  });
+
   test("sleep asks first and only sleeps when confirmed @mock", async ({ page, mock }) => {
     await openApp(page);
 

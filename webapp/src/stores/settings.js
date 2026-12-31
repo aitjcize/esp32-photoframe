@@ -760,10 +760,22 @@ export const useSettingsStore = defineStore("settings", () => {
     (originalConfig.value.rotate_schedules || []).map((s) => s.url).filter(Boolean)
   );
 
+  // When the frame changes its picture, as saved on it; null until it is read
+  const savedRotation = computed(() => {
+    const { auto_rotate, rotate_schedules, rotation_mode, image_url } = originalConfig.value;
+    if (!rotate_schedules) return null;
+    // Older firmware has one source for all of them
+    const schedules = frameSchedules.value
+      ? rotate_schedules
+      : rotate_schedules.map((s) => ({ ...s, source: rotation_mode, url: image_url }));
+    return { on: !!auto_rotate, schedules };
+  });
+
   return {
     activeSettingsTab,
     frameSchedules,
     savedScheduleUrls,
+    savedRotation,
     params,
     deviceSettings,
     savedTimezone,

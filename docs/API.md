@@ -651,7 +651,9 @@ is no fallback to a local rotation) and answers `502 Bad Gateway` with
 
 ### `GET /api/current_image`
 
-Get the currently displayed image thumbnail.
+Get the currently displayed image: its thumbnail (JPEG), or the picture itself
+when it came without one. `404` when the frame has neither, as after a
+panel-ready `.epdgz` sent without a thumbnail.
 
 ### `POST /api/calibration/display`
 

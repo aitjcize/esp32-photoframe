@@ -5,7 +5,6 @@ import { useAppStore, useSettingsStore } from "../stores";
 const appStore = useAppStore();
 const settingsStore = useSettingsStore();
 const sleepDialog = ref(false);
-const rotating = ref(false);
 
 const deviceTitle = computed(
   () => settingsStore.deviceSettings.deviceName?.trim() || "ESP32 PhotoFrame"
@@ -19,22 +18,16 @@ watch(
   { immediate: true }
 );
 
-const failure = ref("");
-const failureOpen = ref(false);
+const failureOpen = computed({
+  get: () => !!appStore.nextFailure,
+  set: (open) => {
+    if (!open) appStore.nextFailure = "";
+  },
+});
 
 async function handleSleep() {
   await appStore.enterSleep();
   sleepDialog.value = false;
-}
-
-async function handleRotate() {
-  rotating.value = true;
-  const why = await appStore.rotateNow();
-  rotating.value = false;
-  if (why) {
-    failure.value = `Could not show the next image: ${why}`;
-    failureOpen.value = true;
-  }
 }
 
 function getBatteryColor(level) {
@@ -57,9 +50,9 @@ function getBatteryColor(level) {
       <v-btn
         icon
         class="mr-2"
-        :loading="rotating"
+        :loading="appStore.drawing"
         title="Rotate to next image"
-        @click="handleRotate"
+        @click="appStore.showNext"
       >
         <v-icon>mdi-rotate-right</v-icon>
       </v-btn>
@@ -102,5 +95,7 @@ function getBatteryColor(level) {
     </v-card>
   </v-dialog>
 
-  <v-snackbar v-model="failureOpen" color="error" :timeout="6000">{{ failure }}</v-snackbar>
+  <v-snackbar v-model="failureOpen" color="error" :timeout="6000">
+    Could not show the next image: {{ appStore.nextFailure }}
+  </v-snackbar>
 </template>

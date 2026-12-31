@@ -82,7 +82,9 @@ async function save() {
 async function displayCalibration() {
   displaying.value = true;
   try {
-    const response = await fetch("/api/calibration/display", { method: "POST" });
+    const response = await appStore.draw(() =>
+      fetch("/api/calibration/display", { method: "POST" })
+    );
     if (response.ok) {
       showSnackbar("Step wedge displayed on the panel", "success");
     } else {

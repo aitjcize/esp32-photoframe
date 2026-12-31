@@ -218,10 +218,8 @@ async function uploadImage(mode = "upload") {
       ? "/api/display-image"
       : `/api/upload?album=${encodeURIComponent(appStore.selectedAlbum)}`;
 
-    const response = await fetch(uploadUrl, {
-      method: "POST",
-      body: formData,
-    });
+    const send = () => fetch(uploadUrl, { method: "POST", body: formData });
+    const response = await (isDirectDisplay ? appStore.draw(send) : send());
 
     if (response.ok) {
       // Reload system info to update storage numbers whether in display or album mode

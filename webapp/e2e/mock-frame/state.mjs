@@ -315,6 +315,8 @@ export function createState(profileName = "e1002") {
       : {},
     // What the panel shows: { source: "album" | "direct" | "calibration", filepath? }
     displayed: null,
+    // Its thumbnail, unless it is an album's
+    displayedThumbnail: null,
     displayCount: 0,
     // Set to make the next panel refresh answer 503 busy
     displayBusy: false,

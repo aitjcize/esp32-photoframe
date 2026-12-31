@@ -19,6 +19,7 @@ const INFO = {
 // The cards have their own tests; here only the page around them
 const stubs = {
   AppHeader: true,
+  NowShowing: true,
   AlbumGallery: { template: "<div class='album-gallery' />" },
   ImageUpload: true,
   SettingsPanel: true,

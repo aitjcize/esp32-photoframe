@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useAppStore, useSettingsStore } from "../stores";
 import AppHeader from "../components/AppHeader.vue";
+import NowShowing from "../components/NowShowing.vue";
 import AlbumGallery from "../components/AlbumGallery.vue";
 import ImageUpload from "../components/ImageUpload.vue";
 import SettingsPanel from "../components/SettingsPanel.vue";
@@ -118,6 +119,8 @@ onUnmounted(() => {
           title="SD card not detected"
           text="This frame takes an SD card. To upload images and create multiple albums, please insert one and restart the frame."
         ></v-alert>
+
+        <NowShowing class="mb-6" />
 
         <AlbumGallery
           v-if="appStore.systemInfo.sdcard_inserted || appStore.systemInfo.has_flash_storage"
