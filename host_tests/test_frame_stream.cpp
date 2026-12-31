@@ -64,14 +64,22 @@ class FrameStream : public testing::Test
         test_board_display_width = kWidth;
         test_board_display_height = kHeight;
         test_board_display_type = "spectra6";
-        unlink(kSnapshot);
+        // Each test its own directory: ctest runs them at once
+        std::string dir = ::testing::TempDir() + "frame_stream_XXXXXX";
+        ASSERT_NE(mkdtemp(dir.data()), nullptr);
+        ASSERT_EQ(chdir(dir.c_str()), 0);
+        dir_ = dir;
     }
     void TearDown() override
     {
         unlink(kSnapshot);
         for (const char *ext : {".epdgz", ".png", ".bmp"})
             unlink((std::string(kFile) + ext).c_str());
+        chdir("/");
+        rmdir(dir_.c_str());
     }
+
+    std::string dir_;
 
     // Show a file and return what reached the panel
     esp_err_t Show(const std::string &path)
