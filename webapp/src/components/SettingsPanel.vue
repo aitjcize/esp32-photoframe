@@ -139,6 +139,7 @@ watch(
 const saveBlocker = computed(() => {
   if (!scheduleValid.value) return "Fix the rotation schedule first (invalid or too many rules)";
   if (timezoneError.value) return "Fix the time zone rule first";
+  if (!settingsStore.hasUnsavedChanges) return "No changes to save";
   return "";
 });
 

@@ -108,7 +108,8 @@ export const useSettingsStore = defineStore("settings", () => {
   // this (not the live dropdown) so it only re-lays-out when the user saves.
   const appliedOrientation = ref("landscape");
 
-  let originalParams = {};
+  // As the frame has them, a parameter it doesn't report at its default
+  const originalParams = ref({ ...params.value });
 
   // Palette - use defaults from epaper-image-convert library
   const palette = ref({ ...SPECTRA6.perceived });
@@ -134,6 +135,13 @@ export const useSettingsStore = defineStore("settings", () => {
     "compressDynamicRange",
   ];
 
+  // Compare numbers with a tolerance: the device persists floats as 32-bit,
+  // so e.g. 1.4 round-trips as 1.39999998 and exact matching would never
+  // detect the preset (it would fall back to "custom").
+  function sameParam(a, b) {
+    return typeof a === "number" && typeof b === "number" ? Math.abs(a - b) <= 1e-3 : a === b;
+  }
+
   function matchesPreset(presetName) {
     const target = getPreset(presetName);
     if (!target) return false;
@@ -141,16 +149,7 @@ export const useSettingsStore = defineStore("settings", () => {
     const current = params.value;
     for (const key of presetKeys) {
       if (!(key in target)) continue;
-      const a = current[key];
-      const b = target[key];
-      // Compare numbers with a tolerance: the device persists floats as 32-bit,
-      // so e.g. 1.4 round-trips as 1.39999998 and exact matching would never
-      // detect the preset (it would fall back to "custom").
-      if (typeof a === "number" && typeof b === "number") {
-        if (Math.abs(a - b) > 1e-3) return false;
-      } else if (a !== b) {
-        return false;
-      }
+      if (!sameParam(current[key], target[key])) return false;
     }
     return true;
   }
@@ -191,7 +190,7 @@ export const useSettingsStore = defineStore("settings", () => {
       const data = await response.json();
       Object.assign(params.value, data);
       // Store original params for change detection
-      originalParams = JSON.parse(JSON.stringify(data));
+      originalParams.value = JSON.parse(JSON.stringify(params.value));
     } catch (_error) {
       console.log("Settings API not available (standalone mode)");
     }
@@ -393,7 +392,8 @@ export const useSettingsStore = defineStore("settings", () => {
     };
   }
 
-  async function saveDeviceSettings() {
+  // The form's fields that differ from what the frame has
+  function changedConfig() {
     const currentConfig = formConfig();
 
     // Only include password if it's been changed (not empty)
@@ -420,6 +420,11 @@ export const useSettingsStore = defineStore("settings", () => {
         changedFields[key] = cur;
       }
     }
+    return changedFields;
+  }
+
+  async function saveDeviceSettings() {
+    const changedFields = changedConfig();
     // An older firmware knows only rotate_cron
     if (changedFields.rotate_schedules && !frameSchedules.value) {
       changedFields.rotate_cron = changedFields.rotate_schedules.flatMap((s) => s.cron);
@@ -427,7 +432,7 @@ export const useSettingsStore = defineStore("settings", () => {
     // Static mode checks the stored netmask, which may only be the form's
     // default on a frame that never had one
     if (changedFields.ip_mode === "static") {
-      changedFields.static_netmask = currentConfig.static_netmask;
+      changedFields.static_netmask = deviceSettings.value.staticNetmask;
     }
 
     // Only a rule that is about to be sent is checked, so an odd value that
@@ -613,12 +618,26 @@ export const useSettingsStore = defineStore("settings", () => {
   function hasProcessingSettingsChanged() {
     const current = params.value;
     for (const key of persistedKeys) {
-      if (current[key] !== originalParams[key]) {
+      if (!sameParam(current[key], originalParams.value[key])) {
         return true;
       }
     }
     return false;
   }
+
+  // Whether Save has anything to do. A frame password switched on but not typed
+  // yet counts: saving says what is missing.
+  const hasUnsavedChanges = computed(() => {
+    // Nothing to compare with until the frame has answered
+    if (!Object.keys(originalConfig.value).length) return false;
+    const password = httpPasswordChange();
+    return (
+      hasProcessingSettingsChanged() ||
+      Object.keys(changedConfig()).length > 0 ||
+      password.value !== undefined ||
+      password.error !== undefined
+    );
+  });
 
   async function saveSettings() {
     // Skip save if nothing changed
@@ -634,7 +653,7 @@ export const useSettingsStore = defineStore("settings", () => {
       });
       if (response.ok) {
         // Update original params after successful save
-        originalParams = JSON.parse(JSON.stringify(params.value));
+        originalParams.value = JSON.parse(JSON.stringify(params.value));
       }
       return response.ok;
     } catch (error) {
@@ -757,6 +776,7 @@ export const useSettingsStore = defineStore("settings", () => {
     loadDeviceSettings,
     isImageUrlSaved,
     saveDeviceSettings,
+    hasUnsavedChanges,
 
     loadPalette,
     saveSettings,

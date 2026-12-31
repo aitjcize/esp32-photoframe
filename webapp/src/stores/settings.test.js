@@ -309,6 +309,63 @@ describe("schedules (#180)", () => {
   });
 });
 
+describe("hasUnsavedChanges", () => {
+  const PROCESSING = f32({
+    ...getPreset("balanced"),
+    scaleMode: "cover",
+    backgroundColor: "white",
+  });
+
+  async function loaded() {
+    const { store } = await loadedStore({
+      "GET /api/settings/processing": PROCESSING,
+      "POST /api/settings/processing": { status: "success" },
+      "PATCH /api/config": { status: "success" },
+    });
+    await store.loadSettings();
+    return store;
+  }
+
+  it("is false before the frame has answered, and just after", async () => {
+    vi.stubGlobal("fetch", fakeFetch({ "GET /api/config": textResponse("", 500) }));
+    const store = useSettingsStore();
+    await store.loadDeviceSettings();
+    expect(store.hasUnsavedChanges).toBe(false);
+    expect((await loaded()).hasUnsavedChanges).toBe(false);
+  });
+
+  it.each([
+    ["a setting", (s) => (s.deviceSettings.deviceName = "Hall")],
+    ["a schedule's rule", (s) => (s.deviceSettings.rotateSchedules[0].cron = ["0 9 *"])],
+    ["a WiFi password", (s) => (s.deviceSettings.wifiPassword = "hunter22")],
+    // Saving says what is missing
+    ["a frame password still to type", (s) => (s.deviceSettings.httpAuthEnabled = true)],
+    ["image processing", (s) => (s.params.contrast = 1.7)],
+  ])("sees %s", async (_, edit) => {
+    const store = await loaded();
+    edit(store);
+    expect(store.hasUnsavedChanges).toBe(true);
+  });
+
+  it("is false again once put back or saved", async () => {
+    const store = await loaded();
+    store.deviceSettings.deviceName = "Hall";
+    store.deviceSettings.deviceName = CONFIG.device_name;
+    expect(store.hasUnsavedChanges).toBe(false);
+    store.deviceSettings.deviceName = "Hall";
+    store.params.contrast = 1.7;
+    await store.saveSettings();
+    await store.saveDeviceSettings();
+    expect(store.hasUnsavedChanges).toBe(false);
+  });
+
+  it("takes the preset the frame has, stored as float32, for no change", async () => {
+    const store = await loaded();
+    store.applyPreset("balanced");
+    expect(store.hasUnsavedChanges).toBe(false);
+  });
+});
+
 describe("saveDeviceSettings", () => {
   it("does nothing when nothing changed", async () => {
     const { store, fetch } = await loadedStore();

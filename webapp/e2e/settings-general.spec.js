@@ -48,11 +48,19 @@ test.describe("settings: General", () => {
     }
   });
 
-  test("saving with no edits sends nothing @mock", async ({ page, mock }) => {
+  test("Save works only while something is changed @mock", async ({ page, mock }) => {
     await openApp(page);
-    await saveButton(page).click();
-    await expect(page.getByText("No changes to save")).toBeVisible();
+    const name = page.getByLabel("Frame name");
+    const before = await name.inputValue();
+    await expect(saveButton(page)).toBeDisabled();
+    await name.fill("Hallway");
+    await expect(saveButton(page)).toBeEnabled();
+    await name.fill(before);
+    await expect(saveButton(page)).toBeDisabled();
     expect(await mock.requests({ method: "PATCH", path: "/api/config" })).toEqual([]);
+    await name.fill("Hallway");
+    await saveSettings(page);
+    await expect(saveButton(page)).toBeDisabled();
   });
 
   test("renames the frame @mock", async ({ page, mock }) => {

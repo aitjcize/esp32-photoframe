@@ -133,8 +133,10 @@ describe("SettingsPanel save gate", () => {
     [schedules(Array(4).fill("0 * *"), Array(4).fill("0 * *")), "Fix the rotation schedule first"],
     [{ timezone: "" }, "Fix the time zone rule first"],
     [schedules(["0 */12 *"], ["0 7 *", "30 12 *"]), ""],
+    [{}, "No changes to save"],
   ])("%j blocks saving with %j", async (patch, blocker) => {
-    const { setup } = await mounted();
+    const { setup } = await mounted({ "GET /api/config": { rotate_cron: ["0 */12 *"] } });
+    await useSettingsStore().loadDeviceSettings();
     Object.assign(useSettingsStore().deviceSettings, patch);
     await vi.advanceTimersByTimeAsync(0);
     expect(setup.saveBlocker).toMatch(blocker ? new RegExp(`^${blocker}`) : /^$/);

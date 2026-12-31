@@ -19,8 +19,7 @@ test.describe("settings: Auto rotate", () => {
     await expect(page.getByText("Upcoming rotations")).toBeVisible();
 
     // A rule the builder would write differently must not be re-sent
-    await saveButton(page).click();
-    await expect(page.getByText("No changes to save")).toBeVisible();
+    await expect(saveButton(page)).toBeDisabled();
   });
 
   test("saves a hand-written cron rule @mock", async ({ page, mock }) => {
