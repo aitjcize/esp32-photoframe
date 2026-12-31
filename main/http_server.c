@@ -350,7 +350,8 @@ static esp_err_t parse_multipart_upload(httpd_req_t *req, const char *base_dir,
     return ESP_OK;
 }
 
-// Answers a request that draws or stores a picture when it can't be taken now
+// Answers a request that can't be taken now: one that draws or stores a picture, or
+// takes the memory an install needs
 static bool refuse_while_busy(httpd_req_t *req, bool display_busy)
 {
     const char *why = image_routes_busy_message(ota_installing(), display_busy);
@@ -1200,6 +1201,11 @@ static esp_err_t debug_log_download_handler(httpd_req_t *req)
     if (!any) {
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "No debug logs available");
         return ESP_FAIL;
+    }
+
+    // Sending hundreds of KB takes the internal RAM the download's TLS needs
+    if (refuse_while_busy(req, false)) {
+        return ESP_OK;
     }
 
     httpd_resp_set_type(req, "text/plain");
