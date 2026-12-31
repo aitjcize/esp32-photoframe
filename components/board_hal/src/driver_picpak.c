@@ -1,4 +1,4 @@
-#include "battery_adc_guard.h"
+#include "battery_adc.h"
 #include "battery_percent.h"
 #include "board_hal.h"
 #include "driver/gpio.h"
@@ -14,13 +14,15 @@ static const char *TAG = "board_hal_picpak";
 // For the pin to settle without the button's pull-up
 #define VBAT_SETTLE_MS 5
 
-static battery_adc_guard_t vbat;
+static battery_adc_t vbat;
+// The pin is also the button: its pull-up is off for the whole read
+static SemaphoreHandle_t s_key_mutex;
 static int s_last_mv = -1;
 
 static void battery_init(void)
 {
-    vbat.mutex = xSemaphoreCreateMutex();
-    if (!vbat.mutex) {
+    s_key_mutex = xSemaphoreCreateMutex();
+    if (!s_key_mutex) {
         return;
     }
     const battery_adc_config_t cfg = {
@@ -32,7 +34,7 @@ static void battery_init(void)
         .divider = BOARD_HAL_BAT_DIVIDER,
         .cal_scale = 1.0f,
     };
-    battery_adc_create(&cfg, &vbat.adc);
+    battery_adc_create(&cfg, &vbat);
 
     // The ADC took the pin; make it the button again
     const gpio_config_t key_cfg = {
@@ -86,27 +88,29 @@ esp_err_t board_hal_prepare_for_sleep(void)
 
     board_hal_led_set(BOARD_HAL_LED_ACTIVITY, false);
     epaper_enter_deepsleep();
-    if (vbat.mutex) {
-        battery_adc_guard_close(&vbat);
+    if (s_key_mutex) {
+        xSemaphoreTake(s_key_mutex, portMAX_DELAY);
+        battery_adc_destroy(&vbat);
+        xSemaphoreGive(s_key_mutex);
     }
     return ESP_OK;
 }
 
 int board_hal_get_battery_voltage(void)
 {
-    if (!vbat.mutex) {
+    if (!s_key_mutex) {
         return -1;
     }
-    xSemaphoreTake(vbat.mutex, portMAX_DELAY);
-    if (vbat.adc) {
+    xSemaphoreTake(s_key_mutex, portMAX_DELAY);
+    if (vbat.unit) {
         gpio_pullup_dis(BOARD_HAL_WAKEUP_KEY);
         vTaskDelay(pdMS_TO_TICKS(VBAT_SETTLE_MS));
-        int mv = battery_adc_read_mv(vbat.adc);
+        int mv = battery_adc_read_mv(&vbat);
         gpio_pullup_en(BOARD_HAL_WAKEUP_KEY);
         s_last_mv = battery_mv_beside_key(mv, s_last_mv);
     }
     int mv = s_last_mv;
-    xSemaphoreGive(vbat.mutex);
+    xSemaphoreGive(s_key_mutex);
     return mv;
 }
 

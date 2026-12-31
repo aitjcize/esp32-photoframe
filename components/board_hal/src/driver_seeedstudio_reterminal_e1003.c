@@ -35,13 +35,10 @@ static i2c_master_bus_handle_t i2c_bus = NULL;
 #define VBAT_CAL_SCALE 1.0f
 #endif
 
-static battery_adc_t *vbat_adc = NULL;
+static battery_adc_t vbat_adc;
 
 static void board_hal_battery_adc_init(void)
 {
-    if (vbat_adc)
-        return;
-
     // GPIO1 (ADC1_CH0) behind a 2:1 divider gated by BAT_EN
     battery_adc_config_t cfg = {
         .unit = ADC_UNIT_1,
@@ -216,9 +213,9 @@ esp_err_t board_hal_prepare_for_sleep(void)
     gpio_set_level(BOARD_HAL_SD_PWR_PIN, 0);
 #endif
 
+    // First: a read in progress would switch the divider on or off
+    battery_adc_destroy(&vbat_adc);
     gpio_set_level(BOARD_HAL_BAT_EN_PIN, 0);
-    battery_adc_destroy(vbat_adc);
-    vbat_adc = NULL;
 
     // Latch output levels through deep sleep
     gpio_hold_en(BOARD_HAL_LED_PIN);
@@ -239,12 +236,7 @@ bool board_hal_is_battery_connected(void)
 
 int board_hal_get_battery_voltage(void)
 {
-    if (!vbat_adc) {
-        board_hal_battery_adc_init();
-        if (!vbat_adc)
-            return -1;
-    }
-    return battery_adc_read_mv(vbat_adc);
+    return battery_adc_read_mv(&vbat_adc);
 }
 
 int board_hal_get_battery_percent(void)

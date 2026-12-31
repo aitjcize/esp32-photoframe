@@ -11,7 +11,7 @@
 
 static const char *TAG = "battery_adc";
 
-struct battery_adc {
+struct battery_adc_unit {
     battery_adc_config_t cfg;
     adc_oneshot_unit_handle_t adc;
     adc_cali_handle_t cali;  // NULL if eFuse calibration is unavailable
@@ -57,12 +57,17 @@ static void battery_adc_cali_destroy(adc_cali_handle_t cali)
 #endif
 }
 
-esp_err_t battery_adc_create(const battery_adc_config_t *cfg, battery_adc_t **out)
+esp_err_t battery_adc_create(const battery_adc_config_t *cfg, battery_adc_t *out)
 {
     if (!cfg || !out)
         return ESP_ERR_INVALID_ARG;
 
-    battery_adc_t *ctx = calloc(1, sizeof(*ctx));
+    out->unit = NULL;
+    out->mutex = xSemaphoreCreateMutex();
+    if (!out->mutex)
+        return ESP_ERR_NO_MEM;
+
+    struct battery_adc_unit *ctx = calloc(1, sizeof(*ctx));
     if (!ctx)
         return ESP_ERR_NO_MEM;
     ctx->cfg = *cfg;
@@ -100,14 +105,12 @@ esp_err_t battery_adc_create(const battery_adc_config_t *cfg, battery_adc_t **ou
         ctx->cali = NULL;
     }
 
-    *out = ctx;
+    out->unit = ctx;
     return ESP_OK;
 }
 
-int battery_adc_read_mv(battery_adc_t *ctx)
+static int read_mv(const struct battery_adc_unit *ctx)
 {
-    if (!ctx || !ctx->adc)
-        return -1;
     const battery_adc_config_t *cfg = &ctx->cfg;
 
     if (cfg->enable_pin >= 0) {
@@ -142,13 +145,31 @@ int battery_adc_read_mv(battery_adc_t *ctx)
     return (int) ((float) raw_avg * (3300.0f / 4095.0f) * cfg->divider * scale);
 }
 
-void battery_adc_destroy(battery_adc_t *ctx)
+int battery_adc_read_mv(battery_adc_t *battery)
 {
-    if (!ctx)
+    if (!battery->mutex)
+        return -1;
+    // Held from switching the divider on to switching it off, settling included:
+    // another reader switching it off in between makes a full battery read empty
+    xSemaphoreTake(battery->mutex, portMAX_DELAY);
+    int mv = battery->unit ? read_mv(battery->unit) : -1;
+    xSemaphoreGive(battery->mutex);
+    return mv;
+}
+
+void battery_adc_destroy(battery_adc_t *battery)
+{
+    if (!battery->mutex)
         return;
-    if (ctx->cali)
-        battery_adc_cali_destroy(ctx->cali);
-    if (ctx->adc)
+    xSemaphoreTake(battery->mutex, portMAX_DELAY);
+    struct battery_adc_unit *ctx = battery->unit;
+    battery->unit = NULL;
+    if (ctx) {
+        if (ctx->cali)
+            battery_adc_cali_destroy(ctx->cali);
         adc_oneshot_del_unit(ctx->adc);
-    free(ctx);
+        free(ctx);
+    }
+    // The mutex stays for readers arriving while the frame goes to sleep
+    xSemaphoreGive(battery->mutex);
 }

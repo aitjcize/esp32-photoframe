@@ -3,6 +3,8 @@
 
 #include "esp_adc/adc_oneshot.h"
 #include "esp_err.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -23,29 +25,37 @@ typedef struct {
     float cal_scale;        // per-unit multimeter correction (1.0 = none)
 } battery_adc_config_t;
 
-typedef struct battery_adc battery_adc_t;
+// A board's battery reader, in static storage: it outlives battery_adc_destroy()
+// for tasks that still ask while the frame goes to sleep.
+typedef struct {
+    SemaphoreHandle_t mutex;  // one read at a time: each turns the load switch off again
+    struct battery_adc_unit *unit;
+} battery_adc_t;
 
 // Create an ADC oneshot unit/channel with eFuse calibration.
 //
 // The enable pin (if any) must already be configured as an output by the caller;
 // this helper only toggles its level during a read.
 //
+// Call once, before other tasks read the battery.
+//
 // @param cfg Configuration (copied internally).
-// @param out Receives the created handle on success.
+// @param out The board's reader. Reads give -1 if this fails.
 // @return ESP_OK on success, error code otherwise.
-esp_err_t battery_adc_create(const battery_adc_config_t *cfg, battery_adc_t **out);
+esp_err_t battery_adc_create(const battery_adc_config_t *cfg, battery_adc_t *out);
 
 // Read battery voltage in millivolts (divider and cal_scale applied).
 //
 // Enables the load switch, waits settle_ms, averages samples, converts via the
 // eFuse calibration (or a linear estimate if calibration was unavailable), then
-// disables the load switch.
+// disables the load switch. Any task may call it: reads wait for each other.
 //
-// @return Battery voltage in mV, or -1 on failure.
-int battery_adc_read_mv(battery_adc_t *ctx);
+// @return Battery voltage in mV, or -1 on failure and after battery_adc_destroy().
+int battery_adc_read_mv(battery_adc_t *battery);
 
-// Tear down the ADC unit + calibration scheme and free the handle.
-void battery_adc_destroy(battery_adc_t *ctx);
+// Tear down the ADC unit + calibration scheme, after any read in progress.
+// Later reads leave the load switch alone, so it can be latched off for sleep.
+void battery_adc_destroy(battery_adc_t *battery);
 
 #ifdef __cplusplus
 }

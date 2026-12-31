@@ -36,13 +36,10 @@ static i2c_master_bus_handle_t i2c_bus = NULL;
 #define VBAT_CAL_SCALE 1.0f
 #endif
 
-static battery_adc_t *vbat_adc = NULL;
+static battery_adc_t vbat_adc;
 
 static void board_hal_battery_adc_init(void)
 {
-    if (vbat_adc)
-        return;
-
     // The divider is always connected, so there is no enable pin or settle time.
     battery_adc_config_t cfg = {
         .unit = ADC_UNIT_1,
@@ -209,8 +206,7 @@ esp_err_t board_hal_prepare_for_sleep(void)
     // (as ESP-IDF's deep-sleep example does).
     rtc_gpio_isolate(BOARD_HAL_SPI_MOSI_PIN);
 
-    battery_adc_destroy(vbat_adc);
-    vbat_adc = NULL;
+    battery_adc_destroy(&vbat_adc);
 
     // If MAIN_PWR drops, the board powers off and a timer wake never happens.
     // It is an RTC pad, so it needs the RTC latch; the rail pins are digital pads.
@@ -230,12 +226,7 @@ bool board_hal_is_battery_connected(void)
 
 int board_hal_get_battery_voltage(void)
 {
-    if (!vbat_adc) {
-        board_hal_battery_adc_init();
-        if (!vbat_adc)
-            return -1;
-    }
-    return battery_adc_read_mv(vbat_adc);
+    return battery_adc_read_mv(&vbat_adc);
 }
 
 int board_hal_get_battery_percent(void)

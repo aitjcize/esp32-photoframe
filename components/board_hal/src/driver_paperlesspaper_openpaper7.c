@@ -46,7 +46,7 @@ static const char *TAG = "board_hal_openpaper7";
 static i2c_master_bus_handle_t i2c_bus = NULL;
 static i2c_master_dev_handle_t fusb303 = NULL;
 static esp_flash_t *ext_flash = NULL;
-static battery_adc_t *vbat_adc = NULL;
+static battery_adc_t vbat_adc;
 
 // The frame takes ordinary AA cells as well as NiMH, and nothing on the board
 // tells them apart, so it never charges (nor does the maker's firmware). The
@@ -82,9 +82,6 @@ static void accelerometer_standby(void)
 
 static void board_hal_battery_adc_init(void)
 {
-    if (vbat_adc)
-        return;
-
     battery_adc_config_t cfg = {
         .unit = ADC_UNIT_1,
         .channel = BOARD_HAL_BAT_ADC_CHANNEL,
@@ -246,8 +243,7 @@ esp_err_t board_hal_prepare_for_sleep(void)
     // The external flash stays on the bus: storage is unmounted after this
     // returns (power_manager_enter_sleep), and the W25Q128 idles at a few uA.
 
-    battery_adc_destroy(vbat_adc);
-    vbat_adc = NULL;
+    battery_adc_destroy(&vbat_adc);
 
     // The C6 holds single pads in deep sleep, no gpio_deep_sleep_hold_en()
     gpio_hold_en(BOARD_HAL_LED_PIN);
@@ -264,12 +260,7 @@ bool board_hal_is_battery_connected(void)
 
 int board_hal_get_battery_voltage(void)
 {
-    if (!vbat_adc) {
-        board_hal_battery_adc_init();
-        if (!vbat_adc)
-            return -1;
-    }
-    return battery_adc_read_mv(vbat_adc);
+    return battery_adc_read_mv(&vbat_adc);
 }
 
 int board_hal_get_battery_percent(void)

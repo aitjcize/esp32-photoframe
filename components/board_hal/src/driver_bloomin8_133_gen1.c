@@ -1,4 +1,4 @@
-#include "battery_adc_guard.h"
+#include "battery_adc.h"
 #include "battery_percent.h"
 #include "bloomin8_power.h"
 #include "board_hal.h"
@@ -22,7 +22,7 @@ static const char *TAG = "board_hal_bloomin8_133_gen1";
 #define VBAT_CAL_SCALE 1.0f
 #endif
 
-static battery_adc_guard_t vbat;
+static battery_adc_t vbat;
 
 esp_err_t board_hal_init(void)
 {
@@ -67,12 +67,7 @@ esp_err_t board_hal_init(void)
         .divider = VBAT_VOLTAGE_DIVIDER,
         .cal_scale = VBAT_CAL_SCALE,
     };
-    vbat.mutex = xSemaphoreCreateMutex();
-    if (!vbat.mutex) {
-        return ESP_ERR_NO_MEM;
-    }
-
-    if (battery_adc_create(&vbat_cfg, &vbat.adc) != ESP_OK) {
+    if (battery_adc_create(&vbat_cfg, &vbat) != ESP_OK) {
         ESP_LOGW(TAG, "Battery voltage unavailable");
     }
     return ESP_OK;
@@ -91,7 +86,7 @@ esp_err_t board_hal_prepare_for_sleep(void)
 {
     gpio_hold_en(BOARD_HAL_BT_ENABLE_PIN);
     epaper_enter_deepsleep();
-    battery_adc_guard_close(&vbat);
+    battery_adc_destroy(&vbat);
     gpio_set_level(BOARD_HAL_AUX_ENABLE_PIN, 0);
     gpio_hold_en(BOARD_HAL_AUX_ENABLE_PIN);
     return ESP_OK;
@@ -105,7 +100,7 @@ bool board_hal_is_battery_connected(void)
 
 int board_hal_get_battery_voltage(void)
 {
-    return battery_adc_guard_read_mv(&vbat);
+    return battery_adc_read_mv(&vbat);
 }
 
 int board_hal_get_battery_percent(void)

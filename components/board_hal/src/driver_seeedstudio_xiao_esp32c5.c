@@ -1,4 +1,4 @@
-#include "battery_adc_guard.h"
+#include "battery_adc.h"
 #include "battery_percent.h"
 #include "board_hal.h"
 #include "driver/gpio.h"
@@ -22,7 +22,7 @@ static const char *TAG = "board_hal_xiao_c5";
 #define VBAT_CAL_SCALE 1.0f
 #endif
 
-static battery_adc_guard_t vbat;
+static battery_adc_t vbat;
 
 esp_err_t board_hal_init(void)
 {
@@ -63,11 +63,6 @@ esp_err_t board_hal_init(void)
         .divider = VBAT_VOLTAGE_DIVIDER,
         .cal_scale = VBAT_CAL_SCALE,
     };
-    vbat.mutex = xSemaphoreCreateMutex();
-    if (!vbat.mutex) {
-        return ESP_ERR_NO_MEM;
-    }
-
     // The TPS22916 gates the divider; the ADC reads 0V unless GPIO26 is HIGH.
     gpio_config_t io_conf = {
         .pin_bit_mask = (1ULL << VBAT_ADC_ENABLE_PIN),
@@ -78,7 +73,7 @@ esp_err_t board_hal_init(void)
     };
     gpio_config(&io_conf);
     gpio_set_level(VBAT_ADC_ENABLE_PIN, 0);  // Keep LOW by default to save power
-    battery_adc_create(&vbat_cfg, &vbat.adc);
+    battery_adc_create(&vbat_cfg, &vbat);
 
     return ESP_OK;
 }
@@ -89,7 +84,7 @@ esp_err_t board_hal_prepare_for_sleep(void)
 
     epaper_enter_deepsleep();
 
-    battery_adc_guard_close(&vbat);
+    battery_adc_destroy(&vbat);
 
     // Latch the load switch off; a floating pin can re-enable it and drain the
     // battery divider.
@@ -113,7 +108,7 @@ bool board_hal_is_battery_connected(void)
 
 int board_hal_get_battery_voltage(void)
 {
-    return battery_adc_guard_read_mv(&vbat);
+    return battery_adc_read_mv(&vbat);
 }
 
 int board_hal_get_battery_percent(void)

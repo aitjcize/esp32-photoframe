@@ -10,7 +10,7 @@
 
 static const char *TAG = "board_hal_ws133e6";
 
-static battery_adc_t *vbat_adc = NULL;
+static battery_adc_t vbat_adc;
 
 esp_err_t board_hal_init(void)
 {
@@ -78,8 +78,7 @@ esp_err_t board_hal_prepare_for_sleep(void)
 
     sdcard_deinit();
     epaper_enter_deepsleep();
-    battery_adc_destroy(vbat_adc);
-    vbat_adc = NULL;
+    battery_adc_destroy(&vbat_adc);
     return ESP_OK;
 }
 
@@ -90,7 +89,7 @@ bool board_hal_is_battery_connected(void)
 
 int board_hal_get_battery_voltage(void)
 {
-    return battery_adc_read_mv(vbat_adc);
+    return battery_adc_read_mv(&vbat_adc);
 }
 
 int board_hal_get_battery_percent(void)

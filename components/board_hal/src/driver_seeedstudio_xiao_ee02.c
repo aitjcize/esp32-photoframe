@@ -21,7 +21,7 @@ static const char *TAG = "board_hal_ee02";
 #define VBAT_CAL_SCALE 1.0f
 #endif
 
-static battery_adc_t *vbat_adc = NULL;
+static battery_adc_t vbat_adc;
 
 esp_err_t board_hal_init(void)
 {
@@ -83,15 +83,15 @@ esp_err_t board_hal_prepare_for_sleep(void)
 
     epaper_enter_deepsleep();
 
+    // First: a read in progress would leave the load switch latched on
+    battery_adc_destroy(&vbat_adc);
+
     // Hold the load switch off through deep sleep; a floating pin can enable it
     // and drain the battery through the divider.
     gpio_set_direction(VBAT_ADC_ENABLE_PIN, GPIO_MODE_OUTPUT);
     gpio_set_level(VBAT_ADC_ENABLE_PIN, 0);
     gpio_hold_en(VBAT_ADC_ENABLE_PIN);
     gpio_deep_sleep_hold_en();
-
-    battery_adc_destroy(vbat_adc);
-    vbat_adc = NULL;
 
     return ESP_OK;
 }
@@ -103,7 +103,7 @@ bool board_hal_is_battery_connected(void)
 
 int board_hal_get_battery_voltage(void)
 {
-    return battery_adc_read_mv(vbat_adc);
+    return battery_adc_read_mv(&vbat_adc);
 }
 
 int board_hal_get_battery_percent(void)
