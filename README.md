@@ -131,7 +131,7 @@ before enabling it in **Settings > Power**.
 
 **Firmware updates**
 
-Choose a release channel in the **Firmware Update (OTA)** card. **Stable** (the default) tracks published GitHub releases. **Dev** tracks the development build for your board in the [web flasher](https://aitjcize.github.io/esp32-photoframe/#flash) and may be unstable. Changing the channel saves your preference and clears the previous offer. Select **Check**, then **Install** to update now.
+Choose a release channel in **Settings > Firmware**. **Stable** (the default) tracks published GitHub releases. **Dev** tracks the development build for your board in the [web flasher](https://aitjcize.github.io/esp32-photoframe/#flash) and may be unstable. Changing the channel saves your preference and clears the previous offer. Select **Check**, then **Install** to update now.
 
 **Update firmware automatically** is off by default. When enabled, the frame checks the selected channel daily. A sleeping frame installs after showing its next picture on a scheduled wake. If the battery is below 3.6 V, it waits for a later day. To return from a Dev build to Stable, select **Stable** and use **Check** and **Install**. The frame rolls back firmware that repeatedly crashes and skips that build on automatic updates.
 

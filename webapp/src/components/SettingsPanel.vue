@@ -7,6 +7,7 @@ import GrayscaleCalibration from "./GrayscaleCalibration.vue";
 import ProcessingControls from "./ProcessingControls.vue";
 import RotationSchedule from "./RotationSchedule.vue";
 import LastCrash from "./LastCrash.vue";
+import OtaUpdate from "./OtaUpdate.vue";
 import PanelSelect from "./PanelSelect.vue";
 import TailscaleSettings from "./TailscaleSettings.vue";
 import WifiModeCard from "./WifiModeCard.vue";
@@ -140,6 +141,10 @@ const saveBlocker = computed(() => {
   if (timezoneError.value) return "Fix the time zone rule first";
   return "";
 });
+
+// An update to install, or one that didn't go through: shown on the tab, whose
+// content is hidden behind the others
+const firmwareNotice = ref("");
 
 // Device time. The device reports its local wall-clock time as text; tick it
 // forward from there instead of re-deriving local time from the TZ rule,
@@ -637,6 +642,18 @@ async function performFactoryReset() {
         <v-tab value="ai"> AI generation </v-tab>
         <v-tab value="calibration">
           {{ appStore.isGrayscale ? "Grayscale" : "Palette" }}
+        </v-tab>
+        <v-tab value="firmware">
+          <v-badge
+            :model-value="!!firmwareNotice"
+            :label="firmwareNotice"
+            dot
+            floating
+            color="primary"
+            style="line-height: inherit"
+          >
+            Firmware
+          </v-badge>
         </v-tab>
         <v-tab value="maintenance"> Maintenance </v-tab>
       </v-tabs>
@@ -1292,6 +1309,12 @@ async function performFactoryReset() {
             <PaletteCalibration v-else />
           </v-tabs-window-item>
 
+          <!-- Firmware Tab. Eager: it finds updates for the tab's dot, and an
+               install or upload goes on while another tab is open -->
+          <v-tabs-window-item value="firmware" eager>
+            <OtaUpdate class="mt-2" @notice="firmwareNotice = $event" />
+          </v-tabs-window-item>
+
           <!-- Maintenance Tab -->
           <v-tabs-window-item value="maintenance">
             <div class="text-subtitle-1 mt-2 mb-4">Settings backup</div>
@@ -1372,7 +1395,8 @@ async function performFactoryReset() {
         </v-tabs-window>
       </v-card-text>
 
-      <v-card-actions class="px-4 pb-4">
+      <!-- The Firmware tab saves each choice as it is made -->
+      <v-card-actions v-if="tab !== 'firmware'" class="px-4 pb-4">
         <v-spacer />
         <v-fade-transition>
           <v-chip v-if="saveSuccess" color="success" variant="tonal">

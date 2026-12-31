@@ -1,7 +1,9 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import { useAppStore } from "../stores";
 
+// What the owner should look at here, "" for nothing
+const emit = defineEmits(["notice"]);
 const appStore = useAppStore();
 
 const currentVersion = ref("Loading...");
@@ -32,6 +34,13 @@ let statusPollInterval = null;
 let channelRevision = 0;
 
 const updateAvailable = computed(() => otaState.value === "update_available");
+watch(
+  () => {
+    if (updateAvailable.value) return "Update available";
+    return autoUpdateError.value ? "The last automatic update didn't go through" : "";
+  },
+  (notice) => emit("notice", notice)
+);
 const checking = computed(() => otaState.value === "checking");
 const installing = computed(
   () => otaState.value === "downloading" || otaState.value === "installing"
@@ -284,172 +293,158 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <v-card style="overflow: visible">
-    <v-card-title class="d-flex align-center">
-      <v-icon icon="mdi-cellphone-arrow-down" class="mr-2" />
-      Firmware
-    </v-card-title>
+  <div>
+    <v-radio-group
+      v-if="channel"
+      v-model="channel"
+      label="Release channel"
+      inline
+      color="primary"
+      :disabled="savingChannel || checking || installing || uploading || otaState === 'success'"
+      :hint="
+        channel === 'dev'
+          ? 'Dev follows the web flasher’s development build. It may be unstable. Automatic updates also use this channel.'
+          : 'Stable follows published releases. To return from a Dev build, use Check and then Install.'
+      "
+      persistent-hint
+      class="mb-4"
+      @update:model-value="saveChannel"
+    >
+      <v-radio label="Stable" value="stable" />
+      <v-radio label="Dev" value="dev" />
+    </v-radio-group>
 
-    <v-card-text>
-      <v-radio-group
-        v-if="channel"
-        v-model="channel"
-        label="Release channel"
-        inline
-        color="primary"
-        :disabled="savingChannel || checking || installing || uploading || otaState === 'success'"
-        :hint="
-          channel === 'dev'
-            ? 'Dev follows the web flasher’s development build. It may be unstable. Automatic updates also use this channel.'
-            : 'Stable follows published releases. To return from a Dev build, use Check and then Install.'
-        "
-        persistent-hint
-        class="mb-4"
-        @update:model-value="saveChannel"
-      >
-        <v-radio label="Stable" value="stable" />
-        <v-radio label="Dev" value="dev" />
-      </v-radio-group>
+    <v-row align="center">
+      <v-col cols="12" md="4">
+        <v-list-item>
+          <v-list-item-title class="text-body-2 text-grey"> Current version </v-list-item-title>
+          <v-list-item-subtitle class="text-h6">
+            {{ currentVersion }}
+          </v-list-item-subtitle>
+        </v-list-item>
+      </v-col>
 
-      <v-row align="center">
-        <v-col cols="12" md="4">
-          <v-list-item>
-            <v-list-item-title class="text-body-2 text-grey"> Current version </v-list-item-title>
-            <v-list-item-subtitle class="text-h6">
-              {{ currentVersion }}
-            </v-list-item-subtitle>
-          </v-list-item>
-        </v-col>
+      <v-col cols="12" md="4">
+        <v-list-item>
+          <v-list-item-title class="text-body-2 text-grey"> Latest version </v-list-item-title>
+          <v-list-item-subtitle class="text-h6">
+            <span :class="{ 'text-success': updateAvailable }">
+              {{ latestVersion }}
+            </span>
+          </v-list-item-subtitle>
+        </v-list-item>
+      </v-col>
 
-        <v-col cols="12" md="4">
-          <v-list-item>
-            <v-list-item-title class="text-body-2 text-grey"> Latest version </v-list-item-title>
-            <v-list-item-subtitle class="text-h6">
-              <span :class="{ 'text-success': updateAvailable }">
-                {{ latestVersion }}
-              </span>
-            </v-list-item-subtitle>
-          </v-list-item>
-        </v-col>
+      <v-col cols="12" md="4" class="d-flex flex-wrap justify-end gap-2">
+        <v-btn
+          variant="outlined"
+          :loading="checking"
+          :disabled="savingChannel || installing || uploading"
+          class="mr-2"
+          @click="checkForUpdate"
+        >
+          <v-icon icon="mdi-refresh" start />
+          Check
+        </v-btn>
 
-        <v-col cols="12" md="4" class="d-flex flex-wrap justify-end gap-2">
-          <v-btn
+        <v-btn
+          v-if="updateAvailable"
+          color="primary"
+          :loading="installing"
+          :disabled="savingChannel"
+          @click="installUpdate"
+        >
+          <v-icon icon="mdi-download" start />
+          Install
+        </v-btn>
+      </v-col>
+    </v-row>
+
+    <v-switch
+      v-model="autoUpdate"
+      label="Update firmware automatically"
+      color="primary"
+      class="mt-2"
+      :loading="savingAutoUpdate"
+      :disabled="savingAutoUpdate"
+      hint="Checks the selected channel daily and installs available updates. A frame that sleeps installs on a scheduled wake, after showing the next picture."
+      persistent-hint
+      @update:model-value="saveAutoUpdate"
+    />
+
+    <v-switch
+      v-model="showUpload"
+      label="Install firmware from a file"
+      color="primary"
+      class="mt-2"
+      hint="For a frame that can't reach GitHub."
+      persistent-hint
+    />
+
+    <v-expand-transition>
+      <div v-if="showUpload" class="mt-4">
+        <p class="text-body-2 mb-2">
+          Download <code>{{ firmwareFileName }}</code> from a
+          <a href="https://github.com/aitjcize/esp32-photoframe/releases" target="_blank"
+            >release</a
+          >
+          (not the merged file), choose it here and install. The frame restarts into it, and goes
+          back to the firmware it has now if the new one keeps crashing.
+        </p>
+        <div class="d-flex align-center ga-2">
+          <v-file-input
+            v-model="firmwareFile"
+            accept=".bin"
+            label="Firmware file"
             variant="outlined"
-            :loading="checking"
-            :disabled="savingChannel || installing || uploading"
-            class="mr-2"
-            @click="checkForUpdate"
-          >
-            <v-icon icon="mdi-refresh" start />
-            Check
-          </v-btn>
-
+            density="compact"
+            prepend-icon="mdi-upload"
+            hide-details
+            :disabled="uploading"
+          />
           <v-btn
-            v-if="updateAvailable"
             color="primary"
-            :loading="installing"
-            :disabled="savingChannel"
-            @click="installUpdate"
+            :loading="uploading"
+            :disabled="
+              savingChannel ||
+              !firmwareFile ||
+              (Array.isArray(firmwareFile) && !firmwareFile.length)
+            "
+            @click="uploadFirmware"
           >
-            <v-icon icon="mdi-download" start />
-            Install
+            Install file
           </v-btn>
-        </v-col>
-      </v-row>
-
-      <v-switch
-        v-model="autoUpdate"
-        label="Update firmware automatically"
-        color="primary"
-        class="mt-2"
-        :loading="savingAutoUpdate"
-        :disabled="savingAutoUpdate"
-        hint="Checks the selected channel daily and installs available updates. A frame that sleeps installs on a scheduled wake, after showing the next picture."
-        persistent-hint
-        @update:model-value="saveAutoUpdate"
-      />
-
-      <v-switch
-        v-model="showUpload"
-        label="Install firmware from a file"
-        color="primary"
-        class="mt-2"
-        hint="For a frame that can't reach GitHub."
-        persistent-hint
-      />
-
-      <v-expand-transition>
-        <div v-if="showUpload" class="mt-4">
-          <p class="text-body-2 mb-2">
-            Download <code>{{ firmwareFileName }}</code> from a
-            <a href="https://github.com/aitjcize/esp32-photoframe/releases" target="_blank"
-              >release</a
-            >
-            (not the merged file), choose it here and install. The frame restarts into it, and goes
-            back to the firmware it has now if the new one keeps crashing.
-          </p>
-          <div class="d-flex align-center ga-2">
-            <v-file-input
-              v-model="firmwareFile"
-              accept=".bin"
-              label="Firmware file"
-              variant="outlined"
-              density="compact"
-              prepend-icon="mdi-upload"
-              hide-details
-              :disabled="uploading"
-            />
-            <v-btn
-              color="primary"
-              :loading="uploading"
-              :disabled="
-                savingChannel ||
-                !firmwareFile ||
-                (Array.isArray(firmwareFile) && !firmwareFile.length)
-              "
-              @click="uploadFirmware"
-            >
-              Install file
-            </v-btn>
-          </div>
         </div>
-      </v-expand-transition>
+      </div>
+    </v-expand-transition>
 
-      <v-alert
-        v-for="rolledBackVersion in rolledBackVersions"
-        :key="rolledBackVersion"
-        type="warning"
-        variant="tonal"
-        class="mt-4"
-        density="compact"
-      >
-        Firmware {{ rolledBackVersion }} didn't start properly. The frame won't install it
-        automatically. You can retry it manually.
-      </v-alert>
+    <v-alert
+      v-for="rolledBackVersion in rolledBackVersions"
+      :key="rolledBackVersion"
+      type="warning"
+      variant="tonal"
+      class="mt-4"
+      density="compact"
+    >
+      Firmware {{ rolledBackVersion }} didn't start properly. The frame won't install it
+      automatically. You can retry it manually.
+    </v-alert>
 
-      <v-alert v-if="autoUpdateError" type="info" variant="tonal" class="mt-4" density="compact">
-        The last automatic update didn't go through: {{ autoUpdateError }}. The frame will try
-        again.
-      </v-alert>
+    <v-alert v-if="autoUpdateError" type="info" variant="tonal" class="mt-4" density="compact">
+      The last automatic update didn't go through: {{ autoUpdateError }}. The frame will try again.
+    </v-alert>
 
-      <!-- Progress Bar -->
-      <v-expand-transition>
-        <div v-if="installing" class="mt-4">
-          <v-progress-linear :model-value="progress" color="primary" height="8" rounded />
-          <p class="text-body-2 text-center mt-2">{{ progress }}%</p>
-        </div>
-      </v-expand-transition>
+    <!-- Progress Bar -->
+    <v-expand-transition>
+      <div v-if="installing" class="mt-4">
+        <v-progress-linear :model-value="progress" color="primary" height="8" rounded />
+        <p class="text-body-2 text-center mt-2">{{ progress }}%</p>
+      </div>
+    </v-expand-transition>
 
-      <!-- Status Message -->
-      <v-alert
-        v-if="statusMessage"
-        :type="statusType"
-        variant="tonal"
-        class="mt-4"
-        density="compact"
-      >
-        {{ statusMessage }}
-      </v-alert>
-    </v-card-text>
-  </v-card>
+    <!-- Status Message -->
+    <v-alert v-if="statusMessage" :type="statusType" variant="tonal" class="mt-4" density="compact">
+      {{ statusMessage }}
+    </v-alert>
+  </div>
 </template>

@@ -1,10 +1,21 @@
-import { expect, nextConfigPatch, openApp, test } from "./support/fixtures.js";
+import {
+  expect,
+  nextConfigPatch,
+  openApp as openMain,
+  openSettingsTab,
+  test,
+} from "./support/fixtures.js";
 
-const otaCard = (page) => page.locator(".v-card", { hasText: "Firmware" });
+const firmwareTab = (page) => page.getByRole("tab", { name: "Firmware" });
+const openApp = async (page) => {
+  await openMain(page);
+  await openSettingsTab(page, "Firmware");
+};
+const otaCard = (page) => page.locator(".v-window-item--active");
 const version = (card, label) =>
   card.locator(".v-list-item", { hasText: label }).locator(".v-list-item-subtitle");
 
-test.describe("firmware update card", () => {
+test.describe("firmware tab", () => {
   test("shows the firmware the frame runs", async ({ page, frame }) => {
     const status = await frame.get("/api/ota/status");
     expect(status.device_id).toBe((await frame.get("/api/system-info")).device_id);
@@ -37,6 +48,7 @@ test.describe("firmware update card", () => {
     await card.getByText("Dev", { exact: true }).click();
     await expect(card.getByRole("button", { name: "Install" })).toHaveCount(0);
     await page.reload();
+    await openSettingsTab(page, "Firmware");
     await expect(card.getByRole("radio", { name: "Dev" })).toBeChecked();
     await check.click();
     await expect(version(card, "Latest version")).toHaveText("dev-012abcd");
@@ -126,6 +138,36 @@ test.describe("firmware update card", () => {
     await card.getByRole("button", { name: "Install file" }).click();
     await expect(card.getByText("Update successful! The frame will restart...")).toBeVisible();
     expect((await mock.state()).otaUploads).toBe(1);
+  });
+
+  test("an update shows on the tab, and an install goes on behind another @mock @destructive", async ({
+    page,
+    mock,
+  }) => {
+    await mock.patch({ ota: { state: "update_available", latest_version: "2.22.0" } });
+    await openMain(page);
+    const dot = firmwareTab(page).getByLabel("Update available");
+    await expect(dot).toBeVisible();
+
+    await openSettingsTab(page, "Firmware");
+    // Each choice here is saved as it is made
+    await expect(page.getByRole("button", { name: "Save settings" })).toHaveCount(0);
+    await otaCard(page).getByRole("button", { name: "Install" }).click();
+    await openSettingsTab(page, "Power");
+    await expect(page.getByRole("button", { name: "Save settings" })).toBeVisible();
+    await expect.poll(async () => (await mock.state()).ota.state).toBe("success");
+    await openSettingsTab(page, "Firmware");
+    await expect(otaCard(page).getByText("Update successful!")).toBeVisible();
+    await expect(dot).toHaveCount(0);
+  });
+
+  test("says why an automatic update didn't go through @mock", async ({ page, frame, mock }) => {
+    await frame.patchConfig({ auto_update: true });
+    await mock.patch({ ota: { auto_update_error: "Battery too low to update (3510 mV)" } });
+    await openMain(page);
+    await expect(firmwareTab(page).getByLabel("didn't go through")).toBeVisible();
+    await openSettingsTab(page, "Firmware");
+    await expect(otaCard(page)).toContainText("Battery too low to update (3510 mV)");
   });
 
   test("shows the reason of a failed update @mock", async ({ page, mock }) => {

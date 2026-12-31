@@ -240,6 +240,18 @@ describe("OtaUpdate", () => {
     expect(wrapper.text()).not.toContain("OTA update failed");
   });
 
+  it.each([
+    [status("update_available"), [["Update available"]]],
+    [
+      status("idle", { auto_update_error: "OTA update failed" }),
+      [["The last automatic update didn't go through"]],
+    ],
+    [status("idle"), undefined],
+  ])("tells the tab what to look at: %j", async (answer, notices) => {
+    frame([answer]);
+    expect((await mounted()).emitted("notice")).toEqual(notices);
+  });
+
   it("saves the auto update switch on its own and undoes it on failure", async () => {
     const fetch = frame([status("idle")], {
       "PATCH /api/config": textResponse("", 401, "application/json"),

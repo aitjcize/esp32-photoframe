@@ -6,8 +6,8 @@ test.describe("main app", () => {
     await openApp(page);
 
     await expect(page.locator("footer")).toContainText(`${info.project_name} ${info.version}`);
-    await expect(page.getByText("Firmware", { exact: true })).toBeVisible();
-    // The OTA card replaces its placeholder with the running version
+    await expect(page.getByRole("tab", { name: "Firmware" })).toBeVisible();
+    // The Firmware tab replaces its placeholder with the running version
     await expect(page.getByText("Loading...", { exact: true })).toHaveCount(0);
     const hasStorage = info.sdcard_inserted || info.has_flash_storage;
     await expect(page.getByText("Albums & gallery")).toBeVisible({ visible: hasStorage });

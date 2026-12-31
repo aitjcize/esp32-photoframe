@@ -22,7 +22,6 @@ const stubs = {
   AlbumGallery: { template: "<div class='album-gallery' />" },
   ImageUpload: true,
   SettingsPanel: true,
-  OtaUpdate: true,
 };
 
 function frame(info = INFO, extra = {}) {
