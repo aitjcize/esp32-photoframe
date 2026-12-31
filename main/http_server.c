@@ -1444,17 +1444,17 @@ static esp_err_t config_handler(httpd_req_t *req)
 
         add_pin_fields(root, NULL);
 
-        const char *fetch_error = utils_get_last_fetch_error();
-        if (fetch_error && strlen(fetch_error) > 0) {
-            cJSON_AddStringToObject(root, "last_fetch_error", fetch_error);
-        }
-
         cJSON_AddStringToObject(root, "access_token", config_manager_get_access_token());
         cJSON_AddStringToObject(root, "http_header_key", config_manager_get_http_header_key());
         cJSON_AddStringToObject(root, "http_header_value", config_manager_get_http_header_value());
 
         cJSON_AddBoolToObject(root, "save_downloaded_images",
                               config_manager_get_save_downloaded_images());
+
+        const char *fetch_error = utils_get_last_fetch_error();
+        if (fetch_error && strlen(fetch_error) > 0) {
+            cJSON_AddStringToObject(root, "last_fetch_error", fetch_error);
+        }
 
         // Power
         cJSON_AddBoolToObject(root, "deep_sleep_enabled", config_manager_get_deep_sleep_enabled());
@@ -1464,12 +1464,13 @@ static esp_err_t config_handler(httpd_req_t *req)
             bt_wake_config_t bt = config_manager_get_bt_wake();
 #ifdef BOARD_HAL_BT_WAKE_BUILTIN
             cJSON_AddBoolToObject(root, "bt_wake_builtin", true);
-#else
-            // Which module is wired is the owner's choice; the frame can't tell
-            cJSON_AddStringToObject(root, "bt_wake_mode", bt.on_connect ? "link" : "pulse");
 #endif
             cJSON_AddBoolToObject(root, "bt_wake_enabled", bt.enabled);
             cJSON_AddNumberToObject(root, "bt_wake_gpio", bt.gpio);
+#ifndef BOARD_HAL_BT_WAKE_BUILTIN
+            // Which module is wired is the owner's choice; the frame can't tell
+            cJSON_AddStringToObject(root, "bt_wake_mode", bt.on_connect ? "link" : "pulse");
+#endif
             cJSON_AddStringToObject(root, "bt_wake_mac", bt.mac);
             cJSON_AddItemToObject(root, "bt_wake_pins", cJSON_CreateIntArray(gpios, pin_count));
         }

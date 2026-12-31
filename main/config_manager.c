@@ -149,6 +149,7 @@ static char etag_url[IMAGE_URL_MAX_LEN] = {0};  // the URL image_etag came from
 static char legacy_download_scope[DOWNLOAD_SCOPE_LEN + 1];
 
 // Power
+static bool deep_sleep_enabled = true;
 // A single NVS record keeps the module and its wiring together. A different
 // board's Wake pin could be an active-high input on this one.
 typedef struct {
@@ -159,7 +160,6 @@ typedef struct {
     uint8_t on_connect;  // Absent in the original pulse-only record
 } bt_wake_record_t;
 static bt_wake_config_t bt_wake;
-static bool deep_sleep_enabled = true;
 static bool low_battery_indicator = true;  // Badge on the picture when the battery is low
 static int low_battery_threshold = LOW_BATTERY_THRESHOLD_DEFAULT;
 
@@ -740,15 +740,6 @@ esp_err_t config_manager_init(void)
 
         // Schedules, and the settings of firmware before them
         legacy_read(nvs_handle, legacy);
-        get_str(nvs_handle, NVS_DOWNLOAD_SCOPE0_KEY, legacy_download_scope,
-                sizeof(legacy_download_scope));
-        uint32_t pending = 0;
-        bool has_pending =
-            nvs_get_u32(nvs_handle, NVS_ROTATE_MIRROR_PENDING_KEY, &pending) == ESP_OK;
-        if (!legacy->has_cron &&
-            nvs_get_i32(nvs_handle, NVS_ROTATE_INTERVAL_KEY, &legacy_interval) == ESP_OK) {
-            migrate_legacy_interval = true;
-        }
         // Missing only when NVS says so: one it couldn't read is left as it is
         size_t sched_len = 0;
         esp_err_t sched_err = nvs_get_str(nvs_handle, NVS_ROTATE_SCHEDULES_KEY, NULL, &sched_len);
@@ -763,6 +754,9 @@ esp_err_t config_manager_init(void)
             }
         }
         stored_unreadable = sched_err != ESP_OK && sched_err != ESP_ERR_NVS_NOT_FOUND;
+        uint32_t pending = 0;
+        bool has_pending =
+            nvs_get_u32(nvs_handle, NVS_ROTATE_MIRROR_PENDING_KEY, &pending) == ESP_OK;
         // Pending only for the schedules stored: a save cut short before them
         // left the older keys as they were (and maybe an older firmware's
         // edits, still to take; TLA+)
@@ -770,6 +764,10 @@ esp_err_t config_manager_init(void)
             has_pending && stored_scheds &&
             pending == cert_sum((const uint8_t *) stored_scheds, strlen(stored_scheds) + 1);
         pending_stale = has_pending && !mirror_pending && !stored_unreadable;
+        if (!legacy->has_cron &&
+            nvs_get_i32(nvs_handle, NVS_ROTATE_INTERVAL_KEY, &legacy_interval) == ESP_OK) {
+            migrate_legacy_interval = true;
+        }
 
         int32_t stored_last_index = -1;
         if (nvs_get_i32(nvs_handle, NVS_LAST_INDEX_KEY, &stored_last_index) == ESP_OK) {
@@ -805,6 +803,15 @@ esp_err_t config_manager_init(void)
             }
         }
 
+        get_str(nvs_handle, NVS_CA_CERT_SERVER_KEY, legacy_srv, sizeof(legacy_srv));
+        snprintf(ca_cert_mirror, sizeof(ca_cert_mirror), "%s", legacy_der ? legacy_srv : "");
+        ca_cert_mirror_sum = legacy_der ? cert_sum(legacy_der, legacy_der_len) : 0;
+        ca_cert_mirror_stale = (legacy_der != NULL) != (legacy_srv[0] != '\0');
+        uint32_t sum = 0;
+        cert_replaced =
+            legacy_der && (nvs_get_u32(nvs_handle, NVS_CA_CERT_SUM_KEY, &sum) != ESP_OK ||
+                           sum != cert_sum(legacy_der, legacy_der_len));
+
         // The ETag is "<url>\n<etag>" under etag_url; image_etag, which older
         // firmware reads, holds it only while it is the first schedule's URL's
         get_str(nvs_handle, NVS_IMAGE_ETAG_KEY, legacy_etag, sizeof(legacy_etag));
@@ -820,14 +827,8 @@ esp_err_t config_manager_init(void)
                 snprintf(image_etag, sizeof(image_etag), "%s", nl + 1);
             }
         }
-        get_str(nvs_handle, NVS_CA_CERT_SERVER_KEY, legacy_srv, sizeof(legacy_srv));
-        snprintf(ca_cert_mirror, sizeof(ca_cert_mirror), "%s", legacy_der ? legacy_srv : "");
-        ca_cert_mirror_sum = legacy_der ? cert_sum(legacy_der, legacy_der_len) : 0;
-        ca_cert_mirror_stale = (legacy_der != NULL) != (legacy_srv[0] != '\0');
-        uint32_t sum = 0;
-        cert_replaced =
-            legacy_der && (nvs_get_u32(nvs_handle, NVS_CA_CERT_SUM_KEY, &sum) != ESP_OK ||
-                           sum != cert_sum(legacy_der, legacy_der_len));
+        get_str(nvs_handle, NVS_DOWNLOAD_SCOPE0_KEY, legacy_download_scope,
+                sizeof(legacy_download_scope));
 
         // Power
         uint8_t deep_sleep_val = 1;

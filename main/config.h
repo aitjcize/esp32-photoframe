@@ -43,13 +43,12 @@ typedef enum { SD_ROTATION_RANDOM = 0, SD_ROTATION_SEQUENTIAL = 1 } sd_rotation_
 #define STATUS_URL_MAX_LEN 256
 
 // Auto Rotate
-#define ROTATION_MODE_MAX_LEN 16
-
 // Default rotation schedule for fresh / factory-reset devices: every 12 hours.
 // Simplified 3-field cron: "minute hour day-of-week".
 #define DEFAULT_ROTATE_CRON "0 */12 *"
 #define MAX_CRON_RULES 7
 #define CRON_RULE_MAX_LEN 64
+#define ROTATION_MODE_MAX_LEN 16
 
 // Auto Rotate - storage
 #define DEFAULT_ALBUM_NAME "Default"
@@ -216,10 +215,10 @@ typedef enum { SD_ROTATION_RANDOM = 0, SD_ROTATION_SEQUENTIAL = 1 } sd_rotation_
 
 // Auto Rotate - URL
 #define NVS_IMAGE_URL_KEY "image_url"
+#define NVS_CA_PINS_KEY "ca_pins"  // every server's pin, see pin_store.h
 #define NVS_CA_CERT_KEY "ca_cert"
-#define NVS_CA_CERT_SUM_KEY "ca_cert_sum"  // ca_cert's checksum, to spot one older firmware wrote
 #define NVS_CA_CERT_SERVER_KEY "ca_cert_srv"  // the server ca_cert is pinned for
-#define NVS_CA_PINS_KEY "ca_pins"             // every server's pin, see pin_store.h
+#define NVS_CA_CERT_SUM_KEY "ca_cert_sum"  // ca_cert's checksum, to spot one older firmware wrote
 #define NVS_ACCESS_TOKEN_KEY "access_token"
 #define NVS_HTTP_HEADER_KEY_KEY "http_hdr_key"
 #define NVS_HTTP_HEADER_VALUE_KEY "http_hdr_val"
