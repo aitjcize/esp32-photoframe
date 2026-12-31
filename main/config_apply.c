@@ -14,6 +14,7 @@
 #include "esp_netif.h"
 #include "http_auth.h"
 #include "mdns_service.h"
+#include "ota_attempt.h"
 #include "periodic_tasks.h"
 #include "power_manager.h"
 #include "psram.h"
@@ -754,7 +755,13 @@ esp_err_t apply_config_from_json_locked(cJSON *root, bool from_remote)
     // Firmware updates. Only /api/ota/channel can switch the channel and clear its offer.
     item = cJSON_GetObjectItem(root, "auto_update");
     if (item && cJSON_IsBool(item)) {
-        config_manager_set_auto_update(cJSON_IsTrue(item));
+        const bool on = cJSON_IsTrue(item);
+        if (on && !config_manager_get_auto_update()) {
+            // Don't wait for a day-old check that only looked, or count its tries
+            ota_attempt_reset();
+            periodic_tasks_force_run(OTA_CHECK_TASK_NAME);
+        }
+        config_manager_set_auto_update(on);
     }
 
     // Debugging

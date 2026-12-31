@@ -218,6 +218,28 @@ describe("OtaUpdate", () => {
     expect(wrapper.text()).toContain("Firmware 2.22.0 didn't start properly");
   });
 
+  it("says why the last automatic update didn't go through", async () => {
+    frame([status("idle", { auto_update_error: "Battery too low to update (3510 mV)" })]);
+    const wrapper = await mounted();
+    expect(wrapper.text()).toContain("didn't go through: Battery too low to update (3510 mV).");
+  });
+
+  it.each([
+    ["turning automatic updates off", 'input[type="checkbox"]', false],
+    ["switching channels", 'input[value="dev"]', true],
+  ])("drops that reason after %s", async (_, selector, value) => {
+    frame([status("idle", { channel: "stable", auto_update_error: "OTA update failed" })], {
+      "GET /api/config": { auto_update: true },
+      "PATCH /api/config": { status: "success" },
+      "PUT /api/ota/channel": { status: "success" },
+    });
+    const wrapper = await mounted();
+    expect(wrapper.text()).toContain("OTA update failed");
+    await wrapper.get(selector).setValue(value);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wrapper.text()).not.toContain("OTA update failed");
+  });
+
   it("saves the auto update switch on its own and undoes it on failure", async () => {
     const fetch = frame([status("idle")], {
       "PATCH /api/config": textResponse("", 401, "application/json"),

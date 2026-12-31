@@ -26,6 +26,7 @@ extern "C" {
 #include "esp_heap_caps.h"
 #include "http_auth.h"
 #include "mdns_service.h"
+#include "ota_attempt.h"
 #include "periodic_tasks.h"
 #include "pin_store.h"
 #include "power_manager.h"
@@ -51,6 +52,7 @@ struct Calls {
     std::string join_addresses;  // stored when the last join started
     std::deque<esp_err_t> wifi_results;
     std::vector<std::string> forced_tasks;
+    int attempt_resets = 0;
     int periodic_checks = 0;
     int clock_tries_forgotten = 0;
     int paint_inits = 0;
@@ -143,6 +145,11 @@ esp_err_t periodic_tasks_force_run(const char *task_name)
 {
     g.forced_tasks.push_back(task_name);
     return ESP_OK;
+}
+
+void ota_attempt_reset(void)
+{
+    g.attempt_resets++;
 }
 
 esp_err_t periodic_tasks_check_and_run(void)
@@ -1378,6 +1385,18 @@ TEST_F(ConfigApplyTest, RemainingStringAndBoolSettings)
     EXPECT_EQ(config_manager_get_low_battery_threshold(), 35);
     EXPECT_EQ(g.debug_log, std::vector<bool>{true});
     EXPECT_TRUE(config_manager_get_auto_update());
+}
+
+// Yesterday's check only looked: the first with updates on shouldn't wait for it
+TEST_F(ConfigApplyTest, TurningAutomaticUpdatesOnMakesTheCheckDue)
+{
+    EXPECT_EQ(Apply(R"({"auto_update":true})"), ESP_OK);
+    EXPECT_EQ(g.forced_tasks, std::vector<std::string>{OTA_CHECK_TASK_NAME});
+    // Sent again, as an image server does, or turned off
+    EXPECT_EQ(Apply(R"({"auto_update":true})"), ESP_OK);
+    EXPECT_EQ(Apply(R"({"auto_update":false})"), ESP_OK);
+    EXPECT_EQ(g.forced_tasks.size(), 1u);
+    EXPECT_EQ(g.attempt_resets, 1);
 }
 
 TEST_F(ConfigApplyTest, BatteryThresholdOutOfRangeIsRejected)

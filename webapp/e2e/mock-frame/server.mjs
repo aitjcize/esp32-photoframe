@@ -1100,6 +1100,8 @@ export function createMockFrame({ profile = "e1002" } = {}) {
       if (ota.other_rolled_back_version)
         body.other_rolled_back_version = ota.other_rolled_back_version;
       if (ota.state === "error" && ota.error_message) body.error_message = ota.error_message;
+      if (state.config.auto_update && ota.auto_update_error)
+        body.auto_update_error = ota.auto_update_error;
       sendJson(res, body);
     },
     "PUT /api/ota/channel": async (req, res) => {

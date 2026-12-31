@@ -43,6 +43,7 @@
 #include "image_routes.h"
 #include "lwip/sockets.h"
 #include "nvs_flash.h"
+#include "ota_attempt.h"
 #include "ota_manager.h"
 #include "ota_policy.h"
 #include "panel_store.h"
@@ -2030,6 +2031,11 @@ static esp_err_t ota_status_handler(httpd_req_t *req)
 
     if (status.error_message[0] != '\0') {
         cJSON_AddStringToObject(response, "error_message", status.error_message);
+    }
+    char auto_error[128];
+    if (config_manager_get_auto_update() &&
+        ota_attempt_last_error(auto_error, sizeof(auto_error))) {
+        cJSON_AddStringToObject(response, "auto_update_error", auto_error);
     }
 
     char *json_str = cJSON_Print(response);

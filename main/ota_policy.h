@@ -63,8 +63,13 @@ bool ota_should_auto_install(bool automatic_check, const char *current, bool dev
                              bool auto_update_enabled, const char *latest,
                              const char *rolled_back_version);
 
+// How long after an unattended update's `tries`-th try in a row that didn't
+// conclude the next may start: soon at first, then once a day, so an update that
+// can't succeed doesn't drain the battery
+uint32_t ota_retry_delay_sec(int tries);
+
 // Whether an unattended install may run on a battery reading of `mv`
-// (negative: unknown); below min_mv it waits for the next daily check
+// (negative: unknown); below min_mv it waits a day
 bool ota_battery_voltage_allows_auto_update(int mv, int min_mv);
 
 // Whether the remembered rolled-back version no longer matters at boot: the

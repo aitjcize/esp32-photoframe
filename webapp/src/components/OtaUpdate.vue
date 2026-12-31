@@ -10,6 +10,7 @@ const otaState = ref("idle");
 const progress = ref(0);
 const errorMessage = ref("");
 const rolledBackVersions = ref([]);
+const autoUpdateError = ref("");
 const channel = ref(null);
 let savedChannel = null;
 const savingChannel = ref(false);
@@ -95,6 +96,7 @@ async function loadOTAStatus() {
     otaState.value = state === "idle" && checkRequested.value ? "up_to_date" : state;
     progress.value = data.progress_percent || 0;
     errorMessage.value = data.error_message || "";
+    autoUpdateError.value = data.auto_update_error || "";
     rolledBackVersions.value = [data.rolled_back_version, data.other_rolled_back_version].filter(
       Boolean
     );
@@ -120,6 +122,7 @@ async function saveChannel(value) {
     latestVersion.value = "-";
     otaState.value = "idle";
     errorMessage.value = "";
+    autoUpdateError.value = "";
   } catch (error) {
     channel.value = savedChannel;
     errorMessage.value = "Failed to save the release channel: " + error.message;
@@ -152,6 +155,7 @@ async function saveAutoUpdate(enabled) {
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
+    autoUpdateError.value = "";
   } catch (error) {
     autoUpdate.value = !enabled;
     errorMessage.value = "Failed to save the auto update setting: " + error.message;
@@ -421,6 +425,11 @@ onUnmounted(() => {
       >
         Firmware {{ rolledBackVersion }} didn't start properly. The frame won't install it
         automatically. You can retry it manually.
+      </v-alert>
+
+      <v-alert v-if="autoUpdateError" type="info" variant="tonal" class="mt-4" density="compact">
+        The last automatic update didn't go through: {{ autoUpdateError }}. The frame will try
+        again.
       </v-alert>
 
       <!-- Progress Bar -->

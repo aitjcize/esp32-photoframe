@@ -487,7 +487,10 @@ Get current device configuration.
   update check (at boot and once a day), off by default. A frame that sleeps
   installs on a scheduled wake after rotating, restarts into the new firmware
   and goes straight back to sleep; an awake frame reboots into it. On battery
-  below 3.6 V it skips the update until the next daily check. A user's
+  below 3.6 V it skips the update until the next daily check. An update that
+  fails is tried again on the first wake after 15 minutes, then after 1 and 6
+  hours, then once a day; `auto_update_error` in `GET /api/ota/status` says why.
+  Turning it on makes the daily check due at once. A user's
   `POST /api/ota/check` never installs. Firmware without it omits the field.
 
 ### `POST /api/config`
@@ -865,6 +868,9 @@ Get OTA update status. `progress_percent` only moves while the state is
   this channel. It is empty after a channel change.
 - `progress_percent`: Download/install progress, 0–100
 - `error_message`: Reason for the last failure (only when `state` is `"error"`)
+- `auto_update_error`: Why the last automatic update didn't go through, such as
+  `"Battery too low to update (3510 mV)"` (only with `auto_update` on, and until
+  one does). It survives sleep. Older firmware omits this field.
 - `rolled_back_version`: A release this frame installed and then went back
   from because it kept crashing (only when there is one). Automatic updates
   skip it. A manual install can retry it. A healthy retry clears the warning.

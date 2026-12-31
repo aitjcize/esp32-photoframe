@@ -135,6 +135,5 @@ void ota_get_status(ota_status_t *status);
 bool ota_installing(void);
 const char *ota_get_current_version(void);
 bool ota_should_check_daily(void);
-void ota_update_last_check_time(void);
 
 #endif  // OTA_MANAGER_H

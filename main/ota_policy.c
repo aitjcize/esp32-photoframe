@@ -211,6 +211,15 @@ bool ota_should_auto_install(bool automatic_check, const char *current, bool dev
     return auto_install;
 }
 
+uint32_t ota_retry_delay_sec(int tries)
+{
+    static const uint32_t minutes[] = {15, 60, 6 * 60};
+    if (tries >= 1 && tries <= (int) (sizeof(minutes) / sizeof(minutes[0]))) {
+        return minutes[tries - 1] * 60;
+    }
+    return 24 * 60 * 60;
+}
+
 bool ota_battery_voltage_allows_auto_update(int mv, int min_mv)
 {
     if (mv >= 0 && mv < min_mv) {

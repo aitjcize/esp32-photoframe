@@ -334,6 +334,7 @@ export function createState(profileName = "e1002") {
       latest_version: "",
       progress_percent: 0,
       error_message: "",
+      auto_update_error: "",
       rolled_back_version: "",
       // What the next check finds; empty: nothing newer
       release: "",

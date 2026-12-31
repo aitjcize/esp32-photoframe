@@ -12,7 +12,8 @@
 
 // Periodic task callback function type
 //
-// @return ESP_OK if task completed successfully, error code otherwise
+// @return ESP_OK if task completed successfully, ESP_ERR_NOT_FINISHED if it goes on
+//         in the background and sets its own next run, error code otherwise
 typedef esp_err_t (*periodic_task_callback_t)(void);
 
 // Initialize the periodic tasks manager
@@ -47,6 +48,11 @@ bool periodic_tasks_should_run(const char *task_name);
 // @param task_name Name of the task
 // @return ESP_OK on success, error code on failure
 esp_err_t periodic_tasks_update_last_run(const char *task_name);
+
+// Make a registered task due after `seconds` instead of a whole interval
+//
+// @return ESP_OK on success, ESP_ERR_NOT_FOUND for an unknown task
+esp_err_t periodic_tasks_run_in(const char *task_name, uint32_t seconds);
 
 // Get the last run time for a task
 //

@@ -26,6 +26,7 @@
 #include "ha_integration.h"
 #include "http_upload.h"
 #include "nvs.h"
+#include "ota_attempt.h"
 #include "ota_policy.h"
 #include "ota_store.h"
 #include "ota_trial.h"
@@ -55,6 +56,7 @@ static char firmware_url[256] = "";
 
 // ota_check_task flags
 #define OTA_CHECK_AUTOMATIC (1u << 0)  // the daily or boot check, not a user's "Check"
+#define OTA_CHECK_DAILY (1u << 1)      // the daily one, a try from its start (ota_attempt.h)
 
 // A scheduled wake from deep sleep (ota_defer_to_wake): the wake decides when
 // to install and sleeps after it instead of restarting.
@@ -326,13 +328,20 @@ static bool battery_allows_auto_update(void)
     if (!board_hal_is_battery_connected() || board_hal_is_usb_connected()) {
         return true;
     }
-    return ota_battery_voltage_allows_auto_update(board_hal_get_battery_voltage(),
-                                                  BOARD_HAL_OTA_MIN_BATTERY_MV);
+    const int mv = board_hal_get_battery_voltage();
+    if (ota_battery_voltage_allows_auto_update(mv, BOARD_HAL_OTA_MIN_BATTERY_MV)) {
+        return true;
+    }
+    char reason[64];
+    snprintf(reason, sizeof(reason), "Battery too low to update (%d mV)", mv);
+    ota_attempt_put_off(reason);
+    return false;
 }
 
 static void ota_check_task(void *pvParameter)
 {
     const uint32_t flags = (uint32_t) (uintptr_t) pvParameter;
+    const bool automatic = (flags & OTA_CHECK_AUTOMATIC) != 0;
 
     ESP_LOGI(TAG, "Checking for firmware updates...");
 
@@ -347,19 +356,30 @@ static void ota_check_task(void *pvParameter)
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to fetch release info");
-        set_ota_state(OTA_STATE_ERROR,
-                      dev ? "Failed to check for Dev firmware" : "Failed to check for updates");
+        const char *message =
+            dev ? "Failed to check for Dev firmware" : "Failed to check for updates";
+        if (automatic) {
+            ota_attempt_failed(message);
+        }
+        set_ota_state(OTA_STATE_ERROR, message);
         vTaskDelete(NULL);
         return;
+    }
+
+    const bool auto_install =
+        ota_trial_should_auto_install(automatic, ota_status.current_version, dev,
+                                      config_manager_get_auto_update(), latest_version);
+    // Before the wake can see the result and start, or end, the install
+    if (!auto_install && automatic) {
+        ota_attempt_conclude();
+    } else if (auto_install && !(flags & OTA_CHECK_DAILY)) {
+        ota_attempt_begin();
     }
 
     xSemaphoreTake(ota_status_mutex, portMAX_DELAY);
     snprintf(ota_status.latest_version, sizeof(ota_status.latest_version), "%s", latest_version);
     snprintf(firmware_url, sizeof(firmware_url), "%s", download_url);
     update_available = ota_update_available(dev, ota_status.current_version, latest_version);
-    const bool auto_install = ota_trial_should_auto_install(
-        (flags & OTA_CHECK_AUTOMATIC) != 0, ota_status.current_version, dev,
-        config_manager_get_auto_update(), latest_version);
     s_auto_pending = auto_install;
     ota_status.state = update_available ? OTA_STATE_UPDATE_AVAILABLE : OTA_STATE_IDLE;
     ESP_LOGI(TAG, "%s channel: %s (%s)", dev ? "Dev" : "Stable", latest_version,
@@ -368,7 +388,6 @@ static void ota_check_task(void *pvParameter)
         ESP_LOGW(TAG, "Could not save OTA check result");
     }
     xSemaphoreGive(ota_status_mutex);
-    ota_update_last_check_time();
 
     if (auto_install && !s_wake_mode && battery_allows_auto_update()) {
         start_update(true, NULL);
@@ -500,6 +519,13 @@ static void end_finish(void)
     }
 }
 
+// Recorded before the state changes: a wake may sleep as soon as it does
+static void install_failed(const char *message)
+{
+    ota_attempt_failed(message);
+    set_ota_state(OTA_STATE_ERROR, message);
+}
+
 static void ota_update_task(void *pvParameter)
 {
     ESP_LOGI(TAG, "Starting OTA update...");
@@ -529,7 +555,7 @@ static void ota_update_task(void *pvParameter)
     esp_err_t err = esp_https_ota_begin(&ota_config, &https_ota_handle);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "OTA begin failed: %s", esp_err_to_name(err));
-        set_ota_state(OTA_STATE_ERROR, "Failed to start OTA update");
+        install_failed("Failed to start OTA update");
         vTaskDelete(NULL);
         return;
     }
@@ -543,7 +569,7 @@ static void ota_update_task(void *pvParameter)
                                esp_app_get_description()->project_name,
                                ota_status.latest_version)) {
             esp_https_ota_abort(https_ota_handle);
-            set_ota_state(OTA_STATE_ERROR, "Dev build changed or invalid. Check again.");
+            install_failed("Dev build changed or invalid. Check again.");
             vTaskDelete(NULL);
             return;
         }
@@ -578,7 +604,7 @@ static void ota_update_task(void *pvParameter)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "OTA perform failed: %s", esp_err_to_name(err));
         esp_https_ota_abort(https_ota_handle);
-        set_ota_state(OTA_STATE_ERROR, "OTA update failed");
+        install_failed("OTA update failed");
         vTaskDelete(NULL);
         return;
     }
@@ -586,7 +612,7 @@ static void ota_update_task(void *pvParameter)
     if (!claim_finish()) {
         ESP_LOGW(TAG, "OTA update cancelled before it could finish");
         esp_https_ota_abort(https_ota_handle);
-        set_ota_state(OTA_STATE_ERROR, "Firmware update took too long");
+        install_failed("Firmware update took too long");
         vTaskDelete(NULL);
         return;
     }
@@ -600,7 +626,7 @@ static void ota_update_task(void *pvParameter)
         ESP_LOGE(TAG, "Could not put %s on trial: %s", version, esp_err_to_name(err));
         esp_https_ota_abort(https_ota_handle);
         end_finish();
-        set_ota_state(OTA_STATE_ERROR, "Failed to finalize OTA update");
+        install_failed("Failed to finalize OTA update");
         vTaskDelete(NULL);
         return;
     }
@@ -608,6 +634,7 @@ static void ota_update_task(void *pvParameter)
     err = esp_https_ota_finish(https_ota_handle);
     if (err == ESP_OK) {
         s_installed = true;
+        ota_attempt_conclude();
     } else {
         ota_trial_cancel();
     }
@@ -615,10 +642,10 @@ static void ota_update_task(void *pvParameter)
     if (err != ESP_OK) {
         if (err == ESP_ERR_OTA_VALIDATE_FAILED) {
             ESP_LOGE(TAG, "Image validation failed");
-            set_ota_state(OTA_STATE_ERROR, "Firmware validation failed");
+            install_failed("Firmware validation failed");
         } else {
             ESP_LOGE(TAG, "OTA finish failed: %s", esp_err_to_name(err));
-            set_ota_state(OTA_STATE_ERROR, "Failed to finalize OTA update");
+            install_failed("Failed to finalize OTA update");
         }
         vTaskDelete(NULL);
         return;
@@ -703,9 +730,15 @@ static esp_err_t start_check(uint32_t flags)
     if (!reserve(OTA_STATE_CHECKING, false, NULL)) {
         return ESP_ERR_INVALID_STATE;
     }
+    if (flags & OTA_CHECK_DAILY) {
+        ota_attempt_begin();
+    }
 
     if (xTaskCreate(&ota_check_task, "ota_check_task", 12288, (void *) (uintptr_t) flags, 5,
                     NULL) != pdPASS) {
+        if (flags & OTA_CHECK_DAILY) {
+            ota_attempt_failed("Failed to check for updates");
+        }
         set_ota_state(OTA_STATE_ERROR, "Failed to check for updates");
         return ESP_ERR_NO_MEM;
     }
@@ -777,15 +810,21 @@ static esp_err_t start_update(bool automatic, const ota_target_t *target)
     // task runs so ota_wait_for_install() sees the install at once
     if (ota_trial_pending()) {
         ESP_LOGW(TAG, "Not installing while firmware %s is on trial", ota_status.current_version);
+        if (automatic) {
+            ota_attempt_failed("The current firmware was still on trial");
+        }
         return ESP_ERR_NOT_FINISHED;
     }
     if (!reserve(OTA_STATE_DOWNLOADING, automatic, target)) {
         ESP_LOGW(TAG, "No update available, or a check or update is already running");
+        if (automatic) {
+            ota_attempt_failed("Another check or update was running");
+        }
         return ESP_ERR_INVALID_STATE;
     }
 
     if (xTaskCreate(&ota_update_task, "ota_update_task", 12288, NULL, 5, NULL) != pdPASS) {
-        set_ota_state(OTA_STATE_ERROR, "Failed to start OTA update");
+        install_failed("Failed to start OTA update");
         return ESP_ERR_NO_MEM;
     }
 
@@ -960,6 +999,7 @@ esp_err_t ota_install_upload(int (*recv)(void *, char *, size_t), void *ctx, siz
         xSemaphoreGive(ota_status_mutex);
     }
     s_installed = true;
+    ota_attempt_conclude();
     set_ota_state(OTA_STATE_SUCCESS, NULL);
     if (s_wake_mode) {
         // The wake restarts once it sees the install finish (ota_restart_if_installed)
@@ -1003,6 +1043,7 @@ esp_err_t ota_set_channel(bool dev)
             firmware_url[0] = '\0';
             update_available = false;
             s_auto_pending = false;
+            ota_attempt_reset();
         }
     }
     xSemaphoreGive(ota_status_mutex);
@@ -1040,11 +1081,6 @@ bool ota_should_check_daily(void)
     return periodic_tasks_should_run(OTA_CHECK_TASK_NAME);
 }
 
-void ota_update_last_check_time(void)
-{
-    periodic_tasks_update_last_run(OTA_CHECK_TASK_NAME);
-}
-
 static esp_err_t ota_check_periodic_callback(void)
 {
     // A second concurrent check would corrupt ota_status/firmware_url; the next
@@ -1058,8 +1094,9 @@ static esp_err_t ota_check_periodic_callback(void)
     ESP_LOGI(TAG, "Periodic OTA check triggered");
 
     // HA polls for the status. A check that couldn't start is tried again on
-    // the next tick, not a day later
-    return start_check(OTA_CHECK_AUTOMATIC);
+    // the next tick, not a day later. One that did sets when it is next due.
+    esp_err_t err = start_check(OTA_CHECK_AUTOMATIC | OTA_CHECK_DAILY);
+    return err == ESP_OK ? ESP_ERR_NOT_FINISHED : err;
 }
 
 void ota_defer_to_wake(void)
@@ -1123,7 +1160,11 @@ bool ota_wake_start_pending_update(const ota_request_t *request)
         return false;
     }
     // The rotation's config payload or HA may have turned it off since the check
-    if (!config_manager_get_auto_update() || !battery_allows_auto_update()) {
+    if (!config_manager_get_auto_update()) {
+        ota_attempt_conclude();
+        return false;
+    }
+    if (!battery_allows_auto_update()) {
         return false;
     }
     return start_update(true, NULL) == ESP_OK;
@@ -1204,6 +1245,7 @@ void ota_wait_for_install(int max_sec)
     if (step == OTA_WAKE_CANCEL) {
         ESP_LOGW(TAG, "Firmware update still running after %d s; sleeping on the current firmware",
                  max_sec);
+        ota_attempt_failed("Firmware update took too long");
         return;
     }
     // Finishing only validates the image and switches the boot partition

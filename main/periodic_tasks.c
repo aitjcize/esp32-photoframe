@@ -11,6 +11,7 @@ static const char *TAG = "periodic_tasks";
 #define PERIODIC_TASKS_NVS_NAMESPACE "periodic"
 #define MAX_TASKS 16
 #define PERIODIC_CHECK_INTERVAL_MS (60 * 60 * 1000)
+#define CLOCK_SLACK_SECONDS (60 * 60)  // drift that NTP corrects
 
 typedef struct {
     char task_name[32];
@@ -137,7 +138,10 @@ bool periodic_tasks_should_run(const char *task_name)
     }
 
     int64_t time_since_last_run = current_time - last_run_time;
-    bool should_run = time_since_last_run >= (int64_t) interval_seconds;
+    // A last run ahead of the clock was stamped by a clock since set back. Without
+    // this the task would wait until time catches up.
+    bool should_run = time_since_last_run >= (int64_t) interval_seconds ||
+                      time_since_last_run < -(int64_t) CLOCK_SLACK_SECONDS;
 
     ESP_LOGD(TAG, "Task '%s': last run %lld, current %lld, elapsed %lld/%lu seconds, should_run=%d",
              task_name, last_run_time, current_time, time_since_last_run, interval_seconds,
@@ -146,12 +150,8 @@ bool periodic_tasks_should_run(const char *task_name)
     return should_run;
 }
 
-esp_err_t periodic_tasks_update_last_run(const char *task_name)
+static esp_err_t set_last_run(const char *task_name, int64_t last_run)
 {
-    if (task_name == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
     nvs_handle_t nvs_handle;
     esp_err_t err = nvs_open(PERIODIC_TASKS_NVS_NAMESPACE, NVS_READWRITE, &nvs_handle);
     if (err != ESP_OK) {
@@ -159,11 +159,7 @@ esp_err_t periodic_tasks_update_last_run(const char *task_name)
         return err;
     }
 
-    time_t now;
-    time(&now);
-    int64_t current_time = (int64_t) now;
-
-    err = nvs_set_i64(nvs_handle, task_name, current_time);
+    err = nvs_set_i64(nvs_handle, task_name, last_run);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to set last run time for '%s': %s", task_name, esp_err_to_name(err));
         nvs_close(nvs_handle);
@@ -178,8 +174,24 @@ esp_err_t periodic_tasks_update_last_run(const char *task_name)
         return err;
     }
 
-    ESP_LOGD(TAG, "Updated last run time for task '%s' to %lld", task_name, current_time);
+    ESP_LOGD(TAG, "Updated last run time for task '%s' to %lld", task_name, last_run);
     return ESP_OK;
+}
+
+esp_err_t periodic_tasks_update_last_run(const char *task_name)
+{
+    return task_name ? set_last_run(task_name, (int64_t) time(NULL)) : ESP_ERR_INVALID_ARG;
+}
+
+esp_err_t periodic_tasks_run_in(const char *task_name, uint32_t seconds)
+{
+    for (int i = 0; task_name && i < task_count; i++) {
+        if (strcmp(tasks[i].task_name, task_name) == 0) {
+            return set_last_run(task_name,
+                                (int64_t) time(NULL) + seconds - tasks[i].interval_seconds);
+        }
+    }
+    return ESP_ERR_NOT_FOUND;
 }
 
 esp_err_t periodic_tasks_get_last_run(const char *task_name, int64_t *last_run_time)
@@ -250,6 +262,8 @@ esp_err_t periodic_tasks_check_and_run(void)
             if (err == ESP_OK) {
                 ESP_LOGI(TAG, "Task '%s' completed successfully", tasks[i].task_name);
                 periodic_tasks_update_last_run(tasks[i].task_name);
+            } else if (err == ESP_ERR_NOT_FINISHED) {
+                ESP_LOGI(TAG, "Task '%s' started", tasks[i].task_name);
             } else {
                 ESP_LOGW(TAG, "Task '%s' failed: %s", tasks[i].task_name, esp_err_to_name(err));
             }

@@ -624,6 +624,13 @@ firmware_test(
   SOURCES test_ota_policy.cpp ../main/ota_policy.c ../main/version.c ../main/ha_response.c
 )
 
+# Trying an automatic update again soon after one that was cut short
+firmware_test(
+  ota_attempt_test
+  SOURCES test_ota_attempt.cpp ../main/ota_attempt.c ../main/periodic_tasks.c
+          ../main/ota_policy.c ../main/version.c stubs/fake_nvs.cpp
+)
+
 firmware_test(
   ota_store_test
   SOURCES test_ota_store.cpp ../main/ota_store.c ../main/ota_policy.c ../main/version.c

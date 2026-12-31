@@ -7,7 +7,9 @@
    the sleep (power_manager_enter_sleep, which tells Home Assistant first). An
    install from the web UI or Home Assistant can start while the server is up.
    s_install_cancelled, s_install_finishing and the state share
-   ota_status_mutex, so each locked region is one step. *)
+   ota_status_mutex, so each locked region is one step.
+   The daily check has begun a try (main/ota_attempt.c) before this starts: NVS
+   says it is due again soon, until something concludes it. *)
 EXTENDS Naturals
 
 CONSTANTS
@@ -22,17 +24,21 @@ VARIABLES
     sleepAfter, \* NVS sleep_after
     restarted,  \* the wake restarted into new firmware (not deep sleep)
     outcome,    \* how the wake ended: "", "deepSleep", "restart", "powerLoss"
+    due,        \* NVS: the next automatic try, "soon" or in a day ("daily")
+    auto,       \* the wake started the install by itself
     nextBoot,   \* what the boot after it does: "", "sleeps", "runs"
     losses
 
 vars == <<wpc, ipc, state, cancelled, finishing, installed, boot, sleepAfter, restarted,
-          outcome, nextBoot, losses>>
+          outcome, nextBoot, losses, due, auto>>
+tryVars == <<due, auto>>
 
 Init ==
     /\ wpc = "pending" /\ ipc = "none" /\ state = "idle"
     /\ cancelled = FALSE /\ finishing = FALSE /\ installed = FALSE
     /\ boot = "old" /\ sleepAfter = FALSE /\ restarted = FALSE
     /\ outcome = "" /\ nextBoot = "" /\ losses = 0
+    /\ due = "soon" /\ auto = FALSE
 
 ServerUp == wpc \in {"window", "wait", "afterWait", "notify"}
 \* s_installs_closed (ota_wake_admits): the wake is about to sleep
@@ -43,12 +49,14 @@ Start ==
     /\ ipc = "none" /\ state # "busy" /\ ~installed
     /\ ipc' = "download" /\ state' = "busy" /\ cancelled' = FALSE
 
-\* ota_wake_start_pending_update: a release found, or HA asked
+\* ota_wake_start_pending_update: a release found, or HA asked. Without an install
+\* the try is concluded (up to date, battery low), or left open (the check failed
+\* or is still running).
 WakeStart ==
     /\ wpc = "pending"
     /\ wpc' = "window"
-    /\ \/ Start
-       \/ UNCHANGED <<ipc, state, cancelled>>
+    /\ \/ Start /\ auto' \in BOOLEAN /\ UNCHANGED due
+       \/ UNCHANGED <<ipc, state, cancelled, auto>> /\ due' \in {"soon", "daily"}
     /\ UNCHANGED <<finishing, installed, boot, sleepAfter, restarted, outcome, nextBoot, losses>>
 
 \* POST /api/ota/update, or HA's install, while the server is up
@@ -115,7 +123,7 @@ Downloaded ==   \* the image is written; claim_finish
                    losses>>
 
 \* esp_https_ota_finish switches the boot partition; then s_installed,
-\* end_finish and the state
+\* ota_attempt_conclude, end_finish and the state
 Finish ==
     /\ ipc = "claimed" /\ outcome = ""
     /\ boot' = "new" /\ ipc' = "finished"
@@ -125,7 +133,8 @@ Finish ==
 Done ==
     /\ ipc = "finished" /\ outcome = ""
     /\ installed' = TRUE /\ finishing' = FALSE /\ state' = "done" /\ ipc' = "none"
-    /\ UNCHANGED <<wpc, cancelled, boot, sleepAfter, restarted, outcome, nextBoot, losses>>
+    /\ due' = "daily"
+    /\ UNCHANGED <<wpc, cancelled, boot, sleepAfter, restarted, outcome, nextBoot, losses, auto>>
 
 PowerLoss ==
     /\ losses < MaxLosses /\ outcome = ""
@@ -142,9 +151,11 @@ NextBoot ==
                    restarted, outcome, losses>>
 
 Next ==
-    \/ WakeStart \/ RemoteStart \/ WindowEnds \/ Wait \/ WaitFinish
-    \/ RestartIfInstalled \/ Restart \/ DeepSleep
-    \/ Downloaded \/ Finish \/ Done \/ PowerLoss \/ NextBoot
+    \/ WakeStart \/ Done
+    \/ /\ \/ RemoteStart \/ WindowEnds \/ Wait \/ WaitFinish
+          \/ RestartIfInstalled \/ Restart \/ DeepSleep
+          \/ Downloaded \/ Finish \/ PowerLoss \/ NextBoot
+       /\ UNCHANGED tryVars
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
@@ -158,6 +169,9 @@ NoSleepIntoNewFirmware == outcome = "deepSleep" => boot = "old"
 \* Only the restart after an install sleeps straight away; a power-on after a
 \* power loss runs (the owner may be holding the frame)
 OnlyTheRestartSleeps == nextBoot = "sleeps" => outcome = "restart"
+
+\* An automatic install that didn't happen, whatever stopped it, is tried again soon
+CutShortTriedSoon == (outcome # "" /\ auto /\ boot = "old") => due = "soon"
 
 \* The wake ends
 WakeEnds == <>(outcome # "")

@@ -29,6 +29,7 @@ set(SOURCES
     "mdns_service.c"
     "network_backoff.c"
     "notify_post.c"
+    "ota_attempt.c"
     "ota_policy.c"
     "ota_store.c"
     "ota_trial.c"
