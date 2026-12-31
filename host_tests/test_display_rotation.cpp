@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -34,6 +35,10 @@ extern bool test_storage_persistent;
 
 static std::vector<std::string> g_drawn;
 static int32_t g_last_index;
+static int g_rotation_deg;
+// What the panel shows, a row after another, by either way to it
+static std::vector<uint8_t> g_panel;
+static bool g_stream_flip;
 
 // What the rotation reaches: a picture counts as drawn when it can be read
 extern "C" {
@@ -51,8 +56,10 @@ int GUI_ReadEPDGZ(const char *path)
 }
 
 // Without a frame buffer the rows go to the panel through these
-esp_err_t frame_stream_begin(const char *, bool, const frame_rect_t *, int)
+esp_err_t frame_stream_begin(const char *, bool flip_180, const frame_rect_t *, int)
 {
+    g_panel.clear();
+    g_stream_flip = flip_180;
     return ESP_OK;
 }
 esp_err_t frame_stream_send_file(const char *path)
@@ -61,27 +68,38 @@ esp_err_t frame_stream_send_file(const char *path)
 }
 esp_err_t frame_stream_end(bool, esp_err_t *)
 {
+    // As the panel's controller does it
+    if (g_stream_flip) {
+        std::reverse(g_panel.begin(), g_panel.end());
+        for (uint8_t &b : g_panel) {
+            b = (uint8_t) (b << 4 | b >> 4);
+        }
+    }
     return ESP_OK;
 }
 size_t frame_stream_row_bytes(void)
 {
     return 4;
 }
+static uint8_t g_stream_row[4];
 uint8_t *frame_stream_row(void)
 {
-    static uint8_t row[4];
-    return row;
+    return g_stream_row;
 }
 int frame_stream_rows_sent(void)
 {
     return 0;
 }
-void frame_stream_send_row(void) {}
+void frame_stream_send_row(void)
+{
+    g_panel.insert(g_panel.end(), g_stream_row, g_stream_row + 4);
+}
 void frame_stream_set_pixel(uint8_t *, int, uint8_t) {}
 void frame_stream_send_rgb_row(const uint8_t *, int) {}
 
-bool epaper_display(uint8_t *)
+bool epaper_display(uint8_t *frame)
 {
+    g_panel.assign(frame, frame + 4 * test_board_display_height);
     return true;
 }
 bool config_manager_get_auto_rotate(void)
@@ -102,7 +120,7 @@ storage_type_t storage_get_type(void)
 }
 int config_manager_get_display_rotation_deg(void)
 {
-    return 0;
+    return g_rotation_deg;
 }
 bool config_manager_get_low_battery_indicator(void)
 {
@@ -198,6 +216,7 @@ class DisplayRotationTest : public ::testing::TestWithParam<bool>
         test_storage_persistent = true;
         g_drawn.clear();
         g_last_index = -1;
+        g_rotation_deg = 0;
         ASSERT_EQ(album_manager_init(), ESP_OK);
         ASSERT_EQ(display_manager_init(), ESP_OK);
         AddAlbum("Holiday");
@@ -255,5 +274,50 @@ TEST_P(DisplayRotationTest, AMissingAlbumIsSkippedAndStaysEnabled)
 
 INSTANTIATE_TEST_SUITE_P(Modes, DisplayRotationTest, ::testing::Bool(),
                          [](const auto &info) { return info.param ? "Sequential" : "Random"; });
+
+// The setup screens: pixel x of row y is the nibble y + x + 1
+esp_err_t FillRow(void *, int y, uint8_t *row)
+{
+    for (int i = 0; i < 4; i++) {
+        row[i] = (uint8_t) ((y + 2 * i + 1) << 4 | (y + 2 * i + 2));
+    }
+    return ESP_OK;
+}
+
+class BuiltInScreenTest : public ::testing::Test
+{
+   protected:
+    void SetUp() override
+    {
+        fake_nvs_reset();
+        g_panel.clear();
+        ASSERT_EQ(display_manager_init(), ESP_OK);
+    }
+    void TearDown() override
+    {
+        g_rotation_deg = 0;
+    }
+};
+
+TEST_F(BuiltInScreenTest, IsShownAsItIsOnAPanelTheRightWayUp)
+{
+    g_rotation_deg = 0;
+    ASSERT_EQ(display_manager_show_rows(FillRow, nullptr), ESP_OK);
+    EXPECT_EQ(g_panel, (std::vector<uint8_t>{0x12, 0x34, 0x56, 0x78,  //
+                                             0x23, 0x45, 0x67, 0x89,  //
+                                             0x34, 0x56, 0x78, 0x9A,  //
+                                             0x45, 0x67, 0x89, 0xAB}));
+}
+
+// The PhotoPainter's and the OpenPaper 7's panels are mounted upside down
+TEST_F(BuiltInScreenTest, IsTurnedLikeAPicture)
+{
+    g_rotation_deg = 180;
+    ASSERT_EQ(display_manager_show_rows(FillRow, nullptr), ESP_OK);
+    EXPECT_EQ(g_panel, (std::vector<uint8_t>{0xBA, 0x98, 0x76, 0x54,  //
+                                             0xA9, 0x87, 0x65, 0x43,  //
+                                             0x98, 0x76, 0x54, 0x32,  //
+                                             0x87, 0x65, 0x43, 0x21}));
+}
 
 }  // namespace

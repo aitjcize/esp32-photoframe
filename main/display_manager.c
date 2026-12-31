@@ -660,13 +660,29 @@ esp_err_t display_manager_show_calibration(void)
     return ESP_OK;
 }
 
+// Turn a packed row around: its last pixel first. Every panel has an even width.
+static void reverse_row(uint8_t *row, size_t n)
+{
+    for (size_t i = 0; i < (n + 1) / 2; i++) {
+        const uint8_t first = row[i], last = row[n - 1 - i];
+        row[i] = (uint8_t) (last << 4 | last >> 4);
+        row[n - 1 - i] = (uint8_t) (first << 4 | first >> 4);
+    }
+}
+
 esp_err_t display_manager_show_rows(display_row_fill_fn fill, void *ctx)
 {
     const size_t row_bytes = frame_stream_row_bytes();
-    for (int y = 0; y < BOARD_HAL_DISPLAY_HEIGHT; y++) {
-        esp_err_t err = fill(ctx, y, epd_image_buffer + (size_t) y * row_bytes);
+    const int h = BOARD_HAL_DISPLAY_HEIGHT;
+    const bool turned = config_manager_get_display_rotation_deg() == 180;
+    for (int y = 0; y < h; y++) {
+        uint8_t *row = epd_image_buffer + (size_t) (turned ? h - 1 - y : y) * row_bytes;
+        esp_err_t err = fill(ctx, y, row);
         if (err != ESP_OK) {
             return err;
+        }
+        if (turned) {
+            reverse_row(row, row_bytes);
         }
     }
     return epaper_display(epd_image_buffer) ? ESP_OK : DISPLAY_ERR_PANEL;
@@ -879,7 +895,8 @@ esp_err_t display_manager_show_calibration(void)
 
 esp_err_t display_manager_show_rows(display_row_fill_fn fill, void *ctx)
 {
-    esp_err_t err = frame_stream_begin(NULL, false, NULL, 0);
+    esp_err_t err =
+        frame_stream_begin(NULL, config_manager_get_display_rotation_deg() == 180, NULL, 0);
     if (err != ESP_OK) {
         return err;
     }

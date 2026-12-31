@@ -54,12 +54,12 @@ void display_manager_initialize_paint(void);
 // @return esp_err_t ESP_OK on success
 esp_err_t display_manager_show_rgb_buffer(const uint8_t *rgb_buffer, int width, int height);
 
-// Fills one row of the frame as the panel lies: (width + 1) / 2 bytes, two
-// pixels in each, the high nibble first
+// Fills one row of the frame before the display rotation: (width + 1) / 2
+// bytes, two pixels in each, the high nibble first
 typedef esp_err_t (*display_row_fill_fn)(void *ctx, int y, uint8_t *row);
 
-// Show a built-in screen made row by row, top to bottom: without the display
-// rotation, the low battery badge or a current-image record. Call with
+// Show a built-in screen made row by row, top to bottom, turned by the display
+// rotation: without the low battery badge or a current-image record. Call with
 // display_manager_lock() held.
 esp_err_t display_manager_show_rows(display_row_fill_fn fill, void *ctx);
 

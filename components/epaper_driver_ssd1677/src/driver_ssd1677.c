@@ -117,7 +117,7 @@ static bool detect_controller(void)
 static const uint8_t *source_row(const uint8_t *image, int y)
 {
     // Sticky mounts the panel at 180 degrees. Combined with its X mirror,
-    // this reverses just the rows, including on the unrotated setup screen.
+    // this reverses just the rows, on every screen: its display rotation is 0.
     return image + (sticky ? HEIGHT - 1 - y : y) * (WIDTH / 2);
 }
 
