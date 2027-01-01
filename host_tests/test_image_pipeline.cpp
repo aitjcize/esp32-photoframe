@@ -25,6 +25,7 @@
 #include <vector>
 
 extern "C" {
+#include "color_palette.h"
 #include "config_manager.h"
 #include "fake_display_manager.h"
 #include "image_processor.h"
@@ -36,6 +37,8 @@ extern const char *test_board_display_type;
 extern display_orientation_t test_display_orientation;
 extern scale_mode_t test_scale_mode;
 extern const char *test_background_color;
+extern color_rgb_t test_palette_black;
+extern color_rgb_t test_palette_white;
 }
 
 namespace
@@ -296,7 +299,7 @@ TEST_F(ImagePipelineTest, AspectMismatchStillFillsPanel)
     Processed p = RunPipeline(png);
     EXPECT_EQ(p.w, 800);
     EXPECT_EQ(p.h, 480);
-    EXPECT_GT(p.fraction(kWhite), 0.98);  // see SolidWhiteStaysMostlyWhite
+    EXPECT_EQ(p.fraction(kWhite), 1.0);
 }
 
 // The four orientation-config x panel-shape combinations, each verified by
@@ -382,18 +385,68 @@ TEST_F(ImagePipelineTest, PortraitOrientationRotationIsClockwise)
 
 // --- Color mapping --------------------------------------------------------
 
-// ~1% red/yellow speckle on solid white is inherent to the fast luminance
-// CDR: white compresses to a neutral gray slightly above the measured
-// (non-neutral) white point, and float error diffusion turns the bias into
-// sparse colored dots. epaper-image-convert's LAB CDR shows the same
-// artifact (tool: 3728 red + 168 yellow pixels on this input; firmware:
-// 3734 + 168). A per-channel CDR that fixed this was reverted -- it washed
-// out midtone chroma.
-TEST_F(ImagePipelineTest, SolidWhiteStaysMostlyWhite)
+// The panel's measured white isn't neutral. Dithered to a neutral gray instead,
+// white got ~1% red and yellow dots.
+TEST_F(ImagePipelineTest, SolidWhiteHasNoDots)
 {
-    Processed p = RunPipeline(EncodePng(800, 480, [](int, int) { return kWhite; }));
-    EXPECT_GT(p.fraction(kWhite), 0.98);
-    EXPECT_TRUE(p.allInPalette());
+    auto png = EncodePng(800, 480, [](int, int) { return kWhite; });
+    for (auto algorithm : {DITHER_FLOYD_STEINBERG, DITHER_STUCKI, DITHER_BURKES, DITHER_SIERRA}) {
+        ASSERT_EQ(image_processor_process_to_display(png.data(), png.size(), IMAGE_FORMAT_PNG,
+                                                     algorithm, nullptr),
+                  ESP_OK);
+        EXPECT_EQ(CaptureFrame().fraction(kWhite), 1.0) << "algorithm " << algorithm;
+    }
+}
+
+// A JPEG's white is rarely exact
+TEST_F(ImagePipelineTest, NearWhiteHasFewDots)
+{
+    for (const Rgb &c : {Rgb{255, 254, 253}, Rgb{255, 255, 252}}) {
+        Processed p = RunPipeline(EncodePng(800, 480, [c](int, int) { return c; }));
+        EXPECT_GT(p.fraction(kWhite), 0.985) << c;
+    }
+}
+
+// Also where the black has a tint, as on the four-color panels
+TEST_F(ImagePipelineTest, BlackAndWhiteHaveNoDotsWhateverTheirTint)
+{
+    const color_rgb_t black = test_palette_black, white = test_palette_white;
+    const color_rgb_t measured[][2] = {
+        {{18, 20, 18}, {205, 206, 198}},
+        {{30, 18, 34}, {180, 192, 196}},
+        {{2, 2, 2}, {200, 200, 200}},
+    };
+    for (const auto &one : measured) {
+        test_palette_black = one[0];
+        test_palette_white = one[1];
+        EXPECT_EQ(image_processor_reload_palette(), ESP_OK);
+        for (const Rgb &c : {kBlack, kWhite}) {
+            Processed p = RunPipeline(EncodePng(800, 480, [c](int, int) { return c; }));
+            EXPECT_EQ(p.fraction(c), 1.0) << c << " with a white of " << int(one[1].r);
+        }
+    }
+    test_palette_black = black;
+    test_palette_white = white;
+}
+
+// Only colors with little chroma take on that tint: these dither to what they
+// did without it
+TEST_F(ImagePipelineTest, ColorsAreLeftAlone)
+{
+    const struct {
+        Rgb color;
+        double mean[3];
+    } cases[] = {
+        {{200, 60, 40}, {255.00, 36.95, 36.84}},
+        {{40, 90, 170}, {35.29, 38.56, 197.72}},
+        {{230, 190, 150}, {254.92, 180.16, 146.60}},
+    };
+    for (const auto &one : cases) {
+        Processed p = RunPipeline(EncodePng(800, 480, [&](int, int) { return one.color; }));
+        for (int c = 0; c < 3; c++) {
+            EXPECT_NEAR(p.meanChannel(c), one.mean[c], 0.05) << one.color << " channel " << c;
+        }
+    }
 }
 
 TEST_F(ImagePipelineTest, SolidBlackStaysBlack)
@@ -432,11 +485,11 @@ TEST_F(ImagePipelineTest, AlphaPngIsAccepted)
     Processed p = RunPipeline(png);
     EXPECT_EQ(p.w, 800);
     EXPECT_EQ(p.h, 480);
-    EXPECT_GT(p.fraction(kWhite), 0.98);  // see SolidWhiteStaysMostlyWhite
+    EXPECT_EQ(p.fraction(kWhite), 1.0);
 }
 
 // Mid-gray must dither to a stable black/white mixture: pin the output mean
-// so the dither/CDR chain can't drift silently. 129.08 observed with the
+// so the dither/CDR chain can't drift silently. 127.59 observed with the
 // fast luminance CDR; epaper-image-convert's LAB CDR produces 134.24 (the
 // known fast-CDR deviation).
 TEST_F(ImagePipelineTest, MidGrayDitherMeanIsStable)

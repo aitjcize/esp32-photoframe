@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/param.h>
 #include <unistd.h>
 
 #include "board_hal.h"
@@ -160,6 +161,9 @@ static esp_err_t load_calibrated_palette(void)
 #define LINEAR_TO_SRGB_SIZE 4096
 static float srgb_to_linear_lut[256];
 static uint8_t linear_to_srgb_lut[LINEAR_TO_SRGB_SIZE];
+// Cube root of Lab, read between its points
+#define LAB_F_SIZE 512
+static float lab_f_lut[LAB_F_SIZE + 1];
 static bool luts_initialized = false;
 
 static void init_gamma_luts(void)
@@ -180,6 +184,11 @@ static void init_gamma_luts(void)
         linear_to_srgb_lut[i] = (uint8_t) (v < 0 ? 0 : (v > 255 ? 255 : v));
     }
 
+    for (int i = 0; i <= LAB_F_SIZE; i++) {
+        float t = (float) i / LAB_F_SIZE;
+        lab_f_lut[i] = t > 0.008856f ? cbrtf(t) : (903.3f * t + 16.0f) / 116.0f;
+    }
+
     luts_initialized = true;
 }
 
@@ -198,13 +207,43 @@ static inline uint8_t linear_to_srgb(float lin)
     return linear_to_srgb_lut[idx];
 }
 
+static inline float lab_f(float t)
+{
+    float at = (t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t)) * LAB_F_SIZE;
+    int i = at < LAB_F_SIZE ? (int) at : LAB_F_SIZE - 1;
+    return lab_f_lut[i] + (at - i) * (lab_f_lut[i + 1] - lab_f_lut[i]);
+}
+
+// Colors with less Lab chroma than this take on some of the panel's own tint,
+// as in epaper-image-convert
+#define NEUTRAL_CHROMA 20.0f
+// Channels further apart than this always have more chroma: no need to work it out
+#define NEUTRAL_MAX_SPREAD 87
+
+// 1 for a neutral color, down to 0 at NEUTRAL_CHROMA. Y is its luminance.
+static inline float neutrality(float lr, float lg, float lb, float Y)
+{
+    float fy = lab_f(Y);
+    float a = 500.0f * (lab_f(0.4339499f * lr + 0.3762098f * lg + 0.1898403f * lb) - fy);
+    float b = 200.0f * (fy - lab_f(0.0177566f * lr + 0.1094680f * lg + 0.8727754f * lb));
+    float chroma2 = a * a + b * b;
+    return chroma2 < NEUTRAL_CHROMA * NEUTRAL_CHROMA
+               ? 1.0f - sqrtf(chroma2) * (1.0f / NEUTRAL_CHROMA)
+               : 0.0f;
+}
+
 // Compressed Dynamic Range: scale luminance into the panel's measured range.
 // Unlike epaper-image-convert (CIELAB), this avoids a per-pixel Lab round-trip;
-// proportional scaling keeps chromaticity. A per-channel remap was tried and
-// reverted: it compresses chroma too and washes out midtones.
+// proportional scaling keeps chromaticity. A per-channel remap of every color
+// was tried and reverted: it compresses chroma too and washes out midtones.
 typedef struct {
     float black_Y;
     float range;
+    // What the panel's black and white have of each channel beyond a neutral
+    // gray, without which white is dithered with dots that make up for it
+    bool tinted;
+    float black_tint[3];
+    float tint_range[3];  // from that of black to that of white
 } cdr_state_t;
 
 static void cdr_init(cdr_state_t *cdr)
@@ -218,6 +257,13 @@ static void cdr_init(cdr_state_t *cdr)
     float white_Y = 0.2126729f * srgb_to_linear(mw->r) + 0.7151522f * srgb_to_linear(mw->g) +
                     0.0721750f * srgb_to_linear(mw->b);
     cdr->range = white_Y - cdr->black_Y;
+
+    const uint8_t black[3] = {mb->r, mb->g, mb->b}, white[3] = {mw->r, mw->g, mw->b};
+    for (int c = 0; c < 3; c++) {
+        cdr->black_tint[c] = srgb_to_linear(black[c]) - cdr->black_Y;
+        cdr->tint_range[c] = srgb_to_linear(white[c]) - white_Y - cdr->black_tint[c];
+    }
+    cdr->tinted = mb->r != mb->g || mb->g != mb->b || mw->r != mw->g || mw->g != mw->b;
 
     ESP_LOGI(TAG, "Fast CDR: Display black Y=%.4f, white Y=%.4f (range: %.4f)", cdr->black_Y,
              white_Y, cdr->range);
@@ -234,21 +280,31 @@ static void cdr_apply_row(const cdr_state_t *cdr, uint8_t *row, int width)
 
         float Y = 0.2126729f * lr + 0.7151522f * lg + 0.0721750f * lb;
         float compressed_Y = cdr->black_Y + Y * cdr->range;
-
-        float scale;
-        if (Y > 1e-6f) {
-            scale = compressed_Y / Y;
-        } else {
-            scale = 0.0f;
-            lr = cdr->black_Y;
-            lg = cdr->black_Y;
-            lb = cdr->black_Y;
+        float neutral = 0.0f;
+        if (cdr->tinted) {
+            uint8_t r = row[idx], g = row[idx + 1], b = row[idx + 2];
+            int spread = MAX(MAX(r, g), b) - MIN(MIN(r, g), b);
+            if (spread == 0) {
+                neutral = 1.0f;
+            } else if (spread <= NEUTRAL_MAX_SPREAD) {
+                neutral = neutrality(lr, lg, lb, Y);
+            }
         }
 
-        if (scale != 0.0f) {
+        if (Y > 1e-6f) {
+            float scale = compressed_Y / Y;
             lr *= scale;
             lg *= scale;
             lb *= scale;
+        } else {
+            lr = lg = lb = cdr->black_Y;
+        }
+
+        // The tint has no luminance of its own
+        if (neutral > 0.0f) {
+            lr += neutral * (cdr->black_tint[0] + Y * cdr->tint_range[0]);
+            lg += neutral * (cdr->black_tint[1] + Y * cdr->tint_range[1]);
+            lb += neutral * (cdr->black_tint[2] + Y * cdr->tint_range[2]);
         }
 
         row[idx] = linear_to_srgb(lr);
