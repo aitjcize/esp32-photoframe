@@ -1,0 +1,30 @@
+{
+  "name": "ESP32 PhotoFrame Waveshare ESP32-S3-ePaper-13.3E6 (13.3\" 6-color) (Development)",
+  "version": "dev-3e73ee6",
+  "home_assistant_domain": "esphome",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 15,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "photoframe-firmware-waveshare_epaper_133e6-dev-bootloader.bin",
+          "offset": 0
+        },
+        {
+          "path": "photoframe-firmware-waveshare_epaper_133e6-dev-partition-table.bin",
+          "offset": 32768
+        },
+        {
+          "path": "photoframe-firmware-waveshare_epaper_133e6-dev-otadata.bin",
+          "offset": 61440
+        },
+        {
+          "path": "photoframe-firmware-waveshare_epaper_133e6-dev-app.bin",
+          "offset": 131072
+        }
+      ]
+    }
+  ]
+}

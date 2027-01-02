@@ -1,0 +1,30 @@
+{
+  "name": "ESP32 PhotoFrame PicPak (4.2\" 4-color) (Development)",
+  "version": "dev-3e73ee6",
+  "home_assistant_domain": "esphome",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 15,
+  "builds": [
+    {
+      "chipFamily": "ESP32-C3",
+      "parts": [
+        {
+          "path": "photoframe-firmware-picpak-dev-bootloader.bin",
+          "offset": 0
+        },
+        {
+          "path": "photoframe-firmware-picpak-dev-partition-table.bin",
+          "offset": 32768
+        },
+        {
+          "path": "photoframe-firmware-picpak-dev-otadata.bin",
+          "offset": 61440
+        },
+        {
+          "path": "photoframe-firmware-picpak-dev-app.bin",
+          "offset": 131072
+        }
+      ]
+    }
+  ]
+}
