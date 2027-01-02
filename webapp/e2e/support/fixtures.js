@@ -46,8 +46,9 @@ class FrameApi {
     this.request = request;
   }
 
+  // maxRetries: a frame that restarted resets the connections from before
   async get(path) {
-    const res = await this.request.get(path);
+    const res = await this.request.get(path, { maxRetries: 2 });
     expect(res.ok(), `GET ${path} -> ${res.status()}`).toBeTruthy();
     return res.json();
   }
@@ -57,7 +58,7 @@ class FrameApi {
   }
 
   async patchConfig(fields) {
-    const res = await this.request.patch("/api/config", { data: fields });
+    const res = await this.request.patch("/api/config", { data: fields, maxRetries: 2 });
     expect(res.ok(), `PATCH /api/config -> ${res.status()}`).toBeTruthy();
   }
 }
