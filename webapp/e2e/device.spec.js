@@ -344,6 +344,39 @@ test.describe("storage on the real frame @device", () => {
   });
 });
 
+// With Tailscale on, the packets of a page and of GitHub's answer took the last
+// internal RAM: decryption failed, and no update could be found or installed
+test.describe("update checks on the real frame @device", () => {
+  test("a check while pages load finds the release with memory to spare", async ({ frame }) => {
+    test.setTimeout(150_000);
+    const before = await frame.get("/api/system-info");
+    for (let round = 0; round < 3; round++) {
+      let checking = true;
+      const pages = Array.from({ length: 3 }, async () => {
+        while (checking) {
+          for (const path of ["/", "/api/current_image", "/api/config"]) {
+            await fetch(`${FRAME_URL}${path}`).then((res) => res.arrayBuffer());
+          }
+        }
+      });
+      const res = await fetch(`${FRAME_URL}/api/ota/check`, { method: "POST" });
+      checking = false;
+      await Promise.all(pages);
+      expect((await res.json()).status).toBe("success");
+      // GitHub refuses after 60 checks an hour from one address
+      const { state } = await frame.get("/api/ota/status");
+      expect(state, "if the log says status = 403, wait an hour").not.toBe("error");
+    }
+    const after = await frame.get("/api/system-info");
+    expect(after.heap_alloc_failures).toBe(before.heap_alloc_failures);
+    // An E1002 with Tailscale on got down to 9 KB and passed; a frame with less
+    // internal RAM ran out. An earlier test may have gone lower since the start.
+    if (before.heap_internal_min_free > 20_000) {
+      expect(after.heap_internal_min_free).toBeGreaterThan(20_000);
+    }
+  });
+});
+
 // FIRMWARE_BIN: a firmware file for the frame's board, such as a release's
 // esp32-photoframe-<board>.bin; FIRMWARE_VERSION, the version it reports
 test.describe("firmware on the real frame @device @destructive", () => {

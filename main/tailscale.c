@@ -22,6 +22,10 @@
 #error "Use PhotoFrame's MicroLink defaults (rebuild with --fullclean)"
 #endif
 
+#if CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL > 1024
+#error "Tailscale leaves too little internal RAM for updates (rebuild with --fullclean)"
+#endif
+
 static const char *TAG = "tailscale";
 
 // Only app_main or its late Wi-Fi task starts a client. It lives until reboot.

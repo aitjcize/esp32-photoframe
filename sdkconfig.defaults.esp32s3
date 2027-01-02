@@ -11,3 +11,8 @@ CONFIG_ML_ENABLE_CONFIG_HTTPD=n
 CONFIG_ESP_NETIF_BRIDGE_EN=y
 # Tailnet names are looked up in tailscale_platform.c, before DNS
 CONFIG_LWIP_HOOK_NETCONN_EXT_RESOLVE_CUSTOM=y
+
+# Blocks over 1 KB go to PSRAM first (16 KB by default): Wi-Fi packets and HTTP
+# buffers. With Tailscale on, they took the last internal RAM during a download,
+# decryption failed and the frame could neither check for nor install updates.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024

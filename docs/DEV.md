@@ -256,6 +256,10 @@ low water mark, PSRAM and failures around the download, after configuration
 and at sleep. The scheduled HTTPS test in [the device suite](../webapp/e2e/README.md#scheduled-wake-and-debug-logging-186)
 checks these readings on one timer wake. The optional stress test runs three in a row.
 
+On boards with Tailscale, blocks over 1 KB go to PSRAM first
+(`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL`). Memory for DMA must be asked for with
+`heap_caps_malloc(..., MALLOC_CAP_DMA)`; a plain `malloc` may return PSRAM.
+
 To turn the addresses into source lines:
 
 1. Download `<board>-<version>.elf` for the reported `board` and `fw` from the
