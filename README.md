@@ -45,7 +45,7 @@ Open-source firmware for ESP32-based e-paper photo frames from Waveshare, Seeed 
 - 📁 **Flexible Image Sources**: rotate through photos stored on the frame, or fetch a new picture from a URL on a schedule
 - 🌐 **Web Interface**: drag-and-drop uploads, gallery, settings and battery status
 - 📱 **Mobile App**: [companion app](https://github.com/aitjcize/esp32-photoframe-app) for WiFi setup, image processing and AI generation
-- 🖼️ **Image Server**: optional, self-hosted [companion server](https://github.com/aitjcize/esp32-photoframe-server) with Google Photos, Immich, Synology Photos, Nextcloud, Unsplash, Pexels, Telegram and AI generation, plus the date, weather and calendar
+- 🖼️ **Image Server**: optional, self-hosted [companion server](https://github.com/aitjcize/esp32-photoframe-server) with Google Photos, Immich, Synology Photos, Nextcloud, Unsplash, Pexels, Telegram and AI generation, plus [pages](#image-server) with the date, weather, calendar and Home Assistant widgets
 - 🏠 **Home Assistant**: [companion integration](https://github.com/aitjcize/ha-esp32-photoframe)
 - ⬆️ **Firmware Updates**: over the air from GitHub releases, optionally automatic
 - 🔌 **REST API**: full programmatic control ([API docs](docs/API.md))
@@ -66,6 +66,20 @@ You have full control of your data: where your photos are kept, and what leaves 
 <a href="https://aitjcize.github.io/esp32-photoframe/#companion-app"><img src="https://raw.githubusercontent.com/aitjcize/esp32-photoframe-app/main/docs/feature_graphic.png" alt="ESP Frame, the mobile app: all your frames, your photos, and a photo being edited for e-paper"></a>
 
 **ESP Frame** sets up your frames, sends them photos and chooses what they show next. It works directly with your frames, with or without a server. [See what it does and get it](https://aitjcize.github.io/esp32-photoframe/#companion-app) for iPhone or Android.
+
+## Image Server
+
+<a href="https://github.com/aitjcize/esp32-photoframe-server#pages"><img src="https://raw.githubusercontent.com/aitjcize/esp32-photoframe-server/main/docs/images/page-examples.jpg" alt="Four frames with pages from the server: cards around a photo, text on a photo, a panel beside a photo, and a page with a chart, a to-do list and values from Home Assistant"></a>
+
+The optional, self-hosted [**image server**](https://github.com/aitjcize/esp32-photoframe-server) brings in photos from Immich, Google Photos, Synology and more. With its [**pages**](https://github.com/aitjcize/esp32-photoframe-server#pages), a frame can show more than photos:
+
+- **Widgets**: photos, the date, the weather and your calendar, plus values, charts, to-do lists and cameras from Home Assistant
+- **Ready-made or your own**: start from a page that is there, move and color its widgets, or write it in HTML
+- **One page, many frames**: each frame fills it with its own photos, calendar, town and sensors
+- **A page for each time of day**: your day at breakfast, photos for the rest of it
+- **Made by your AI agent**: describe the page you want, and Claude Code or Codex [builds it and puts it on your frame](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/AI_AGENTS.md)
+
+[Install the server](https://github.com/aitjcize/esp32-photoframe-server#install) with Docker or as a Home Assistant add-on.
 
 ## Getting Started
 
