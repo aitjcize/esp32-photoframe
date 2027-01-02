@@ -113,6 +113,9 @@ typedef struct {
     bool (*failed)(void *ctx);    // the last check ended in an error
     bool (*start)(void *ctx);     // start a check; false if refused
     void (*wait_1s)(void *ctx);
+    // the running check may also install; false if none runs any more. Only
+    // ota_check_automatic uses it.
+    bool (*join)(void *ctx);
     void *ctx;
 } ota_check_ops_t;
 
@@ -120,6 +123,11 @@ typedef struct {
 // already running (the boot, wake or daily one) answers instead, unless it
 // failed, in which case another is started. timeout_s covers all the waiting.
 ota_check_result_t ota_check_and_wait(const ota_check_ops_t *ops, int timeout_s);
+
+// The boot's own check, the one that may install. One the owner started, whose
+// answer would only show, takes that over instead of a second request. False
+// with an install under way, or out of memory.
+bool ota_check_automatic(const ota_check_ops_t *ops);
 
 // What a boot does with the trial recorded as from_label / from_version ->
 // trial_version, running current_version from running_label. Back where the

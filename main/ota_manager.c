@@ -61,6 +61,9 @@ static char firmware_url[256] = "";
 // A scheduled wake from deep sleep (ota_defer_to_wake): the wake decides when
 // to install and sleeps after it instead of restarting.
 static bool s_wake_mode = false;
+// The running check's OTA_CHECK_ flags, under ota_status_mutex: the boot's own
+// check can join one the owner started
+static uint32_t s_check_flags = 0;
 // Tied to the current offer, consumed under ota_status_mutex by reserve().
 static bool s_auto_pending = false;
 static uint32_t s_channel_generation = 1;
@@ -130,11 +133,11 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
 // stops a runaway read.
 #define GITHUB_RESPONSE_MAX_LEN (256 * 1024)
 
+// ESP_ERR_INVALID_RESPONSE for an answer without this board's release; asking
+// again won't change it
 static esp_err_t fetch_release_info(bool dev, char *latest_version, size_t version_len,
                                     char *download_url, size_t url_len)
 {
-// ESP_ERR_INVALID_RESPONSE for an answer without this board's release; asking
-// again won't change it
     esp_err_t err = ESP_FAIL;
     char *response_buffer = NULL;
     int response_len = 0;
@@ -168,14 +171,14 @@ static esp_err_t fetch_release_info(bool dev, char *latest_version, size_t versi
 
     if (status_code != 200) {
         ESP_LOGE(TAG, "HTTP GET failed, status = %d", status_code);
-        err = ESP_FAIL;
+        // No status: the connection broke first
+        err = status_code > 0 ? ESP_ERR_INVALID_RESPONSE : ESP_FAIL;
         goto cleanup;
     }
 
     if (content_length < 0) {
         ESP_LOGE(TAG, "Failed to read response headers");
-        // No status: the connection broke first
-        err = status_code > 0 ? ESP_ERR_INVALID_RESPONSE : ESP_FAIL;
+        err = ESP_FAIL;
         goto cleanup;
     }
 
@@ -296,6 +299,7 @@ static bool reserve(ota_state_t busy_state, bool automatic, const ota_target_t *
             s_auto_pending = false;
             if (busy_state == OTA_STATE_CHECKING) {
                 update_available = false;
+                s_check_flags = 0;
             }
             ota_status.state = busy_state;
             ota_status.error_message[0] = '\0';
@@ -343,9 +347,6 @@ static bool battery_allows_auto_update(void)
 
 static void ota_check_task(void *pvParameter)
 {
-    const uint32_t flags = (uint32_t) (uintptr_t) pvParameter;
-    const bool automatic = (flags & OTA_CHECK_AUTOMATIC) != 0;
-
     ESP_LOGI(TAG, "Checking for firmware updates...");
 
     set_ota_state(OTA_STATE_CHECKING, NULL);
@@ -371,14 +372,16 @@ static void ota_check_task(void *pvParameter)
         ESP_LOGE(TAG, "Failed to fetch release info");
         const char *message =
             dev ? "Failed to check for Dev firmware" : "Failed to check for updates";
-        if (automatic) {
-            ota_attempt_failed(message);
-        }
+        ota_attempt_failed(message);
         set_ota_state(OTA_STATE_ERROR, message);
         vTaskDelete(NULL);
         return;
     }
 
+    // One locked region with the state below, so that no check joins too late
+    xSemaphoreTake(ota_status_mutex, portMAX_DELAY);
+    const uint32_t flags = s_check_flags;
+    const bool automatic = (flags & OTA_CHECK_AUTOMATIC) != 0;
     const bool auto_install =
         ota_trial_should_auto_install(automatic, ota_status.current_version, dev,
                                       config_manager_get_auto_update(), latest_version);
@@ -389,7 +392,6 @@ static void ota_check_task(void *pvParameter)
         ota_attempt_begin();
     }
 
-    xSemaphoreTake(ota_status_mutex, portMAX_DELAY);
     snprintf(ota_status.latest_version, sizeof(ota_status.latest_version), "%s", latest_version);
     snprintf(firmware_url, sizeof(firmware_url), "%s", download_url);
     update_available = ota_update_available(dev, ota_status.current_version, latest_version);
@@ -743,12 +745,14 @@ static esp_err_t start_check(uint32_t flags)
     if (!reserve(OTA_STATE_CHECKING, false, NULL)) {
         return ESP_ERR_INVALID_STATE;
     }
+    xSemaphoreTake(ota_status_mutex, portMAX_DELAY);
+    s_check_flags |= flags;  // the boot's check may have joined already
+    xSemaphoreGive(ota_status_mutex);
     if (flags & OTA_CHECK_DAILY) {
         ota_attempt_begin();
     }
 
-    if (xTaskCreate(&ota_check_task, "ota_check_task", 12288, (void *) (uintptr_t) flags, 5,
-                    NULL) != pdPASS) {
+    if (xTaskCreate(&ota_check_task, "ota_check_task", 12288, NULL, 5, NULL) != pdPASS) {
         if (flags & OTA_CHECK_DAILY) {
             ota_attempt_failed("Failed to check for updates");
         }
@@ -756,11 +760,6 @@ static esp_err_t start_check(uint32_t flags)
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
-}
-
-esp_err_t ota_check_for_update_automatic(void)
-{
-    return start_check(OTA_CHECK_AUTOMATIC);
 }
 
 static bool check_running(void *ctx)
@@ -783,6 +782,40 @@ static bool check_start(void *ctx)
 static void check_wait_1s(void *ctx)
 {
     vTaskDelay(pdMS_TO_TICKS(1000));
+}
+
+static bool automatic_check_start(void *ctx)
+{
+    esp_err_t *err = ctx;
+    *err = start_check(OTA_CHECK_AUTOMATIC);
+    return *err == ESP_OK;
+}
+
+static bool automatic_check_join(void *ctx)
+{
+    esp_err_t *err = ctx;
+    xSemaphoreTake(ota_status_mutex, portMAX_DELAY);
+    const bool joined = ota_status.state == OTA_STATE_CHECKING;
+    if (joined) {
+        s_check_flags |= OTA_CHECK_AUTOMATIC;
+        *err = ESP_OK;
+    }
+    xSemaphoreGive(ota_status_mutex);
+    return joined;
+}
+
+esp_err_t ota_check_for_update_automatic(void)
+{
+    esp_err_t err = ESP_OK;
+    const ota_check_ops_t ops = {
+        .start = automatic_check_start,
+        .join = automatic_check_join,
+        .ctx = &err,
+    };
+    if (!ota_check_automatic(&ops)) {
+        ESP_LOGW(TAG, "No automatic check this boot: %s", esp_err_to_name(err));
+    }
+    return err;
 }
 
 esp_err_t ota_check_for_update(bool *update_available_out, int timeout)

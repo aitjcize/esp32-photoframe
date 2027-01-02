@@ -300,6 +300,12 @@ ota_check_result_t ota_check_and_wait(const ota_check_ops_t *ops, int timeout_s)
     return wait_for_check(ops, &timeout_s) ? OTA_CHECK_DONE : OTA_CHECK_TIMED_OUT;
 }
 
+bool ota_check_automatic(const ota_check_ops_t *ops)
+{
+    // The last one: the running check ended after the first start was refused
+    return ops->start(ops->ctx) || ops->join(ops->ctx) || ops->start(ops->ctx);
+}
+
 // Offsets in an ESP-IDF app image: a 24-byte image header, an 8-byte segment
 // header, then esp_app_desc_t (magic, secure version, reserved, version[32],
 // project_name[32])

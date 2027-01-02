@@ -491,7 +491,8 @@ Get current device configuration.
   fails is tried again on the first wake after 15 minutes, then after 1 and 6
   hours, then once a day; `auto_update_error` in `GET /api/ota/status` says why.
   Turning it on makes the daily check due at once. A user's
-  `POST /api/ota/check` never installs. Firmware without it omits the field.
+  `POST /api/ota/check` doesn't install, unless it takes the place of the check
+  at boot. Firmware without it omits the field.
 
 ### `POST /api/config`
 
@@ -934,7 +935,9 @@ check has finished, or after 30 seconds if it has not.
 
 Answers `{ "status": "error", "message": "Failed to check for updates" }` when
 a check or an update is already running. The device also checks on its own once
-a day; `GET /api/ota/status` reports the outcome either way.
+a day and after an interactive start; `GET /api/ota/status` reports the outcome
+either way. With `auto_update` on, a requested check still running when the one
+after the start is due takes its place, and installs the release it finds.
 
 ### `POST /api/ota/update`
 

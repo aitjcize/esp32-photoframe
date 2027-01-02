@@ -540,9 +540,11 @@ struct FakeFrame {
     bool own_check_fails = false;
     int starts = 0;
     int waited = 0;
+    bool ends_before_join = false;  // the running check, after a refused start
+    bool joined = false;
 };
 
-ota_check_result_t RequestCheck(FakeFrame &f, int timeout_s)
+ota_check_ops_t FakeOps(FakeFrame &f)
 {
     ota_check_ops_t ops = {};
     ops.checking = [](void *ctx) { return static_cast<FakeFrame *>(ctx)->running_for > 0; };
@@ -564,7 +566,21 @@ ota_check_result_t RequestCheck(FakeFrame &f, int timeout_s)
             f->running_for--;
         }
     };
+    ops.join = [](void *ctx) {
+        auto *f = static_cast<FakeFrame *>(ctx);
+        if (f->ends_before_join) {
+            f->start_refused = false;
+        }
+        f->joined = f->running_for > 0;
+        return f->joined;
+    };
     ops.ctx = &f;
+    return ops;
+}
+
+ota_check_result_t RequestCheck(FakeFrame &f, int timeout_s)
+{
+    ota_check_ops_t ops = FakeOps(f);
     return ota_check_and_wait(&ops, timeout_s);
 }
 
@@ -658,6 +674,56 @@ TEST(OtaCheckAndWait, NoTimeLeftStillTriesAnIdleFrame)
     FakeFrame f;
     EXPECT_EQ(RequestCheck(f, 0), OTA_CHECK_TIMED_OUT);
     EXPECT_EQ(f.starts, 1);
+}
+
+namespace
+{
+
+bool BootCheck(FakeFrame &f)
+{
+    ota_check_ops_t ops = FakeOps(f);
+    return ota_check_automatic(&ops);
+}
+
+}  // namespace
+
+TEST(OtaBootCheck, IdleFrameStartsItsOwn)
+{
+    FakeFrame f;
+    EXPECT_TRUE(BootCheck(f));
+    EXPECT_EQ(f.starts, 1);
+    EXPECT_FALSE(f.joined);
+}
+
+// A "Check" pressed as the frame woke made the boot skip its own, so a frame set
+// to update by itself only showed the release
+TEST(OtaBootCheck, JoinsTheOwnersCheck)
+{
+    FakeFrame f;
+    f.running_for = 4;
+    f.start_refused = true;
+    EXPECT_TRUE(BootCheck(f));
+    EXPECT_TRUE(f.joined);
+    EXPECT_EQ(f.starts, 0) << "one request to GitHub is enough";
+}
+
+TEST(OtaBootCheck, StartsItsOwnWhenTheOwnersJustEnded)
+{
+    FakeFrame f;
+    f.start_refused = true;
+    f.ends_before_join = true;
+    EXPECT_TRUE(BootCheck(f));
+    EXPECT_FALSE(f.joined);
+    EXPECT_EQ(f.starts, 1);
+}
+
+TEST(OtaBootCheck, LeavesAnInstallAlone)
+{
+    FakeFrame f;
+    f.start_refused = true;
+    EXPECT_FALSE(BootCheck(f));
+    EXPECT_FALSE(f.joined);
+    EXPECT_EQ(f.starts, 0);
 }
 
 TEST(OtaCheckRetry, TriesTwiceMoreSoonAfterAQuickFailure)
