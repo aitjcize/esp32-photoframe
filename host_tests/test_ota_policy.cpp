@@ -660,6 +660,22 @@ TEST(OtaCheckAndWait, NoTimeLeftStillTriesAnIdleFrame)
     EXPECT_EQ(f.starts, 1);
 }
 
+TEST(OtaCheckRetry, TriesTwiceMoreSoonAfterAQuickFailure)
+{
+    EXPECT_EQ(ota_check_retry_sec(1, 2), 1);
+    EXPECT_EQ(ota_check_retry_sec(2, 5), 3);
+    EXPECT_EQ(ota_check_retry_sec(3, 7), 0);
+    EXPECT_EQ(ota_check_retry_sec(0, 0), 0);
+}
+
+// A scheduled wake waits 20 s for the check, and a try can take 10 s to time out
+TEST(OtaCheckRetry, GivesUpOnceTheTimeIsGone)
+{
+    EXPECT_EQ(ota_check_retry_sec(1, 5), 1);
+    EXPECT_EQ(ota_check_retry_sec(1, 6), 0);
+    EXPECT_EQ(ota_check_retry_sec(2, 10), 0);
+}
+
 // --- Firmware uploaded from the web UI (#181) ---
 
 namespace

@@ -133,6 +133,8 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt)
 static esp_err_t fetch_release_info(bool dev, char *latest_version, size_t version_len,
                                     char *download_url, size_t url_len)
 {
+// ESP_ERR_INVALID_RESPONSE for an answer without this board's release; asking
+// again won't change it
     esp_err_t err = ESP_FAIL;
     char *response_buffer = NULL;
     int response_len = 0;
@@ -172,7 +174,8 @@ static esp_err_t fetch_release_info(bool dev, char *latest_version, size_t versi
 
     if (content_length < 0) {
         ESP_LOGE(TAG, "Failed to read response headers");
-        err = ESP_FAIL;
+        // No status: the connection broke first
+        err = status_code > 0 ? ESP_ERR_INVALID_RESPONSE : ESP_FAIL;
         goto cleanup;
     }
 
@@ -252,7 +255,7 @@ static esp_err_t fetch_release_info(bool dev, char *latest_version, size_t versi
 
     if (!(dev ? ota_dev_parse : ota_release_parse)(response_buffer, BOARD_HAL_NAME, latest_version,
                                                    version_len, download_url, url_len)) {
-        err = ESP_FAIL;
+        err = ESP_ERR_INVALID_RESPONSE;
         goto cleanup;
     }
 
@@ -351,8 +354,18 @@ static void ota_check_task(void *pvParameter)
     char download_url[256] = {0};
 
     const bool dev = ota_status.dev_channel;
-    esp_err_t err = fetch_release_info(dev, latest_version, sizeof(latest_version), download_url,
-                                       sizeof(download_url));
+    const int64_t start = esp_timer_get_time();
+    esp_err_t err;
+    for (int tries = 1;; tries++) {
+        err = fetch_release_info(dev, latest_version, sizeof(latest_version), download_url,
+                                 sizeof(download_url));
+        const int wait = ota_check_retry_sec(tries, (esp_timer_get_time() - start) / 1000000);
+        if (err == ESP_OK || err == ESP_ERR_INVALID_RESPONSE || wait == 0) {
+            break;
+        }
+        ESP_LOGW(TAG, "No whole answer, asking again in %d s", wait);
+        vTaskDelay(pdMS_TO_TICKS(wait * 1000));
+    }
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to fetch release info");

@@ -68,6 +68,12 @@ bool ota_should_auto_install(bool automatic_check, const char *current, bool dev
 // can't succeed doesn't drain the battery
 uint32_t ota_retry_delay_sec(int tries);
 
+// How many seconds to wait before asking for the release again, after the
+// `tries`-th try of one check got no whole answer `elapsed_s` seconds into it;
+// 0 to give up. Even a last try that times out (10 s) ends within the 20 seconds
+// a scheduled wake waits (OTA_WAKE_CHECK_WAIT_SEC).
+int ota_check_retry_sec(int tries, int elapsed_s);
+
 // Whether an unattended install may run on a battery reading of `mv`
 // (negative: unknown); below min_mv it waits a day
 bool ota_battery_voltage_allows_auto_update(int mv, int min_mv);

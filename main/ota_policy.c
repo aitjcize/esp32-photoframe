@@ -220,6 +220,16 @@ uint32_t ota_retry_delay_sec(int tries)
     return 24 * 60 * 60;
 }
 
+int ota_check_retry_sec(int tries, int elapsed_s)
+{
+    static const int waits[] = {1, 3};
+    // A server that can't be reached takes 10 s to say so: no point in more
+    if (tries < 1 || tries > (int) (sizeof(waits) / sizeof(waits[0])) || elapsed_s >= 6) {
+        return 0;
+    }
+    return waits[tries - 1];
+}
+
 bool ota_battery_voltage_allows_auto_update(int mv, int min_mv)
 {
     if (mv >= 0 && mv < min_mv) {
